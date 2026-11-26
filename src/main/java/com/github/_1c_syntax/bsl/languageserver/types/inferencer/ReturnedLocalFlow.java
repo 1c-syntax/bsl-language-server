@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
 import com.github._1c_syntax.bsl.languageserver.cfg.CfgVertex;
+import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.cfg.PreprocessorFlow;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
@@ -124,7 +125,7 @@ final class ReturnedLocalFlow {
       return null;
     }
     var selectedInputs = inputs.withDeclaredType(key.variable(), declared);
-    var pass = new VariableFlowPass(analyzer, document, graph, layout, selectedInputs, beforeLoop,
+    var pass = new VariableFlowPass(analyzer, document, layout, selectedInputs, beforeLoop,
       variables.forVariables(Set.of(key.variable())));
     return inputs.session().computeBodyFacts(body, pass);
   }
@@ -133,11 +134,10 @@ final class ReturnedLocalFlow {
     DocumentContext document, FlowLayout layout,
     Key key, FlowInputs inputs, boolean returning
   ) {
-    var flow = analyzer.flowGraph(document, key.body(), inputs);
     var body = key.body();
+    var graph = layout.graph();
     var variables = analyzer.variablesOf(document, body, layout, inputs);
-    var graph = flow.graph();
-    var compiled = flow.compiled();
+    var compiled = analyzer.compiledFlow(document, body, layout, inputs);
     var vertices = compiled == null ? graph.vertexSet() : compiled.vertices();
     var reachable = new IndependentReturnedStructure.Reachability(vertices,
       node -> compiled == null || possiblyReachable(node, layout, vertices));
@@ -148,7 +148,7 @@ final class ReturnedLocalFlow {
     var locals = returning
       ? IndependentReturnedStructure.returnedLocals(document, body, variables, inputs, variable, reachable)
       : Set.of(variable);
-    var pass = new VariableFlowPass(analyzer, document, graph, layout, inputs, compiled, variables.forVariables(locals));
+    var pass = new VariableFlowPass(analyzer, document, layout, inputs, compiled, variables.forVariables(locals));
     return new Projection(pass, locals);
   }
 

@@ -45,7 +45,7 @@ final class FlowLoopPredecessors {
     vertices.add(vertex);
     pending.add(vertex);
     while (!pending.isEmpty()) {
-      for (var edge : graph.incomingEdgesOf(pending.removeFirst())) {
+      for (var edge : layout.incomingOf(pending.removeFirst())) {
         if (compiled != null && !compiled.edges().contains(edge)) {
           continue;
         }
