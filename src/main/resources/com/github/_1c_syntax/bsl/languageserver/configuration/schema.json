@@ -440,6 +440,9 @@
                 "ServerCallsInFormEvents": {
                     "$ref": "parameters-schema.json#/definitions/ServerCallsInFormEvents"
                 },
+                "ServerCallsOnFormOpening": {
+                    "$ref": "parameters-schema.json#/definitions/ServerCallsOnFormOpening"
+                },
                 "ServerSideExportFormMethod": {
                     "$ref": "parameters-schema.json#/definitions/ServerSideExportFormMethod"
                 },

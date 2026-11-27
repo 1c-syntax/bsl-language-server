@@ -1,13 +1,11 @@
 # Server call when opening a managed form (ServerCallsOnFormOpening)
 
 <!-- Блоки выше заполняются автоматически, не трогать -->
-<!-- Блоки ниже заполняются вручную, все, начиная с заголовка ## Description -->
-
 ## Description
 
 A direct call to a server method in the client-side `OnOpen` or `OnReopen` handler of a managed form can add a server round trip and increase the time it takes to open the form. For a server function with return value reuse, this can happen on the first call.
 
-The diagnostic reads the event binding from the form metadata. It checks statically resolved calls to accessible server methods of the same form, including methods without form context, and to exported methods of common modules with the Server call flag enabled. The call must cross from a client context to a server context outside local file mode. The diagnostic reports calls made directly in the handler. Calls inside client wrappers and implicit server calls require separate analysis.
+The diagnostic reads the event binding from the form metadata. It checks statically resolved calls to accessible server methods of the same form, including methods without form context, and to exported methods of common modules with the Server call flag enabled. At least one compilation context must allow a client-to-server transition outside the local file-mode part of the form. Runtime conditions can further restrict the call. Calls inside client wrappers and implicit server calls require separate analysis.
 
 ## Examples
 

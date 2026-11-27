@@ -17,7 +17,7 @@
  * Lesser General Public License for more details.
  *
  * You should have received a copy of the GNU Lesser General Public
- * License along with BSL Language Server.  If not, see <https://www.gnu.org/licenses/>.
+ * License along with BSL Language Server.
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
