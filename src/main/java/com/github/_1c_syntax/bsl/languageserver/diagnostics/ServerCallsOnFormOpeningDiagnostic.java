@@ -79,12 +79,13 @@ public class ServerCallsOnFormOpeningDiagnostic extends AbstractDiagnostic {
     if (subs == null) {
       return;
     }
+    var symbols = documentContext.getSymbolTree();
     for (var sub : subs.sub()) {
       var procedure = sub.procedure();
-      if (procedure == null || procedure.procDeclaration().methodName() == null || procedure.subCodeBlock() == null) {
+      if (procedure == null || procedure.subCodeBlock() == null) {
         continue;
       }
-      var events = eventsByHandler.get(procedure.procDeclaration().methodName().getText());
+      var events = symbols.getMethodSymbol(sub).map(MethodSymbol::getName).map(eventsByHandler::get).orElse(null);
       if (events != null) {
         checkCalls(procedure.subCodeBlock(), String.join(" / ", events));
       }
