@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.11">
+  <Report uuid="86262fc0-18f8-4f46-a5e5-5cb19d86235f">
+    <Properties>
+      <Name>Sample</Name>
+      <DefaultForm>Report.Sample.Form.Main</DefaultForm>
+    </Properties>
+    <ChildObjects><Form>Main</Form></ChildObjects>
+  </Report>
+</MetaDataObject>

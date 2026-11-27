@@ -1942,6 +1942,16 @@
             "title": "Server calls in form events",
             "$id": "#/definitions/ServerCallsInFormEvents"
         },
+        "ServerCallsOnFormOpening": {
+            "description": "Server call when opening a managed form",
+            "default": true,
+            "type": [
+                "boolean",
+                "object"
+            ],
+            "title": "Server call when opening a managed form",
+            "$id": "#/definitions/ServerCallsOnFormOpening"
+        },
         "ServerSideExportFormMethod": {
             "description": "Server-side export form method",
             "default": true,
