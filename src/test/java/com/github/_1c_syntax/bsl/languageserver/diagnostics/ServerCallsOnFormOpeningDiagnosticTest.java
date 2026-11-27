@@ -120,6 +120,8 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
   private DocumentContext reportForm() {
     var root = Absolute.path(CONFIGURATION.toString());
     initServerContext(root);
-    return context.getDocument("Report.Sample.Form.Main", ModuleType.FormModule).orElseThrow();
+    var document = context.getDocument("Report.Sample.Form.Main", ModuleType.FormModule).orElseThrow();
+    context.rebuildDocument(document);
+    return document;
   }
 }
