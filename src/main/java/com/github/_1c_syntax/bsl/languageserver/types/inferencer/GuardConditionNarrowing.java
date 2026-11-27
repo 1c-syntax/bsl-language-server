@@ -167,7 +167,7 @@ public class GuardConditionNarrowing extends AbstractDocumentLifecycleClearableI
       // Набор заменяется целиком: проверка типа в коде утверждает про переменную больше,
       // чем известно из присваиваний. Если тип уже был в наборе, он остаётся со своими уточнениями.
       var retained = incoming.retaining(ref);
-      return retained.isEmpty() ? TypeSet.of(ref) : retained;
+      return retained.isEmpty() ? TypeSet.of(ref) : retained.withUnknownAlternative(false);
     }
   }
 
