@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.17">
+  <Events>
+    <Event name="BeforeWrite">обработатьЗапись</Event>
+    <Event name="AfterWrite">AfterCommit</Event>
+    <Event name="OnOpen">ОткрыласьФорма</Event>
+    <Event name="AfterWriteAtServer">ПослеЗаписиНаСервере</Event>
+    <Event name="ActivationProcessing">ОбщаяПривязка</Event>
+    <Event name="OnClose">ПроверитьЗакрытие</Event>
+    <Event name="ChoiceProcessing">ОбщаяПривязка</Event>
+  </Events>
+  <ChildItems>
+    <Table name="Список" id="1">
+      <Events>
+        <Event name="BeforeAddRow">ДобавлениеСтроки</Event>
+        <Event name="OnActivateRow">СписокПриАктивизацииСтроки</Event>
+        <Event name="BeforeDeleteRow">ОбработкаНаСервере</Event>
+        <Event name="OnHover">НаведениеНаСтроку</Event>
+      </Events>
+    </Table>
+    <InputField name="ПолеВыбора" id="2">
+      <Events>
+        <Event name="ChoiceProcessing">ВыбраноЗначение</Event>
+      </Events>
+    </InputField>
+    <SpreadSheetDocumentField name="Макет" id="3">
+      <Events>
+        <Event name="BeforeWrite">ЗаписьТабличногоДокумента</Event>
+      </Events>
+    </SpreadSheetDocumentField>
+  </ChildItems>
+  <Attributes>
+    <Attribute name="Объект" id="1">
+      <Type><v8:Type>cfg:CatalogObject.Записи</v8:Type></Type>
+      <MainAttribute>true</MainAttribute>
+    </Attribute>
+  </Attributes>
+</Form>

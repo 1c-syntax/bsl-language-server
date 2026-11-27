@@ -21,9 +21,13 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
@@ -37,11 +41,46 @@ import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertTha
  */
 class ServerCallsInFormEventsDiagnosticTest extends AbstractDiagnosticTest<ServerCallsInFormEventsDiagnostic> {
 
+  private static final Path METADATA = Path.of("src/test/resources/metadata/serverCallsInFormEvents");
+  private static final Path FORM_MODULE = METADATA.resolve("Catalogs/Записи/Forms/Карточка/Ext/Form/Module.bsl");
+
   /**
    * Конструктор тестового класса.
    */
   ServerCallsInFormEventsDiagnosticTest() {
     super(ServerCallsInFormEventsDiagnostic.class);
+  }
+
+  @Test
+  void checksBoundClientEventsAndTheirCompilationContexts() throws IOException {
+    initServerContext(METADATA.toRealPath());
+    var document = TestUtils.getDocumentContext(FORM_MODULE.toRealPath().toUri(), Files.readString(FORM_MODULE), context);
+
+    var diagnostics = getDiagnostics(document);
+
+    assertThat(diagnostics).hasSize(6);
+    assertThat(diagnostics, true)
+      .hasMessageOnRange("Событие BeforeWrite запрещает контекстный серверный вызов метода формы \"ПодготовитьНаСервере\".",
+        2, 4, 2, 26)
+      .hasMessageOnRange("Событие AfterWrite запрещает контекстный серверный вызов метода формы \"ReadFromServer\".",
+        14, 12, 14, 28)
+      .hasMessageOnRange("Событие BeforeAddRow запрещает контекстный серверный вызов метода формы \"ПодготовитьНаСервере\".",
+        19, 4, 19, 26)
+      .hasMessageOnRange("Событие ChoiceProcessing запрещает контекстный серверный вызов метода формы \"ПодготовитьНаСервере\".",
+        24, 4, 24, 26)
+      .hasRange(29, 4, 29, 26)
+      .hasMessageOnRange("Событие OnHover запрещает контекстный серверный вызов метода формы \"ПодготовитьНаСервере\".",
+        105, 4, 105, 26);
+  }
+
+  @Test
+  void keepsOnlyLegacyChecksWithoutMetadata() throws IOException {
+    var document = TestUtils.getDocumentContext(Files.readString(FORM_MODULE), context);
+
+    var diagnostics = getDiagnostics(document);
+
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasRange(29, 4, 29, 26);
   }
 
   /**
