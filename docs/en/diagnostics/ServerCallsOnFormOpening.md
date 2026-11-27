@@ -5,7 +5,7 @@
 
 ## Description
 
-A direct call to a server method in the client-side `OnOpen` or `OnReopen` handler of a managed form adds a server call. This can increase the time it takes to open the form.
+A direct call to a server method in the client-side `OnOpen` or `OnReopen` handler of a managed form can add a server round trip and increase the time it takes to open the form. For a server function with return value reuse, this can happen on the first call.
 
 The diagnostic reads the event binding from the form metadata. It checks statically resolved calls to accessible server methods of the same form, including methods without form context, and to exported methods of common modules with the Server call flag enabled. The call must cross from a client context to a server context outside local file mode. The diagnostic reports calls made directly in the handler. Calls inside client wrappers and implicit server calls require separate analysis.
 

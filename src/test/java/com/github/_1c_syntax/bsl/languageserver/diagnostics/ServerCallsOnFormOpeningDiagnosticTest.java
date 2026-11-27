@@ -27,8 +27,8 @@ import com.github._1c_syntax.bsl.mdo.Form;
 import com.github._1c_syntax.bsl.mdo.storage.FormData;
 import com.github._1c_syntax.bsl.mdo.storage.form.FormEventHandler;
 import com.github._1c_syntax.bsl.mdo.support.FormType;
+import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.Absolute;
-import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -46,7 +46,6 @@ import static org.mockito.Mockito.when;
 class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<ServerCallsOnFormOpeningDiagnostic> {
 
   private static final Path CONFIGURATION = Path.of("src/test/resources/metadata/serverCallsOnFormOpening");
-  private static final String FORM_MODULE = "Reports/Sample/Forms/Main/Ext/Form/Module.bsl";
 
   @ParameterizedTest
   @EnumSource(Language.class)
@@ -57,20 +56,18 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
 
     var diagnostics = getDiagnostics(document);
     assertThat(diagnostics).hasSize(5);
-    assertThat(diagnostics, true)
-      .hasRange(2, 4, 18)
-      .hasRange(3, 13, 28)
-      .hasRange(3, 40, 46)
-      .hasRange(11, 4, 18)
-      .hasRange(17, 4, 21);
-
     var open = language == Language.RU
-      ? "В обработчике события «ПриОткрытии» выполняется дополнительное обращение к серверу."
-      : "The “OnOpen” event handler makes an additional server call.";
+      ? "Вызов из обработчика события «ПриОткрытии» может добавить обращение к серверу."
+      : "This call in the “OnOpen” event handler can add a server round trip.";
     var reopen = language == Language.RU
-      ? "В обработчике события «ПриПовторномОткрытии» выполняется дополнительное обращение к серверу."
-      : "The “OnReopen” event handler makes an additional server call.";
-    assertThat(diagnostics).extracting(Diagnostic::getMessage).containsExactlyInAnyOrder(open, open, open, open, reopen);
+      ? "Вызов из обработчика события «ПриПовторномОткрытии» может добавить обращение к серверу."
+      : "This call in the “OnReopen” event handler can add a server round trip.";
+    assertThat(diagnostics, true)
+      .hasMessageOnRange(open, 2, 4, 2, 18)
+      .hasMessageOnRange(open, 3, 13, 3, 28)
+      .hasMessageOnRange(open, 3, 40, 3, 46)
+      .hasMessageOnRange(open, 11, 4, 11, 18)
+      .hasMessageOnRange(reopen, 17, 4, 17, 21);
   }
 
   @Test
@@ -123,6 +120,6 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
   private DocumentContext reportForm() {
     var root = Absolute.path(CONFIGURATION.toString());
     initServerContext(root);
-    return context.getDocument(Absolute.uri(root.resolve(FORM_MODULE).toUri())).orElseThrow();
+    return context.getDocument("Report.Sample.Form.Main", ModuleType.FormModule).orElseThrow();
   }
 }
