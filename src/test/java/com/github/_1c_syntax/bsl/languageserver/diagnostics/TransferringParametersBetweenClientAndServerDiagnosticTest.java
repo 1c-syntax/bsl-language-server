@@ -23,9 +23,17 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -33,6 +41,14 @@ import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertTha
 
 @CleanupContextBeforeClassAndAfterClass
 class TransferringParametersBetweenClientAndServerDiagnosticTest extends AbstractDiagnosticTest<TransferringParametersBetweenClientAndServerDiagnostic> {
+  private static final Path METADATA = Path.of("src/test/resources/metadata/commonModuleCalls");
+  private static final String SERVER_CALL_MODULE = "СерверныйМодульВызовСервера";
+  private static final String EXPORTED_PROCEDURE = """
+    Procedure PublicEntry(Input, Val Copy, Result) Export
+        Result = Input;
+    EndProcedure
+    """;
+
   TransferringParametersBetweenClientAndServerDiagnosticTest() {
     super(TransferringParametersBetweenClientAndServerDiagnostic.class);
   }
@@ -154,6 +170,97 @@ class TransferringParametersBetweenClientAndServerDiagnosticTest extends Abstrac
     assertThat(diagnostics, true)
       .hasMessageOnRange(getMessage("КэшированныеЗначения", "Сервер1"), 9, 18, 38)
       .hasSize(1);
+  }
+
+  @Test
+  void checksServerCallExportsEvenWithoutClientCalls() {
+    var code = EXPORTED_PROCEDURE + """
+      #If Server Then
+      Function PublicQuery(Key) Export
+          Return Key;
+      EndFunction
+      #EndIf
+
+      Procedure PrivateEntry(Input)
+      EndProcedure
+
+      #If Client Then
+      Procedure InClientBranch(Input) Export
+      EndProcedure
+      #EndIf
+
+      #If ThickClientOrdinaryApplication Then
+      Procedure InOrdinaryBranch(Input) Export
+      EndProcedure
+      #EndIf
+
+      #If ExternalConnection Then
+      Procedure InConnectionBranch(Input) Export
+      EndProcedure
+      #EndIf
+
+      &AtClient
+      Procedure WithClientDirective(Input) Export
+      EndProcedure
+      """;
+
+    initServerContext(METADATA, false);
+    var workspaceSettings = diagnosticInstance.getInfo().getDefaultConfiguration();
+    workspaceSettings.put("cachedValueNames", "Input");
+    diagnosticInstance.configure(workspaceSettings);
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(
+      METADATA.resolve(commonModulePath(SERVER_CALL_MODULE)).toUri(), code, context));
+
+    assertThat(diagnostics, true)
+      .hasMessageOnRange(serverCallMessage("Input", "PublicEntry"), 0, 22, 27)
+      .hasMessageOnRange(serverCallMessage("Key", "PublicQuery"), 4, 21, 24)
+      .hasSize(2);
+    assertThat(diagnostics).allSatisfy(diagnostic -> assertThat(diagnostic.getRelatedInformation()).isNull());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "CommonModules/СерверныйМодуль/Ext/Module.bsl",
+    "CommonModules/КлиентскийМодуль/Ext/Module.bsl",
+    "CommonForms/Тест/Ext/Form/Module.bsl"
+  })
+  void ignoresExportsWithoutServerCall(String modulePath) {
+    initServerContext(METADATA, false);
+    var document = TestUtils.getDocumentContext(METADATA.resolve(modulePath).toUri(), EXPORTED_PROCEDURE, context);
+
+    assertThat(getDiagnostics(document)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "OrdinaryApplication, Server, true",
+    "ManagedApplication, Server, false",
+    "ManagedApplication, Global, true",
+    "ManagedApplication, ClientManagedApplication, true"
+  })
+  void ignoresExportsOutsideManagedServerCall(String runMode, String flag, boolean enabled,
+                                              @TempDir Path root) throws IOException {
+    FileUtils.copyDirectory(METADATA.toFile(), root.toFile());
+    var configurationFile = root.resolve("Configuration.xml");
+    Files.writeString(configurationFile, Files.readString(configurationFile).replace(
+      "<DefaultRunMode>ManagedApplication</DefaultRunMode>", "<DefaultRunMode>" + runMode + "</DefaultRunMode>"));
+    var moduleMetadata = root.resolve("CommonModules").resolve(SERVER_CALL_MODULE + ".xml");
+    Files.writeString(moduleMetadata, Files.readString(moduleMetadata).replace(
+      "<" + flag + ">" + !enabled + "</" + flag + ">", "<" + flag + ">" + enabled + "</" + flag + ">"));
+    initServerContext(root, false);
+    var document = TestUtils.getDocumentContext(root.resolve(commonModulePath(SERVER_CALL_MODULE)).toUri(),
+      EXPORTED_PROCEDURE, context);
+
+    assertThat(getDiagnostics(document)).isEmpty();
+  }
+
+  private static Path commonModulePath(String name) {
+    return Path.of("CommonModules", name, "Ext", "Module.bsl");
+  }
+
+  private static String serverCallMessage(String paramName, String methodName) {
+    return ("Установите модификатор \"Знач\" для параметра %s экспортного метода %s"
+      + " общего модуля с признаком \"Вызов сервера\"").formatted(paramName, methodName);
   }
 
   private String getMessage(String paramName, String methodName) {

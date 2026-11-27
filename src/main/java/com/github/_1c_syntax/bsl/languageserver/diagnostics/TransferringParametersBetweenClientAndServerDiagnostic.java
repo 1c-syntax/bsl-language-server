@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ParameterDefinition;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
@@ -33,9 +34,13 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticT
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.references.model.OccurrenceType;
 import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
+import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
 import com.github._1c_syntax.bsl.languageserver.utils.RelatedInformation;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
+import com.github._1c_syntax.bsl.mdo.CommonModule;
+import com.github._1c_syntax.bsl.mdo.support.ApplicationRunMode;
 import com.github._1c_syntax.bsl.parser.BSLParser;
+import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.Token;
 import org.eclipse.lsp4j.DiagnosticRelatedInformation;
@@ -73,6 +78,7 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
   private static final String DEFAULT_CACHED_VALUE_NAMES = "";
 
   private final ReferenceIndex referenceIndex;
+  private final CompilationContextResolver compilationContextResolver;
 
   @DiagnosticParameter(
     type = String.class,
@@ -93,10 +99,13 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
     }
   }
 
-  // Не учитываются вложенные вызовы. Только прямые - клиентский метод вызывает серверный метод напрямую
-
   @Override
   protected void check() {
+    if (isManagedServerCallModule()) {
+      checkServerCallExports();
+      return;
+    }
+
     calcIssues()
       .forEach(paramReference -> paramReference.parameterDefinitions().forEach(parameterDefinition ->
         diagnosticStorage.addDiagnostic(parameterDefinition.getRange(),
@@ -105,6 +114,35 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
       );
   }
 
+  private boolean isManagedServerCallModule() {
+    return documentContext.getModuleType() == ModuleType.CommonModule
+      && documentContext.getMdObject()
+        .filter(CommonModule.class::isInstance)
+        .map(CommonModule.class::cast)
+        .filter(module -> module.isServer() && module.isServerCall()
+          && !module.isGlobal() && !module.isClientManagedApplication())
+        .isPresent()
+      && documentContext.getServerContext().getConfiguration().getMergedConfiguration().getDefaultRunMode()
+        == ApplicationRunMode.MANAGED_APPLICATION;
+  }
+
+  private void checkServerCallExports() {
+    var serverContexts = compilationContextResolver.automaticContexts(documentContext).stream()
+      .filter(ExecutionContext.MANAGED_CLIENTS::contains)
+      .map(CompilationContextResolver::serverFor)
+      .collect(Collectors.toSet());
+
+    documentContext.getSymbolTree().getMethods().stream()
+      .filter(MethodSymbol::isExport)
+      .filter(method -> compilationContextResolver.declarationContexts(method)
+        .filter(contexts -> !Collections.disjoint(contexts, serverContexts))
+        .isPresent())
+      .forEach(method -> calcNotAssignedParams(method).forEach(parameter ->
+        diagnosticStorage.addDiagnostic(parameter.getRange(),
+          info.getResourceString("serverCallMessage", parameter.getName(), method.getName()))));
+  }
+
+  // Для локальных методов учитываются только прямые вызовы с клиента.
   private Stream<ParamReference> calcIssues() {
     return documentContext.getSymbolTree().getMethods().stream()
       .filter(TransferringParametersBetweenClientAndServerDiagnostic::isEqualCompilerDirectives)
