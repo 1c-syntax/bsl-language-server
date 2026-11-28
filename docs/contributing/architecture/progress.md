@@ -2388,3 +2388,39 @@ signature help, hover).
   `Ranges.containsPosition`. Образец проверен на прежней версии `SubroutineDocumentHighlightSupplier`
   (`git show HEAD~1:…`) — совпадает, на текущих исходниках совпадений нет.
 - **Проверка.** `CanonicalImplementationsTest` зелёный.
+
+## Раунд 141. Перепроверка карты и критериев приёмки — скрытое ребро `diagnostics → providers`
+
+Источник — пересборка графа зависимостей для `map.md`: прежний граф снимался в раунде 49.
+
+- **Найдено.** По `import` есть ребро `diagnostics → providers`, а с ним и цикл `providers →
+  codeactions → diagnostics → providers`. Ребро держалось на одной ссылке: `DiagnosticStorage` и
+  `DisableDiagnosticTriggeringSupplier` брали `DiagnosticProvider.SOURCE`. Это строковая константа,
+  javac встраивает её значение, ребра в байткоде нет, и карта слоёв `ArchitectureTest` его не видела.
+  Комментарий в `ArchitectureTest` эту дыру признавал, но правило ничем не закреплялось.
+- **Сделано.** Источник диагностик определён в контракте вычисления диагностик —
+  `DiagnosticComputer.SOURCE` (пакет `context`, доступный и ядру, и фичам, и провайдерам). Оба
+  потребителя переведены на него. `DiagnosticProvider.SOURCE` оставлен синонимом того же значения:
+  это публичный API, удаление — решение мейнтейнера (бэклог).
+- **Сторож.** Новый `SourceImportsTest.everySourceDependencyBetweenPackagesIsVisibleToArchitectureRules`.
+  Каждое ребро «пакет → пакет» по `import` обязано быть и в байткоде, иначе карта слоёв о нём не
+  знает. Так карта остаётся единственным местом правил слоёв. На старом коде тест красный ровно на
+  двух рёбрах (`codeactions → providers`, `diagnostics → providers`), на новом зелёный. Узкий тест
+  «от `providers` зависят только головы», написанный первым, удалён как частный случай общего.
+- **`map.md` обновлён.** Граф пересобран по текущим исходникам, перечень машинно-проверяемых
+  стандартов дополнен (`SourceImportsTest`, 27 случаев `CanonicalImplementationsTest`, снимок
+  возможностей сервера, общие опции CLI).
+- **Охват областей обзора** — продолжение таблицы раунда 94:
+
+  | Область | Раунды после 94 |
+  |---|---|
+  | Бизнес-логика и модель | 105–118 (диагностики, символы), 122–124 (сигнатуры, `TypeSet.label`), 131, 134–135 |
+  | API и контракты данных | 133 (снимок возможностей), 138 (опции CLI) |
+  | Состояние и поток данных | 113, 117, 137 (владение блокировкой очистки) |
+  | Ошибки и повторы | 110, 121 |
+  | Имена, каталоги, границы | 95–96 (полнота карты, публичный интерфейс), 141 (скрытые рёбра) |
+  | Утилиты и общая инфраструктура | 119, 125–129, 132, 136, 139–140 |
+  | Тесты, сборка, инструменты | 121 (OOM правила ArchUnit), 126/133/139 — контрольные точки `check` |
+- **Проверка.** `SourceImportsTest`, `ArchitectureTest`, `CanonicalImplementationsTest`,
+  `PackageDocumentationTest`, `DiagnosticProviderTest`, `DisableDiagnosticTriggering*`, `CodeActionProvider*`,
+  `javadoc`, `spotlessCheck` зелёные.

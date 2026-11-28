@@ -340,9 +340,9 @@ class ArchitectureTest {
   // не наоборот). Появление циклов среди ацикличных пакетов дополнительно ловит правило ниже
   // (acyclic_domains_stay_free_of_cycles).
   //
-  // Замечание про inline-константы: codeactions и diagnostics ссылаются на DiagnosticProvider.SOURCE
-  // (public static final String) — javac встраивает значение, ребра в байткоде нет, поэтому Providers
-  // в их whitelist отсутствует (и не должен — фичи не зависят от фасада providers).
+  // Замечание про inline-константы: javac встраивает значение public static final константы
+  // примитива или строки, и ссылка на чужую константу ребра в байткоде не оставляет — здесь её не
+  // видно. Зависимости по import проверяет SourceImportsTest (фичи и ядро не зависят от providers).
 
   @ArchTest
   static final ArchRule layer_dependencies_are_respected = layeredArchitecture()

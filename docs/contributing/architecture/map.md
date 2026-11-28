@@ -35,26 +35,46 @@
 
 ## Направление зависимостей
 
-Фактический граф (раунд 49; стрелка — «импортирует»). Листья — без зависимостей от других
-пакетов проекта: `utils`, `events`, `client`, `databind`, `jsonrpc`, `recognizer`, `websocket`.
+Фактический граф (пересобран в раунде 141 по `import`; стрелка — «импортирует»). Листья — без
+зависимостей от других пакетов проекта: `utils`, `events`, `client`, `databind`, `jsonrpc`,
+`recognizer`, `websocket`.
 
 ```
-cli         -> configuration context infrastructure mcp providers reporters utils
-lsp         -> client configuration context events infrastructure jsonrpc providers utils
-providers   -> client codeactions codelenses color commands completion configuration context
-               documenthighlight documentlink events folding formatting hover inlayhints
-               references rename semantictokens types utils
-mcp         -> configuration context infrastructure providers types utils
-reporters   -> configuration context diagnostics
-diagnostics -> cfg configuration context formatting infrastructure recognizer references types utils
-types       -> cfg client configuration context events index infrastructure references utils
-references  -> configuration context infrastructure utils
-cfg         -> context index infrastructure utils
-index       -> context
-context     -> client configuration diagnostics(.metadata) events infrastructure utils
-configuration -> diagnostics(.metadata) events infrastructure utils
-infrastructure -> client
+cli               -> configuration context infrastructure mcp providers reporters utils
+lsp               -> client configuration context events infrastructure jsonrpc providers utils
+mcp               -> configuration context infrastructure providers types utils
+providers         -> client codeactions codelenses color commands completion configuration context
+                     documenthighlight documentlink events folding formatting hover inlayhints
+                     references rename semantictokens types utils
+codeactions       -> codelenses configuration context diagnostics types utils
+codelenses        -> client commands configuration context databind events index types
+commands          -> databind inlayhints
+completion        -> configuration context types utils
+color, folding    -> configuration context utils
+documenthighlight -> context references utils
+documentlink      -> configuration context diagnostics types utils
+hover             -> configuration context references types utils
+inlayhints        -> configuration context databind hover references types utils
+rename            -> client configuration events
+semantictokens    -> configuration context events references types utils
+reporters         -> configuration context diagnostics
+binding           -> configuration context diagnostics
+diagnostics       -> cfg configuration context formatting infrastructure recognizer references types utils
+types             -> cfg client configuration context events index infrastructure references utils
+references        -> configuration context infrastructure utils
+cfg               -> context index infrastructure utils
+formatting        -> configuration utils
+index             -> context
+context           -> client configuration diagnostics(.metadata) events infrastructure utils
+configuration     -> diagnostics(.metadata) events infrastructure utils
+infrastructure    -> client
+aop               -> (рёбра AspectJ-weaving: client configuration context diagnostics events
+                     infrastructure types utils)
 ```
+
+От фасада `providers` зависят только головы сервера (`cli`, `lsp`, `mcp`): до раунда 141
+`diagnostics` и `codeactions` ссылались на его константу `SOURCE`, и это ребро было видно только в
+исходниках — см. `SourceImportsTest` ниже.
 
 Пояснения к неочевидным рёбрам:
 
@@ -118,11 +138,13 @@ infrastructure -> client
   зависит от транспорта — сервисов и запуска LSP4J, веб/servlet-стека Spring, MCP.
 - `PackageDocumentationTest`: у каждого пакета с классами есть `package-info.java` с описанием
   ответственности.
-- `CanonicalImplementationsTest`: сведённые к каноническому помощнику рецепты не появляются вне
-  владельца (`TypeRef.UNDEFINED`, `MemberDescriptor.returnType()`,
-  `MethodSymbol.getParameterDefinition`, `TypeRegistry.findSpecialization`,
-  `registerConfigurationType(ru, en)`, `DiagnosticInfosFactory`, `ReportFile.commit(name)`,
-  `CompletionPriority.Fold`, `CollectionReturnsSpecializer.registerCollection`,
-  `ParameterDescriptor.withTypes`, `SignatureDescriptor.withReturnTypes`,
-  `FormPlatformTypes.namedProperties`).
+- `SourceImportsTest`: каждое ребро между пакетами по `import` есть и в байткоде. Иначе карта слоёв
+  ArchUnit его не видит: javac встраивает значения строковых и примитивных констант.
+- `CanonicalImplementationsTest` (27 случаев): сведённые к каноническому помощнику рецепты не
+  появляются вне владельца — список случаев с владельцами в самом тесте (типы и члены, символы и
+  поиск метода по позиции, `QuickFixProvider.fixEach`, `Keywords`, `SynchronousMethod`,
+  `Trees.findInnermostEnclosing`, `MethodSymbol.hasAnnotation`, `cli/ParallelFiles`,
+  `lsp/FileUris`, команда раннера тестов в линзах и др.).
+- Контракты внешнего интерфейса: `BSLLanguageServerTest.initializeDeclaresCapabilitiesSnapshot`
+  (возможности сервера — снимок JSON), `CommonCommandOptionsTest` (общие опции команд CLI).
 - Отдельный workflow CI `javadoc.yml` (`./gradlew javadoc`): `check` javadoc не запускает.

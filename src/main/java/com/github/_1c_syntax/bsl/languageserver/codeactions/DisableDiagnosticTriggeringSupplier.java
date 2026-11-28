@@ -45,7 +45,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static com.github._1c_syntax.bsl.languageserver.providers.DiagnosticProvider.SOURCE;
+import static com.github._1c_syntax.bsl.languageserver.context.computer.DiagnosticComputer.SOURCE;
 
 
 /**

@@ -27,6 +27,7 @@ import com.github._1c_syntax.bsl.languageserver.configuration.events.LanguageSer
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
+import com.github._1c_syntax.bsl.languageserver.context.computer.DiagnosticComputer;
 import com.github._1c_syntax.bsl.languageserver.context.events.ConfigurationTypesRegisteredEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
@@ -64,7 +65,12 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public final class DiagnosticProvider {
 
-  public static final String SOURCE = "bsl-language-server";
+  /**
+   * Источник диагностик сервера.
+   *
+   * @see DiagnosticComputer#SOURCE
+   */
+  public static final String SOURCE = DiagnosticComputer.SOURCE;
 
   private final LanguageClientHolder clientHolder;
   private final ClientCapabilitiesHolder clientCapabilitiesHolder;
