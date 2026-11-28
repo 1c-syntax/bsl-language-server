@@ -237,7 +237,7 @@
      `SymbolTree`/`Trees` (замена меняет поведение на `sub` с ошибкой в ключевом слове).
   8. `VariableSymbolComputer`: три копии `createDescription`; `getVariableScope` повторяет
      `SymbolDeclarationRanges.methodName`.
-  9. Мелкие: проверка аннотации `&ИзменениеИКонтроль` (три места), три одинаковых события рабочей
+  9. Мелкие: ~~проверка аннотации `&ИзменениеИКонтроль` (три места)~~ — закрыто, раунд 130; три одинаковых события рабочей
      области, «файла больше нет» в двух LSP-сервисах, `ServerContextProvider.addWorkspace` и
      `registerDefaultWorkspace`, повторная блокировка вокруг `tryClearDocument`.
   Наблюдение без ишью: `ВЫБОР ВЫБОР КОГДА … КОНЕЦ КОГДА …` (операнд без скобок) bsl-parser разбирает

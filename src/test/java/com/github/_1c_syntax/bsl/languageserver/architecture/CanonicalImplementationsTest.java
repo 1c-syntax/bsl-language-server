@@ -139,6 +139,9 @@ class CanonicalImplementationsTest {
         // перебор всех узлов правила с проверкой «содержит позицию» — ручной поиск охватывающего
         Pattern.compile("for \\(var \\w+ : \\w+\\) \\{\\s*if \\(\\w+ instanceof [\\w.]+ \\w+\\s*&& Ranges\\.containsPosition\\("),
         Set.of()),
+      new Case("MethodSymbol.hasAnnotation(kind)",
+        Pattern.compile("\\.map\\(Annotation::getKind\\)\\s*\\.anyMatch\\(\\w+ -> \\w+ == "),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.context.symbol;
 
+import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.AnnotationKind;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
@@ -82,6 +83,27 @@ class SymbolTreeTest {
     }
     // параметр другого метода среди детей этого не находится
     assertThat(first.getParameterVariable(second.getParameters().getFirst())).isEmpty();
+  }
+
+  @Test
+  void methodHasAnnotationOfItsKindOnly() {
+    // given
+    var documentContext = TestUtils.getDocumentContext("""
+      &ИзменениеИКонтроль("Исходный")
+      Процедура Расш_Исходный()
+      КонецПроцедуры
+
+      Процедура Обычный()
+      КонецПроцедуры
+      """);
+    var symbolTree = documentContext.getSymbolTree();
+    var annotated = symbolTree.getMethodSymbol("Расш_Исходный").orElseThrow();
+    var plain = symbolTree.getMethodSymbol("Обычный").orElseThrow();
+
+    // then
+    assertThat(annotated.hasAnnotation(AnnotationKind.CHANGEANDVALIDATE)).isTrue();
+    assertThat(annotated.hasAnnotation(AnnotationKind.BEFORE)).isFalse();
+    assertThat(plain.hasAnnotation(AnnotationKind.CHANGEANDVALIDATE)).isFalse();
   }
 
   @Test

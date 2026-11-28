@@ -2166,3 +2166,21 @@ signature help, hover).
   был красным на обоих поставщиках, теперь зелёный.
 - **Проверка.** `documenthighlight`, `*DocumentHighlightProvider*`, `CanonicalImplementationsTest`
   (14 классов, 101 тест) зелёные.
+
+## Раунд 130. `MethodSymbol.hasAnnotation(вид)`
+
+Источник — сканирование после раунда 128 (пункт 9).
+
+- **Дублирование.** «Есть ли у метода `&ИзменениеИКонтроль`» — одна и та же цепочка
+  `getAnnotations().stream().map(Annotation::getKind).anyMatch(kind -> kind == …)` в
+  `DiagnosticIgnoranceComputer`, `InsertionWithoutChangeAndValidateDiagnostic` и
+  `SuspiciousChangeAndValidateDiagnostic`.
+- **Сделано.** `MethodSymbol.hasAnnotation(AnnotationKind)` (метод по умолчанию); три копии сведены
+  к нему. `NonExportMethodsInApiRegionDiagnostic` спрашивает другое («есть ли не пользовательская
+  аннотация») — не тронут.
+- **Тесты.** `SymbolTreeTest.methodHasAnnotationOfItsKindOnly` — красный на заглушке, зелёный
+  после реализации. `CanonicalImplementationsTest` (новый случай) красный на старых трёх местах →
+  зелёный.
+- **Проверка.** `SymbolTreeTest`, `*ChangeAndValidate*`, `*DiagnosticIgnoranceComputer*`,
+  `CanonicalImplementationsTest`, `ArchitectureTest` (6 классов, 64 теста), `javadoc`,
+  `spotlessCheck` зелёные.

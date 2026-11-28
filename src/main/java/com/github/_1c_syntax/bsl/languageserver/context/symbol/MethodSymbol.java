@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.context.symbol;
 
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.Annotation;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.AnnotationKind;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.CompilerDirectiveKind;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import org.eclipse.lsp4j.Range;
@@ -97,5 +98,15 @@ public interface MethodSymbol extends SourceDefinedSymbol, Exportable, Describab
     return getParameters().stream()
       .filter(parameter -> parameter.getName().equalsIgnoreCase(name))
       .findFirst();
+  }
+
+  /**
+   * Есть ли у метода аннотация указанного вида.
+   *
+   * @param kind вид аннотации
+   * @return {@code true}, если среди аннотаций метода есть аннотация этого вида
+   */
+  default boolean hasAnnotation(AnnotationKind kind) {
+    return getAnnotations().stream().anyMatch(annotation -> annotation.getKind() == kind);
   }
 }

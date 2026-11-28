@@ -22,7 +22,6 @@
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.Annotation;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.AnnotationKind;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMetadata;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticScope;
@@ -99,9 +98,7 @@ public class InsertionWithoutChangeAndValidateDiagnostic extends AbstractDiagnos
   }
 
   private static boolean hasChangeAndValidate(MethodSymbol method) {
-    return method.getAnnotations().stream()
-      .map(Annotation::getKind)
-      .anyMatch(kind -> kind == AnnotationKind.CHANGEANDVALIDATE);
+    return method.hasAnnotation(AnnotationKind.CHANGEANDVALIDATE);
   }
 
 }
