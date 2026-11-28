@@ -21,13 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,10 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Возврат, без объявления.
  */
 @CleanupContextBeforeClassAndAfterClass
-class ReturnTypeInferenceTest extends AbstractServerContextAwareTest {
+class ReturnTypeInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  ReturnTypeInferenceTest() {
+    super("./src/test/resources/types/ReturnTypeInference.bsl");
+  }
 
   @Test
   void numberReturnType() {
@@ -83,15 +79,5 @@ class ReturnTypeInferenceTest extends AbstractServerContextAwareTest {
     // БезЯвногоТипа без объявления возврата — supplier должен пройти.
     var t = at("Бт = БезЯвногоТипа()", "Бт = ".length());
     assertThat(t).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    return typeService.expressionTypesAt(dc, TestUtils.positionOf(dc, marker, offsetInMarker + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/ReturnTypeInference.bsl");
   }
 }

@@ -21,14 +21,9 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,10 +33,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * считается верно, но при обходе `Для Каждого` тип элемента теряется.
  */
 @CleanupContextBeforeClassAndAfterClass
-class MapElementFieldsInferenceTest extends AbstractServerContextAwareTest {
+class MapElementFieldsInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  MapElementFieldsInferenceTest() {
+    super("./src/test/resources/types/MapElementFields.bsl");
+  }
 
   @Test
   void mapElementCarriesDeclaredFields() {
@@ -78,14 +74,5 @@ class MapElementFieldsInferenceTest extends AbstractServerContextAwareTest {
       .filter(m -> m.getName().equalsIgnoreCase(name))
       .findFirst()
       .orElseThrow();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    return typeService.expressionTypesAt(dc, TestUtils.positionOf(dc, marker, offsetInMarker + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile("./src/test/resources/types/MapElementFields.bsl");
   }
 }

@@ -21,14 +21,9 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,10 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link com.github._1c_syntax.bsl.languageserver.types.inferencer.ExpressionTypeInferencer}.
  */
 @CleanupContextBeforeClassAndAfterClass
-class DynamicConstructorTest extends AbstractServerContextAwareTest {
+class DynamicConstructorTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  DynamicConstructorTest() {
+    super("./src/test/resources/types/DynamicConstructor.bsl");
+  }
 
   @Test
   void dynamicConstructorWithVariableTypeName() {
@@ -66,15 +62,5 @@ class DynamicConstructorTest extends AbstractServerContextAwareTest {
     var types = at("Объект3 = Новый (\"AddIn.\"", "Объект3 = ".length());
 
     assertThat(types.refs()).isEmpty();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    return typeService.expressionTypesAt(dc, TestUtils.positionOf(dc, marker, offsetInMarker + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/DynamicConstructor.bsl");
   }
 }

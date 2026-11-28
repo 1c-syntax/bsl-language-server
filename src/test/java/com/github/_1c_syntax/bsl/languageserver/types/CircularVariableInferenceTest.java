@@ -21,13 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,10 +31,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * typesFromVariableTrailingComment в {@link com.github._1c_syntax.bsl.languageserver.types.inferencer.ExpressionTypeInferencer}.
  */
 @CleanupContextBeforeClassAndAfterClass
-class CircularVariableInferenceTest extends AbstractServerContextAwareTest {
+class CircularVariableInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  CircularVariableInferenceTest() {
+    super("./src/test/resources/types/CircularVariableInference.bsl");
+  }
 
   @Test
   void circularVariableReferenceReturnsEmptyOrEmptyUnion() {
@@ -73,15 +69,5 @@ class CircularVariableInferenceTest extends AbstractServerContextAwareTest {
     var types = at("Тип1 = 0;", "Тип1 ".length());
 
     assertThat(types).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    return typeService.expressionTypesAt(dc, TestUtils.positionOf(dc, marker, offsetInMarker + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/CircularVariableInference.bsl");
   }
 }

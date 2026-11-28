@@ -21,13 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,10 +34,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * инферим типов в ключевых местах.
  */
 @CleanupContextBeforeClassAndAfterClass
-class BigBslFixtureTest extends AbstractServerContextAwareTest {
+class BigBslFixtureTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  BigBslFixtureTest() {
+    super("./src/test/resources/types/BigBslFixture.bsl");
+  }
 
   @Test
   void structureKeyAsStringIsString() {
@@ -138,15 +134,5 @@ class BigBslFixtureTest extends AbstractServerContextAwareTest {
   void dateConstructorReturnsDate() {
     var t = at("Дата1 = Новый Дата(2020, 1, 1)", "Дата1 = ".length());
     assertThat(qualifiedNames(t)).contains("Дата");
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    return typeService.expressionTypesAt(dc, TestUtils.positionOf(dc, marker, offsetInMarker + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/BigBslFixture.bsl");
   }
 }

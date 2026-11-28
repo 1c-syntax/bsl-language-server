@@ -21,13 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,10 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * через множество method call инференсов.
  */
 @CleanupContextBeforeClassAndAfterClass
-class MorePlatformInferenceTest extends AbstractServerContextAwareTest {
+class MorePlatformInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  MorePlatformInferenceTest() {
+    super("./src/test/resources/types/MorePlatformInference.bsl");
+  }
 
   @Test
   void structureCountReturnsNumber() {
@@ -64,15 +60,5 @@ class MorePlatformInferenceTest extends AbstractServerContextAwareTest {
   void chainAccessOnSelfReturningMethod() {
     var types = at("Скопированный = А.Скопировать()", "Скопированный = ".length());
     assertThat(types).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    return typeService.expressionTypesAt(dc, TestUtils.positionOf(dc, marker, offsetInMarker + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/MorePlatformInference.bsl");
   }
 }
