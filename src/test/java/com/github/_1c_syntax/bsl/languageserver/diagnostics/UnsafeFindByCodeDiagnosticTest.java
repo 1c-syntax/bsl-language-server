@@ -26,11 +26,9 @@ import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAn
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.SneakyThrows;
-import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -148,10 +146,6 @@ class UnsafeFindByCodeDiagnosticTest extends AbstractDiagnosticTest<UnsafeFindBy
     Path testFile = Path.of(pathToFile).toAbsolutePath();
 
     initServerContext(path);
-    return TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    );
+    return TestUtils.getDocumentContextFromFile(testFile.toString(), context);
   }
 }

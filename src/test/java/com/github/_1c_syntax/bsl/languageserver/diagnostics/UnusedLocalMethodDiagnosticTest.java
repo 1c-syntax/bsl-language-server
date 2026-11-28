@@ -311,11 +311,7 @@ class UnusedLocalMethodDiagnosticTest extends AbstractDiagnosticTest<UnusedLocal
 
     initServerContext(path);
     var configuration = context.getConfiguration();
-    documentContext = spy(TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    ));
+    documentContext = spy(TestUtils.getDocumentContextFromFile(testFile.toString(), context));
 
     module = spy((CommonModule) configuration.findChild(moduleFile.toUri()).get());
   }

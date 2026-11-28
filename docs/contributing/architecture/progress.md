@@ -2743,3 +2743,13 @@ code smell, ошибок и уязвимостей нет. Большинств�
   удалены.
 - **Не трогал.** `names(members)` (пять копий) и `qualifiedNames(member)` (три) — однострочные
   отображения, которым нечему расходиться; общий помощник ради них — лишняя абстракция.
+
+## Раунд 158. Документ из файла — существующий `TestUtils.getDocumentContextFromFile`
+
+- **Источник.** Поиск повторяющихся шестистрочных окон по тестовому коду.
+- **Дублирование.** `TestUtils.getDocumentContext(testFile.toUri(),
+  FileUtils.readFileToString(testFile.toFile(), UTF_8), context)` — 20 мест в 17 тестах диагностик;
+  это ровно `TestUtils.getDocumentContextFromFile(path, serverContext)`, который уже есть (то же
+  чтение, тот же URI после `Absolute.uri`).
+- **Сделано.** Все 20 мест переведены; импорты `FileUtils`/`StandardCharsets` удалены там, где стали
+  не нужны (15 тестов).

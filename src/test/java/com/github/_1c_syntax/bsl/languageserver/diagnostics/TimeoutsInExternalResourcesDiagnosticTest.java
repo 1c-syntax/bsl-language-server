@@ -95,11 +95,7 @@ class TimeoutsInExternalResourcesDiagnosticTest extends AbstractDiagnosticTest<T
     // when
     Path testFile = Path.of("./src/test/resources/diagnostics/TimeoutsInExternalResourcesDiagnostic.bsl").toAbsolutePath();
     initServerContext(Path.of("./src/test/resources/metadata/designer").toAbsolutePath());
-    DocumentContext newDocumentContext = TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    );
+    DocumentContext newDocumentContext = TestUtils.getDocumentContextFromFile(testFile.toString(), context);
 
     List<Diagnostic> diagnostics = getDiagnostics(newDocumentContext);
 
@@ -139,11 +135,7 @@ class TimeoutsInExternalResourcesDiagnosticTest extends AbstractDiagnosticTest<T
 
     Path testFile = Path.of("./src/test/resources/diagnostics/TimeoutsInExternalResourcesDiagnostic836.bsl").toAbsolutePath();
     initServerContext(tempDir.toAbsolutePath());
-    DocumentContext newDocumentContext = TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    );
+    DocumentContext newDocumentContext = TestUtils.getDocumentContextFromFile(testFile.toString(), context);
 
     List<Diagnostic> diagnostics = getDiagnostics(newDocumentContext);
 
@@ -183,11 +175,7 @@ class TimeoutsInExternalResourcesDiagnosticTest extends AbstractDiagnosticTest<T
 
     Path testFile = Path.of("./src/test/resources/diagnostics/TimeoutsInExternalResourcesDiagnostic837.bsl").toAbsolutePath();
     initServerContext(tempDir.toAbsolutePath());
-    DocumentContext newDocumentContext = TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    );
+    DocumentContext newDocumentContext = TestUtils.getDocumentContextFromFile(testFile.toString(), context);
 
     List<Diagnostic> diagnostics = getDiagnostics(newDocumentContext);
 

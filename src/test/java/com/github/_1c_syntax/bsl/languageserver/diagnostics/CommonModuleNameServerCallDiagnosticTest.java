@@ -28,13 +28,11 @@ import com.github._1c_syntax.bsl.mdo.CommonModule;
 import com.github._1c_syntax.bsl.mdo.support.ObjectBelonging;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.SneakyThrows;
-import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -157,11 +155,7 @@ class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<Co
     var path = Absolute.path("src/test/resources/metadata/commonModuleNameServerCallExtension");
     initServerContext(path);
     var testFile = path.resolve("CommonModules").resolve(moduleName).resolve("Ext/Module.bsl");
-    var extensionDocument = TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    );
+    var extensionDocument = TestUtils.getDocumentContextFromFile(testFile.toString(), context);
     var extensionModule = (CommonModule) extensionDocument.getMdObject().orElseThrow();
     assertThat(extensionModule.getObjectBelonging()).isEqualTo(belonging);
     assertThat(extensionModule.isServer()).isTrue();
@@ -179,11 +173,7 @@ class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<Co
 
     initServerContext(path);
     var configuration = context.getConfiguration();
-    documentContext = spy(TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    ));
+    documentContext = spy(TestUtils.getDocumentContextFromFile(testFile.toString(), context));
     module = spy((CommonModule) configuration.findChild(documentContext.getUri()).get());
   }
 }
