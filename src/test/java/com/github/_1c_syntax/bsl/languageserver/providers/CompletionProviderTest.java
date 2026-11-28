@@ -679,6 +679,51 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void globalFunctionUnavailableForTargetVersionIsNotOffered() {
+    // given — ВопросАсинх появился в 8.3.18, целевая платформа 8.3.10: вызов пометит
+    // UnavailableMemberCall, как и члены через точку — предлагать его не нужно
+    var content = "ВопросАс";
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(0, content.length()));
+    languageServerConfiguration.getV8PlatformOptions().setTargetVersion("8.3.10");
+
+    // when
+    List<CompletionItem> items;
+    try {
+      items = completionProvider.getCompletion(documentContext, params).getItems();
+    } finally {
+      languageServerConfiguration.getV8PlatformOptions().setTargetVersion(null);
+    }
+
+    // then
+    assertThat(items).extracting(CompletionItem::getLabel).doesNotContain("ВопросАсинх");
+  }
+
+  @Test
+  void globalFunctionAvailableForTargetVersionIsOffered() {
+    // given — та же функция при целевой платформе, где она уже есть
+    var content = "ВопросАс";
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(0, content.length()));
+    languageServerConfiguration.getV8PlatformOptions().setTargetVersion("8.3.24");
+
+    // when
+    List<CompletionItem> items;
+    try {
+      items = completionProvider.getCompletion(documentContext, params).getItems();
+    } finally {
+      languageServerConfiguration.getV8PlatformOptions().setTargetVersion(null);
+    }
+
+    // then
+    assertThat(items).extracting(CompletionItem::getLabel).contains("ВопросАсинх");
+  }
+
+  @Test
   void identifierEndingWithNewIsNotTheNewKeyword() {
     // given — имя переменной кончается на «Новый», но ключевым словом не является
     var content = "Если ЭтоНовый Тог";

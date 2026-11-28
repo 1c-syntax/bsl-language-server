@@ -1950,3 +1950,19 @@
   прежние тесты конструкторов после `Новый` зелёные.
 - **Проверка.** `*CompletionProvider*`, `completion`, `ArchitectureTest` (10 классов, 190 тестов),
   `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 120. Completion без точки — недоступные в целевой версии глобальные функции не предлагаются
+
+Источник — сканирование после раунда 118 (`providers/`).
+
+- **Дефект (расхождение).** Члены через точку, свои члены модуля и заготовки событий completion
+  отсекает по версии появления, а глобальные функции — нет: `ВопросАсинх` при целевой 8.3.10
+  предлагался, и его вызов тут же помечал `UnavailableMemberCall`.
+- **Сделано.** `collectGlobalFunctions` отсекает недоступное тем же
+  `PlatformMemberVersions.isUnavailable`.
+- **Тесты.** `CompletionProviderTest.globalFunctionUnavailableForTargetVersionIsNotOffered`
+  красный → зелёный; `globalFunctionAvailableForTargetVersionIsOffered` — сторож обратного.
+- **Проверка.** `*CompletionProvider*`, `completion`, `ArchitectureTest` (192 теста), `javadoc`,
+  `spotlessCheck` зелёные.
+- **Осталось.** Конструкторы после `Новый` (`collectPlatformConstructors`) по доступности типа
+  пока не отсекаются — пункт в backlog.

@@ -790,7 +790,9 @@ public final class CompletionProvider {
     // по primary-имени через seenFn.
     var seenFn = new HashSet<String>();
     for (var fn : globalScopeProvider.globalFunctions(query.fileType())) {
-      if (!seenFn.add(fn.name())) {
+      // Недоступную в целевой версии функцию не предлагаем — как и члены через точку:
+      // её вызов помечает UnavailableMemberCall
+      if (!seenFn.add(fn.name()) || PlatformMemberVersions.isUnavailable(fn.metadata(), target)) {
         continue;
       }
       var displayName = fn.displayName(query.language());
