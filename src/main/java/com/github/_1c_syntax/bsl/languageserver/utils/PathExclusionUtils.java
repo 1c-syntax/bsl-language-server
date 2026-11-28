@@ -55,7 +55,7 @@ public class PathExclusionUtils {
   private static final String DESCENDANTS_SUFFIX = "/**";
 
   /**
-   * Пара фильтров для {@code FileUtils.listFiles}: {@code true} — путь оставить.
+   * Пара фильтров обхода дерева файлов — для каталогов и для файлов: {@code true} — путь оставить.
    *
    * @param directoryFilter фильтр директорий
    * @param fileFilter      фильтр файлов

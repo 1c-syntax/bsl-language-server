@@ -2947,3 +2947,24 @@ code smell, ошибок и уязвимостей нет. Большинств�
 раундах, где это записано явно; на голове `f3e4fc9f` `./gradlew javadoc` — зелёный (предупреждения
 только о ссылках на внешнюю документацию модулей). Прежние записи не переписаны — журнал не
 сокращается; читать их следует как «test + jacoco + spotless».
+
+## Раунд 168. Доступ к данным — полная опись файлового ввода-вывода
+
+Источник — полный обзор области «доступ к данным» (в раундах 162–163 — короткие перепроверки).
+Опись всех чтений и записей файлов в основном коде, у каждого вида — один владелец:
+
+| Что | Владелец |
+|---|---|
+| Текст документа с диска | `DocumentContext` (`Files.readAllBytes`) |
+| Файл конфигурации | `ConfigurationFiles` (ArchUnit) |
+| Поиск модулей в дереве каталогов (с исключениями) | `BSLFiles.listBslFiles` — пять вызывающих (`analyze`, `format`, `ServerContext`, `BSLWorkspaceService`, MCP); фильтры путей — `PathExclusionUtils` |
+| Каталоги и `lib.config` библиотек OneScript | `DirContents`, `LibConfigParser`, корни — `OScriptLibraryRootResolver` |
+| Запись отчётов `analyze` | `ReportFile` |
+| Запись отформатированного файла | `FormatCommand` |
+| Журнал LSP в файл | `FileAwarePrintWriter` |
+| Встроенные ресурсы classpath | `BuiltinResources` (сторож — раунд 165) |
+| Персистентный кеш | `infrastructure` (EhCache, ArchUnit) |
+
+Второго способа ни для одного вида нет. Единственная находка — устаревший javadoc
+`PathExclusionUtils.ExclusionFilters` («фильтры для `FileUtils.listFiles`»: обход давно идёт через
+`Files.walkFileTree`) — исправлен на описание контракта. `spotlessCheck`, `javadoc` зелёные.
