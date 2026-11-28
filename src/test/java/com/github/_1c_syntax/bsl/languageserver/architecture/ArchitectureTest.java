@@ -47,6 +47,7 @@ import org.eclipse.lsp4j.CodeActionContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationEvent;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -324,6 +325,18 @@ class ArchitectureTest {
     .should().dependOnClassesThat().resideInAPackage("org.ehcache..")
     .because("модуль объявляет свой кэш через EhcacheRegistrar (имя и типы), а менеджер, "
       + "персистентность и конфигурацию кэшей EhCache держит infrastructure");
+
+  // --- События ------------------------------------------------------------------------------------
+
+  @ArchTest
+  static final ArchRule events_are_published_only_by_aspects = noClasses()
+    .that().resideOutsideOfPackage(ROOT_PACKAGE + ".aop..")
+    .should().callMethodWhere(DescribedPredicate.describe(
+      "ApplicationEventPublisher.publishEvent",
+      call -> "publishEvent".equals(call.getName())
+        && call.getTargetOwner().isAssignableTo(ApplicationEventPublisher.class)))
+    .because("событие публикуется аспектом по вызову метода-мутатора (EventPublisherAspect): "
+      + "так оно уходит в контекст своей рабочей области и не теряется при новом мутаторе");
 
   // --- Слои и зависимости -------------------------------------------------------------------------
   // ПОЛНАЯ, БЕЗ ПРОБЕЛОВ карта разрешённых зависимостей между пакетами. Каждый пакет проекта —

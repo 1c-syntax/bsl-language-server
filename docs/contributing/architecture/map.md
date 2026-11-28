@@ -49,7 +49,7 @@
 | Символ под курсором и вхождения | `ReferenceResolver`, `ReferenceIndex` | карта слоёв |
 | Вычисление диагностик и их источник | контракт `DiagnosticComputer` (+ `SOURCE`), реализация `DefaultDiagnosticComputer` | `layer_dependencies_are_respected`, `SourceImportsTest` |
 | Метаданные диагностик | `DiagnosticInfo`, `DiagnosticInfos` | — |
-| События жизненного цикла | `EventPublisherAspect` (AOP), а не ручной `publishEvent` | — |
+| События жизненного цикла | `EventPublisherAspect` (AOP), а не ручной `publishEvent` | `events_are_published_only_by_aspects` |
 | Персистентный кеш | `infrastructure` (`CacheConfiguration`, `EhcacheRegistrar`) | `ehcache_stays_inside_infrastructure`, `cacheable_methods_should_not_be_keyed_by_document_context` |
 | Пути от MCP-клиента | `McpWorkspaceFolders` | `mcp_client_paths_are_normalized_by_workspace_folders` |
 | Фильтр вида code action | канонический предикат | `code_action_kind_filter_is_read_only_by_canonical_predicate` |
