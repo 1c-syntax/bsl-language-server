@@ -2725,3 +2725,10 @@ code smell, ошибок и уязвимостей нет. Большинств�
   найден»; переводить их на `positionOf` — отдельная, менее ценная правка.
 - **Проверка.** 26 классов + `TestUtilsTest` (272 теста), `CanonicalImplementationsTest` и
   `ContextualTypeInferenceTest` (59 тестов), `spotlessCheck` зелёные.
+
+## Раунд 156. Тесты подсветки — один `assertHighlightRange`
+
+- **Дублирование.** `assertHighlightRange(highlights, startLine, startChar, endLine, endChar)` —
+  дословно одинаковый приватный помощник в девяти тестах `documenthighlight/`.
+- **Сделано.** Пакетный `DocumentHighlightAssertions.assertHighlightRange`; девять копий и ставшие
+  ненужными импорты (`List`, `Range`, `DocumentHighlight`) удалены. Проверки тестов не менялись.

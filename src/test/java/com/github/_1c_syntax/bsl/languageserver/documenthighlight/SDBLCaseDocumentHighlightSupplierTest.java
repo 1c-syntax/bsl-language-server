@@ -30,8 +30,8 @@ import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import java.util.List;
 import java.util.Optional;
+import static com.github._1c_syntax.bsl.languageserver.documenthighlight.DocumentHighlightAssertions.assertHighlightRange;
 import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 class SDBLCaseDocumentHighlightSupplierTest {
@@ -227,17 +227,5 @@ class SDBLCaseDocumentHighlightSupplierTest {
       .hasSize(5)
       .allSatisfy(highlight -> assertThat(highlight.getRange().getStart().getLine()).isEqualTo(innerCaseLine))
       .anySatisfy(highlight -> assertThat(highlight.getRange().getStart().getCharacter()).isEqualTo(innerCaseStart));
-  }
-
-  private void assertHighlightRange(List<DocumentHighlight> highlights,
-                                     int startLine, int startChar,
-                                     int endLine, int endChar) {
-    var expectedRange = new Range(
-      new Position(startLine, startChar),
-      new Position(endLine, endChar)
-    );
-    assertThat(highlights)
-      .extracting(DocumentHighlight::getRange)
-      .contains(expectedRange);
   }
 }
