@@ -927,7 +927,8 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     FlowLayout layout, ParserRuleContext useStatement, @Nullable ParserRuleContext useNode,
     Position usePosition, boolean atDefinition, VariableSymbol variable, FlowInputs inputs,
     @Nullable BooleanSupplier sharedRoot) {
-    if (layout.vertexOf(useStatement) == null) {
+    var slot = layout.slotOf(useStatement);
+    if (slot == null) {
       return null;
     }
     // Запрос пришёл посреди расчёта этого же тела — из вывода типа чьего-то присваивания.
@@ -950,7 +951,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
     }
     var facts = factsOf(documentContext, body, layout, inputs, sharedRoot, read, useStatement);
-    return FlowFactReads.typeAt(facts, layout, useStatement, useNode, usePosition, atDefinition, variable, inputs);
+    return FlowFactReads.typeAt(facts, slot, useNode, usePosition, atDefinition, variable, inputs);
   }
 
   /**

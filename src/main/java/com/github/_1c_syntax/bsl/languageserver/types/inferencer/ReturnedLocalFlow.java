@@ -110,13 +110,13 @@ final class ReturnedLocalFlow {
   /** Посчитать вход параметра в заголовок обхода по вершинам, от которых он зависит. */
   @Nullable Facts readParameterBeforeLoop(DocumentContext document, FlowLayout layout,
     Key key, CfgVertex loop, FlowInputs inputs, @Nullable Set<ExecutionContext> contexts, TypeSet declared) {
-    var body = key.body();
     var graph = layout.graph();
     var compiled = contexts == null ? null : PreprocessorFlow.of(graph, contexts, document.getFileType());
     if (compiled != null && !compiled.vertices().contains(loop)) {
       return null;
     }
     var beforeLoop = FlowLoopPredecessors.of(layout, loop, compiled);
+    var body = key.body();
     var variables = analyzer.variablesOf(document, body, layout, inputs);
     if (!beforeLoop.vertices().contains(graph.getEntryPoint())
       || !supportsParameter(document, key, inputs, variables, beforeLoop.vertices(),

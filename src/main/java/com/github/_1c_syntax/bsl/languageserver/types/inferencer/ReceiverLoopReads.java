@@ -93,12 +93,12 @@ final class ReceiverLoopReads {
     if (inputs.sawMissing().getAsBoolean() || ReceiverReadFlow.hasDeferredTypes(declared)) {
       return null;
     }
-    var contexts = inputs.compilationContexts().apply(body).map(Set::copyOf);
-    return readOrComputeLoop(document, layout, key, slot, inputs, contexts, declared, complete);
+    return readOrComputeLoop(document, layout, key, slot, inputs, declared, complete);
   }
 
   private @Nullable Facts readOrComputeLoop(DocumentContext document, FlowLayout layout, Key key, LoopRead slot,
-    FlowInputs inputs, Optional<Set<ExecutionContext>> contexts, TypeSet declared, BooleanSupplier complete) {
+    FlowInputs inputs, TypeSet declared, BooleanSupplier complete) {
+    var contexts = inputs.compilationContexts().apply(key.body()).map(Set::copyOf);
     var cached = slot.facts.get();
     if (cached != null && cached.contexts().equals(contexts) && cached.read().matches(declared)
       && complete.getAsBoolean() && !inputs.sawMissing().getAsBoolean()) {

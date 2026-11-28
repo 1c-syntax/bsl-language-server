@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
+import com.github._1c_syntax.bsl.languageserver.types.inferencer.FlowLayout.Slot;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Change;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Facts;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
@@ -46,8 +47,9 @@ final class FlowFactReads {
     return index == null ? null : facts.beforeStatement().getOrDefault(statement, FlowEnvironment.EMPTY).get(index);
   }
 
-  static @Nullable TypeSet typeAt(Facts facts, FlowLayout layout, ParserRuleContext statement, @Nullable ParserRuleContext node,
-    Position usePosition, boolean atDefinition, VariableSymbol variable, FlowInputs inputs) {
+  static @Nullable TypeSet typeAt(Facts facts, Slot slot, @Nullable ParserRuleContext node, Position usePosition,
+    boolean atDefinition, VariableSymbol variable, FlowInputs inputs) {
+    var statement = slot.statement();
     var before = typeBefore(facts, statement, variable);
     if (before == null) {
       return null;
@@ -57,16 +59,16 @@ final class FlowFactReads {
       ? atDefinition
       : (change != null && change.definition() && Ranges.containsPosition(node, change.position()));
     if (!inclusive || change == null) {
-      return narrowedInsideCondition(layout, statement, usePosition, variable, before, inputs);
+      return narrowedInsideCondition(slot, usePosition, variable, before, inputs);
     }
     return change.definition()
       ? inputs.assigned().at(variable, statement, change.position())
       : inputs.mutations().apply(variable, change.position(), before);
   }
 
-  private static TypeSet narrowedInsideCondition(FlowLayout layout, ParserRuleContext statement,
-    Position position, VariableSymbol variable, TypeSet before, FlowInputs inputs) {
-    if (!(statement instanceof BSLParser.ExpressionContext condition) || !layout.isCondition(statement)) {
+  private static TypeSet narrowedInsideCondition(Slot slot, Position position, VariableSymbol variable,
+                                                TypeSet before, FlowInputs inputs) {
+    if (!(slot.statement() instanceof BSLParser.ExpressionContext condition) || !FlowLayout.isCondition(slot)) {
       return before;
     }
     return inputs.narrowing().narrowBefore(variable, condition, position, before);

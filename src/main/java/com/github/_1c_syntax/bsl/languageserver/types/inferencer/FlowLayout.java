@@ -70,7 +70,7 @@ final class FlowLayout {
   /**
    * Оператор с границами и вершиной, которой он принадлежит.
    */
-  private record Slot(
+  record Slot(
     ParserRuleContext statement,
     int startLine,
     int startChar,
@@ -305,8 +305,12 @@ final class FlowLayout {
   /** Вершина, которой принадлежит оператор; {@code null}, если оператора в графе нет. */
   @Nullable
   CfgVertex vertexOf(ParserRuleContext statement) {
-    var slot = byStatement.get(statement);
+    var slot = slotOf(statement);
     return slot == null ? null : slot.vertex();
+  }
+
+  @Nullable Slot slotOf(ParserRuleContext statement) {
+    return byStatement.get(statement);
   }
 
   /** Предыдущий последовательный оператор той же базовой вершины. */
@@ -371,10 +375,12 @@ final class FlowLayout {
    * @return {@code true}, если это условие своей вершины.
    */
   boolean isCondition(ParserRuleContext statement) {
-    var slot = byStatement.get(statement);
-    if (slot == null) {
-      return false;
-    }
+    var slot = slotOf(statement);
+    return slot != null && isCondition(slot);
+  }
+
+  static boolean isCondition(Slot slot) {
+    var statement = slot.statement();
     var vertex = slot.vertex();
     if (vertex instanceof ConditionalVertex conditional) {
       return conditional.getExpression() == statement;
