@@ -27,6 +27,7 @@ import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
+import com.github._1c_syntax.bsl.languageserver.types.registry.TableCollections;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.MethodCallNode;
 import lombok.RequiredArgsConstructor;
@@ -66,17 +67,6 @@ class TableCollectionInference {
   private static final String UNLOAD_COLUMNS = "ВыгрузитьКолонки";
   private static final String UNLOAD_COLUMN = "ВыгрузитьКолонку";
   private static final String COLUMNS = "Колонки";
-
-  private static final String VALUE_TABLE = "ТаблицаЗначений";
-  private static final String VALUE_TABLE_ROW = "СтрокаТаблицыЗначений";
-
-  /**
-   * Коллекции, у которых колонки лежат полями строки: {@code коллекция → её строка}.
-   * Только у них есть состав колонок, который можно перенести на другое значение.
-   */
-  private static final Map<String, String> COLLECTION_ROWS = Map.of(
-    VALUE_TABLE, VALUE_TABLE_ROW,
-    "ДеревоЗначений", "СтрокаДереваЗначений");
 
   private static final String COLUMNS_COLLECTION = "КоллекцияКолонокТаблицыЗначений";
   private static final String COLUMN = "КолонкаТаблицыЗначений";
@@ -224,7 +214,7 @@ class TableCollectionInference {
   /** {@code ТаблицаЗначений}, строка которой несёт указанные колонки. */
   @Nullable
   private TypeSet valueTableWith(Map<String, TypeSet> columns) {
-    return withColumns(resolve(VALUE_TABLE), VALUE_TABLE_ROW, columns);
+    return withColumns(resolve(TableCollections.VALUE_TABLE), TableCollections.VALUE_TABLE_ROW, columns);
   }
 
   /**
@@ -235,7 +225,7 @@ class TableCollectionInference {
    * @return {@code true}, если это таблица либо дерево значений.
    */
   static boolean carriesColumns(TypeSet types) {
-    return types.refs().stream().anyMatch(ref -> COLLECTION_ROWS.containsKey(ref.qualifiedName()));
+    return types.refs().stream().anyMatch(ref -> TableCollections.rowTypeOf(ref.qualifiedName()) != null);
   }
 
   /**
@@ -252,7 +242,7 @@ class TableCollectionInference {
   @Nullable
   TypeSet withColumns(TypeSet target, Map<String, TypeSet> columns) {
     for (var ref : target.refs()) {
-      var rowName = COLLECTION_ROWS.get(ref.qualifiedName());
+      var rowName = TableCollections.rowTypeOf(ref.qualifiedName());
       if (rowName != null) {
         return withColumns(ref, rowName, columns);
       }

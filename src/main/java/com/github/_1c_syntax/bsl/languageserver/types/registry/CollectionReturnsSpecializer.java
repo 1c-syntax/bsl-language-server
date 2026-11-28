@@ -62,9 +62,6 @@ final class CollectionReturnsSpecializer {
   /** Метод коллекции, выгружающий её в {@code ТаблицаЗначений} с теми же колонками. */
   private static final String UNLOAD_METHOD = "Выгрузить";
 
-  /** Строка таблицы значений — носитель колонок выгруженной таблицы. */
-  static final String VALUE_TABLE_ROW = "СтрокаТаблицыЗначений";
-
   private CollectionReturnsSpecializer() {
     // утилитный класс
   }
@@ -117,7 +114,7 @@ final class CollectionReturnsSpecializer {
 
   static void register(TypeRegistry typeRegistry, TypeRef collection, TypeRef genericCollection,
                        TypeRef genericRow, TypeRef row, MemberSource columns) {
-    var valueTableRow = typeRegistry.resolve(VALUE_TABLE_ROW).orElse(null);
+    var valueTableRow = typeRegistry.resolve(TableCollections.VALUE_TABLE_ROW).orElse(null);
     typeRegistry.registerMemberOverride(collection, () -> specialize(
       typeRegistry.getMembers(genericCollection, FileType.BSL), genericRow, row,
       unloadedRow(valueTableRow, columns)), FileType.BSL);

@@ -65,15 +65,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 class FormDataTypesRegistrar {
 
-  /**
-   * Строка табличной коллекции: {@code коллекция → её строка}. Колонки такой коллекции
-   * ложатся полями строки, а не самой коллекции, — то же представление, в котором их
-   * видит таблица значений, собранная в коде.
-   */
-  private static final Map<String, String> COLLECTION_ROWS = Map.of(
-    "ТаблицаЗначений", CollectionReturnsSpecializer.VALUE_TABLE_ROW,
-    "ДеревоЗначений", "СтрокаДереваЗначений");
-
   /** Хвосты имён типов одного семейства: {@code ДокументОбъект} / {@code ДокументТабличнаяЧасть}. */
   private static final String OBJECT_SUFFIX_RU = "Объект";
   private static final String TABULAR_SECTION_SUFFIX_RU = "ТабличнаяЧасть";
@@ -217,7 +208,9 @@ class FormDataTypesRegistrar {
     }
     var result = declared;
     for (var collectionRef : declared.refs()) {
-      var rowName = COLLECTION_ROWS.get(collectionRef.qualifiedName());
+      // колонки табличной коллекции ложатся полями её строки — то же представление, в котором
+      // их видит таблица значений, собранная в коде
+      var rowName = TableCollections.rowTypeOf(collectionRef.qualifiedName());
       var rowRef = rowName == null ? null : typeRegistry.resolve(rowName).orElse(null);
       if (rowRef != null) {
         result = result.withElement(collectionRef, rowWithColumns(rowRef, columns));
