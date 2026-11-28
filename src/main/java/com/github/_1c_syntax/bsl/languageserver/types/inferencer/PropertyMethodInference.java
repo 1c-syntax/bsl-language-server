@@ -21,7 +21,6 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
@@ -38,7 +37,6 @@ import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.BslExpressi
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.eclipse.lsp4j.Position;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -73,7 +71,6 @@ import java.util.function.Function;
  * {@link GuardConditionNarrowing}; на слиянии веток обе возможности объединяются сами.
  */
 @Component
-@Slf4j
 @WorkspaceScope
 @RequiredArgsConstructor
 public class PropertyMethodInference {
@@ -107,7 +104,7 @@ public class PropertyMethodInference {
    */
   public Map<Position, BSLParser.MethodCallContext> outParameterCallsOf(VariableSymbol variable) {
     var owner = variable.getOwner();
-    var ast = safeGetAst(owner);
+    var ast = owner.findAst().orElse(null);
     if (ast == null) {
       return Map.of();
     }
@@ -240,17 +237,5 @@ public class PropertyMethodInference {
     var tree = ExpressionTreeBuildingVisitor.buildExpressionTree(expression);
     var key = tree == null ? null : OpenDataObjectInference.stringLiteralOf(tree);
     return key == null || key.isBlank() ? null : key.trim();
-  }
-
-  /** AST документа; {@code null}, если разбор недоступен. */
-  private static BSLParser.@Nullable FileContext safeGetAst(DocumentContext documentContext) {
-    try {
-      return documentContext.getAst();
-    } catch (RuntimeException e) {
-      // Вывод типа — не то место, где падать из-за нечитаемого документа: без AST
-      // типизации по выходному параметру просто не будет.
-      LOGGER.debug("AST is unavailable for {}", documentContext.getUri(), e);
-      return null;
-    }
   }
 }

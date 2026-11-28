@@ -148,6 +148,29 @@ class MutationsWithinVariableScopeTest extends AbstractServerContextAwareTest {
     assertThat(ofFirst.keySet()).containsExactly(new Position(3, 12));
   }
 
+  @Test
+  void sitesOfVariableInDocumentWithoutTextAreEmpty() {
+    // given: переменная документа, у которого затем пропал текст
+    var documentContext = moduleWith("""
+      Процедура Первая()
+        Группа = Неопределено;
+        Группа.Вид = ВидГруппыФормы.ОбычнаяГруппа;
+        Параметры = Новый Структура;
+        Параметры.Свойство("А", Группа);
+      КонецПроцедуры
+      """);
+    var variable = localVariable(documentContext, "Первая", "Группа");
+    context.closeDocument(documentContext);
+
+    // when
+    var kindAssignments = formExpressionInference.kindAssignmentsOf(variable);
+    var outParameterCalls = propertyMethodInference.outParameterCallsOf(variable);
+
+    // then: без дерева разбора уточнять нечем — пусто, а не исключение
+    assertThat(kindAssignments).isEmpty();
+    assertThat(outParameterCalls).isEmpty();
+  }
+
   private DocumentContext moduleWith(String content) {
     initServerContext(PATH_TO_METADATA);
     var uri = Absolute.uri(new File(PATH_TO_METADATA, MODULE));

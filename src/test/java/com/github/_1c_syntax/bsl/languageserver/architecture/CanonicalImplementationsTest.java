@@ -159,6 +159,10 @@ class CanonicalImplementationsTest {
         // журнал заводится аннотацией; ArchUnit ручной логгер не отличит — Lombok порождает тот же вызов
         Pattern.compile("LoggerFactory\\.getLogger\\("),
         Set.of()),
+      new Case("DocumentContext.findAst()",
+        // «дерево разбора, если у документа есть текст» — перехват исключения вокруг getAst()
+        Pattern.compile("try \\{\\s*return \\w+\\.getAst\\(\\);\\s*\\} catch"),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

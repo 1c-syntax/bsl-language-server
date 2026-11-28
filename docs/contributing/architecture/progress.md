@@ -2760,3 +2760,26 @@ code smell, ошибок и уязвимостей нет. Большинств�
 6097 тестов. Раунды 156–158 проверены своими классами: 29 классов, 181 тест, `spotlessCheck` зелёные.
 Падение `build (21, macOS-latest)` на старом коммите ветки — нестабильный
 `ParentProcessWatcherTest`, не связанный с PR (ишью #5046).
+
+## Раунд 159. Обработка ошибок — «дерево разбора, если есть текст» только через `DocumentContext.findAst()`
+
+Источник — обзор области «обработка ошибок»: широкие `catch (RuntimeException)` в основном коде.
+
+- **Дублирование с дрейфом.** `FormExpressionInference` и `PropertyMethodInference` держали по
+  одинаковому приватному `safeGetAst(documentContext)`: `getAst()` в `try`, перехват **любого**
+  `RuntimeException`, запись в журнал на `debug`, `null`. Канон уже есть — `DocumentContext.findAst()`
+  («для уточнений вывода типов отсутствие текста — не ошибка, а пустой ответ»), им пользуются
+  `OpenDataObjectInference` и `ExpressionAtPosition`. Копии шире канона: глушили бы и настоящую
+  ошибку разбора, а не только отсутствие текста.
+- **Базовое поведение закреплено.** `MutationsWithinVariableScopeTest.sitesOfVariableInDocumentWithoutTextAreEmpty`:
+  переменная документа, закрытого через `ServerContext.closeDocument`, — `kindAssignmentsOf` и
+  `outParameterCallsOf` пусты. Зелёный и на старом коде (характеризация перед заменой).
+- **Сделано.** Оба вызова — `owner.findAst().orElse(null)`; копии, ставшие ненужными `@Slf4j` и
+  импорты удалены. `ExpressionAtPositionTest.allLookupsReturnEmptyWhenAstUnavailable` подделывал
+  `getAst()`, которого код уже не вызывает (заглушка ничего не проверяла, а комментарий ссылался на
+  несуществующий `safeGetAst`), — теперь подделан `findAst()`.
+- **Сторож.** Случай `DocumentContext.findAst()` в `CanonicalImplementationsTest`: запись
+  `try { return x.getAst(); } catch`. Красный на старом коде (ровно две копии), зелёный после.
+  Разбор SDBL в `QuerySelectionFieldSource` под образец не попадает — это другой токенайзер.
+- **Проверка.** `architecture.*`, `types.inferencer.*` и тесты форм/выходных параметров
+  (52 класса, 426 тестов), `spotlessCheck` зелёные.
