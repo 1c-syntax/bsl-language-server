@@ -142,6 +142,9 @@ class CanonicalImplementationsTest {
       new Case("MethodSymbol.hasAnnotation(kind)",
         Pattern.compile("\\.map\\(Annotation::getKind\\)\\s*\\.anyMatch\\(\\w+ -> \\w+ == "),
         Set.of()),
+      new Case("cli.ParallelFiles.forEach",
+        Pattern.compile("new ProgressBarBuilder\\(\\)"),
+        Set.of("cli/ParallelFiles.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

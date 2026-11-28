@@ -27,17 +27,12 @@ import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.reporters.ReportContext;
-import com.github._1c_syntax.bsl.languageserver.reporters.ReportSession;
 import com.github._1c_syntax.bsl.languageserver.reporters.ReportersAggregator;
 import com.github._1c_syntax.bsl.languageserver.reporters.data.FileInfo;
 import com.github._1c_syntax.bsl.languageserver.utils.BSLFiles;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.Nullable;
-import me.tongfei.progressbar.ProgressBar;
-import me.tongfei.progressbar.ProgressBarBuilder;
-import me.tongfei.progressbar.ProgressBarStyle;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import picocli.CommandLine.Command;
@@ -48,7 +43,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -207,7 +201,8 @@ public class AnalyzeCommand implements Callable<Integer> {
       // Результаты передаются репортёрам по одному сразу после разбора файла и больше нигде не
       // удерживаются: пик памяти не зависит от размера конфигурации (см. issue #4412).
       try (var session = aggregator.beginReport(context, outputDir)) {
-        analyze(files, workspaceDir, metricCalculationRequired, session);
+        ParallelFiles.forEach(cliExecutor, files, silentMode, "Analyzing files...",
+          file -> session.accept(getFileInfoFromFile(workspaceDir, file, metricCalculationRequired)));
         session.commit();
       }
       return 0;
@@ -221,45 +216,6 @@ public class AnalyzeCommand implements Callable<Integer> {
 
   public String[] getReportersOptions() {
     return reportersOptions.clone();
-  }
-
-  private void analyze(
-    List<File> files,
-    Path workspaceDir,
-    boolean metricCalculationRequired,
-    ReportSession session
-  ) throws ExecutionException, InterruptedException {
-    if (silentMode) {
-      analyze(files, workspaceDir, metricCalculationRequired, session, null);
-      return;
-    }
-
-    try (var progressBar = new ProgressBarBuilder()
-      .setTaskName("Analyzing files...")
-      .setInitialMax(files.size())
-      .setStyle(ProgressBarStyle.ASCII)
-      .build()) {
-      analyze(files, workspaceDir, metricCalculationRequired, session, progressBar);
-    }
-  }
-
-  private void analyze(
-    List<File> files,
-    Path workspaceDir,
-    boolean metricCalculationRequired,
-    ReportSession session,
-    @Nullable ProgressBar progressBar
-  ) throws ExecutionException, InterruptedException {
-    cliExecutor.submit(() ->
-      files.parallelStream()
-        .map((File file) -> {
-          if (progressBar != null) {
-            progressBar.step();
-          }
-          return getFileInfoFromFile(workspaceDir, file, metricCalculationRequired);
-        })
-        .forEach(session::accept)
-    ).get();
   }
 
   private FileInfo getFileInfoFromFile(Path srcDir, File file, boolean metricCalculationRequired) {

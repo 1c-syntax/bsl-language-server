@@ -31,9 +31,6 @@ import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import me.tongfei.progressbar.ProgressBar;
-import me.tongfei.progressbar.ProgressBarBuilder;
-import me.tongfei.progressbar.ProgressBarStyle;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.DocumentFormattingParams;
 import org.eclipse.lsp4j.FormattingOptions;
@@ -128,25 +125,7 @@ public class FormatCommand implements Callable<Integer> {
         return 1;
       }
 
-      if (silentMode) {
-        cliExecutor.submit(() ->
-          files.parallelStream().forEach(this::formatFile)
-        ).get();
-      } else {
-        try (ProgressBar pb = new ProgressBarBuilder()
-          .setTaskName("Formatting files...")
-          .setInitialMax(files.size())
-          .setStyle(ProgressBarStyle.ASCII)
-          .build()) {
-          cliExecutor.submit(() ->
-            files.parallelStream()
-              .forEach((File file) -> {
-                pb.step();
-                formatFile(file);
-              })
-          ).get();
-        }
-      }
+      ParallelFiles.forEach(cliExecutor, files, silentMode, "Formatting files...", this::formatFile);
 
       return 0;
     } catch (ExecutionException e) {
