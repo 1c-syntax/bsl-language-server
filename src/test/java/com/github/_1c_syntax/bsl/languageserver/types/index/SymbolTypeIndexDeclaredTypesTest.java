@@ -101,6 +101,44 @@ class SymbolTypeIndexDeclaredTypesTest {
   }
 
   @Test
+  void snapshotsOfTheSameReturnTypesReuseTheCombinedResult() {
+    knownToRegistry(true);
+    index.handleEvent(new DocumentContextContentChangedEvent(documentContext));
+    var method = documentContext.getSymbolTree().getMethods().get(0);
+    var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
+    index.putReturnTypes(method, TypeSet.of(string));
+
+    var first = index.returnTypeInputs(method);
+    var second = index.returnTypeInputs(method);
+    var combined = index.getReturnTypesFromInputs(first);
+
+    assertThat(second).isNotSameAs(first);
+    assertThat(combined.refs()).containsExactlyInAnyOrder(PLATFORM_ARRAY, string);
+    assertThat(index.getReturnTypesFromInputs(second)).isSameAs(combined);
+    assertThat(index.getReturnTypes(method)).isSameAs(combined);
+  }
+
+  @Test
+  void capturedReturnTypesRemainIndependentOfLaterPublishedTypes() {
+    knownToRegistry(true);
+    index.handleEvent(new DocumentContextContentChangedEvent(documentContext));
+    var method = documentContext.getSymbolTree().getMethods().get(0);
+    var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
+    var number = new TypeRef(TypeKind.PRIMITIVE, "Число");
+    index.putReturnTypes(method, TypeSet.of(string));
+    var captured = index.returnTypeInputs(method);
+
+    knownToRegistry(false);
+    index.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContextWithDocument()));
+    index.putReturnTypes(method, TypeSet.of(number));
+    var current = index.getReturnTypes(method);
+
+    assertThat(current.refs()).containsExactlyInAnyOrder(new TypeRef(TypeKind.USER, "Массив"), number);
+    assertThat(index.getReturnTypesFromInputs(captured).refs()).containsExactlyInAnyOrder(PLATFORM_ARRAY, string);
+    assertThat(index.getReturnTypes(method)).isEqualTo(current);
+  }
+
+  @Test
   void declaredTypesAreRebuiltWhenWorkspaceIsPopulated() {
     // given: документ разобран, когда имя типа реестру ещё неизвестно.
     knownToRegistry(false);

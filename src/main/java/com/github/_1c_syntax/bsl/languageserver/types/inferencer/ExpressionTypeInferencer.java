@@ -1208,7 +1208,7 @@ public class ExpressionTypeInferencer {
     } else if (method.isFunction() && !methodReturnTypeIndexer.isIndexed(method)) {
       var inputs = symbolTypeIndex.returnTypeInputs(method);
       ctx.missingInputs().remember(inputs);
-      result = inputs.types();
+      result = symbolTypeIndex.getReturnTypesFromInputs(inputs);
     } else {
       result = symbolTypeIndex.getReturnTypes(method);
     }

@@ -308,6 +308,16 @@ public class SymbolTypeIndex {
   }
 
   /**
+   * Вывести возвращаемый тип из уже прочитанной пары источников.
+   *
+   * @param inputs объявленные и выведенные типы, прочитанные для расчёта.
+   * @return объединённый тип из переданных источников.
+   */
+  public TypeSet getReturnTypesFromInputs(ReturnTypeInputs inputs) {
+    return combineReturnTypes(inputs.method(), inputs.declared(), inputs.inferred());
+  }
+
+  /**
    * Типы возвращаемого значения метода: объявленные в документирующем комментарии вместе
    * с рассчитанными по телу.
    * <p>
@@ -321,6 +331,10 @@ public class SymbolTypeIndex {
   public TypeSet getReturnTypes(MethodSymbol method) {
     var inferred = inferredReturnTypes.get(method);
     var declared = getDeclaredReturnTypes(method);
+    return combineReturnTypes(method, declared, inferred);
+  }
+
+  private TypeSet combineReturnTypes(MethodSymbol method, TypeSet declared, @Nullable TypeSet inferred) {
     if (inferred == null || inferred.isEmpty()) {
       return declared;
     }
