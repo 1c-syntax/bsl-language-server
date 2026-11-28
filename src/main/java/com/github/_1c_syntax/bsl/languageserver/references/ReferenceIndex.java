@@ -37,6 +37,7 @@ import com.github._1c_syntax.bsl.languageserver.references.model.SymbolOccurrenc
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.GenericInterner;
 import com.github._1c_syntax.utils.StringInterner;
+import com.google.common.base.Equivalence;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
@@ -155,7 +156,8 @@ public class ReferenceIndex {
         occurrence.symbol().symbolName());
     }
     return getSourceDefinedSymbol(server, occurrence.symbol(),
-      document -> document == fromOwner ? document.getSymbolTree() : document.getSymbolTreeNoLock())
+      document -> Equivalence.identity().equivalent(document, fromOwner)
+        ? document.getSymbolTree() : document.getSymbolTreeNoLock())
       .filter(target -> ReferenceAccessibility.isAccessible(fromOwner, target))
       .map(target -> target);
   }
