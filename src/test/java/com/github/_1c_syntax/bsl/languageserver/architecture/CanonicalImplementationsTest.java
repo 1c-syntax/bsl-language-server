@@ -187,6 +187,10 @@ class CanonicalImplementationsTest {
         // значение другого типа отбрасывается в одном месте, а не фильтром у каждого читателя
         Pattern.compile("SupplierParameters\\.setting\\([^;]*\\)\\s*\\.filter\\("),
         Set.of()),
+      new Case("CompilationContextResolver.usesFormDirectives (правила директив управляемой формы)",
+        // «модуль обычной формы» в диагностиках директив — отрицание канонического предиката
+        Pattern.compile("getFormType\\(\\) != FormType\\.MANAGED"),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

@@ -3093,3 +3093,22 @@ UI у сервера нет; «дизайн-система» — это markdown
   `javadoc` — зелёные.
 - **Контрольная точка.** Полный `./gradlew check` на `d86f87c4` — зелёный: 876 классов, 6113 тестов,
   0 падений (javadoc в него не входит, прогнан отдельно).
+
+## Раунд 176. «Модуль обычной формы» в диагностиках директив — через `usesFormDirectives`
+
+- **Поправка к раунду 175.** Там совпадающие `visitFile` двух диагностик директив отнесены к
+  «разной семантике» без чтения кода. Это неверно: `CompilationDirectiveLostDiagnostic` и
+  `CompilationDirectiveNotAllowedDiagnostic` дословно повторяли предикат «модуль известной
+  неуправляемой формы», а канонический есть — `CompilationContextResolver.usesFormDirectives`:
+  для модуля формы его отрицание и есть этот предикат (без сведений о форме — управляемая).
+- **Сделано.** Обе диагностики спрашивают резолвер; проверка `FormModule` оставлена явно — для
+  прочих видов модулей `usesFormDirectives` даёт `false`, и без неё поменялось бы поведение.
+  `CompilationDirectiveLostDiagnostic` получает резолвер конструктором, как соседняя.
+- **Не тронуто — другая семантика.** `UnusedLocalMethodDiagnostic.isManagedForm` без сведений о форме
+  считает её **не** управляемой, `ServerSideExportFormMethodDiagnostic` без объекта метаданных не
+  проверяет ничего: обе сознательно молчат там, где управляемость не доказана.
+- **Защита.** `CanonicalImplementationsTest`: `getFormType() != FormType.MANAGED` запрещён везде.
+  Зубы: на `HEAD` шаблон находит оба файла, после — ни одного.
+- **Проверка.** Базовая линия уже закреплена тестами (`testOriginalFormModule`,
+  `testOrdinaryFormModule` и управляемые случаи); `*CompilationDirective*` (4 класса, 31 тест),
+  `CanonicalImplementationsTest` (37), `ArchitectureTest` (25), `SourceImportsTest`, `spotlessCheck` — зелёные.
