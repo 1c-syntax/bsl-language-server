@@ -111,6 +111,8 @@ final class FlowLayout {
 
   /** Операторы с вызовами: считаются по первому требованию, см. {@link #hasCall}. */
   private final Lazy<Set<ParserRuleContext>> callStatements = new Lazy<>(this::findCallStatements);
+  // Снимок относится к экземплярам вершин этого графа.
+  @SuppressWarnings("java:S6411")
   private final Lazy<Map<CfgVertex, CfgEdge[]>> incoming = new Lazy<>(this::snapshotIncoming);
 
   /** Достижимость для быстрых чтений BSL в пределах версии графа. */
@@ -211,6 +213,7 @@ final class FlowLayout {
     return incoming.getOrCompute().getOrDefault(vertex, NO_PREDECESSORS);
   }
 
+  @SuppressWarnings("java:S6411")
   private Map<CfgVertex, CfgEdge[]> snapshotIncoming() {
     Map<CfgVertex, CfgEdge[]> result = new IdentityHashMap<>(graph.vertexSet().size());
     for (var vertex : graph.vertexSet()) {

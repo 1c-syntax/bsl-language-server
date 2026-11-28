@@ -39,6 +39,7 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.parser.BSLParser.CodeBlockContext;
+import com.google.common.base.Equivalence;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -1178,9 +1179,9 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
   /** Маска достижимости для полного и сокращённого прохода по графу тела. */
   @Nullable PreprocessorFlow compiledFlow(DocumentContext document, CodeBlockContext body,
                                           FlowLayout layout, FlowInputs inputs) {
-    return inputs.compilationContexts().apply(body).map(contexts -> {
+    return inputs.compilationContexts().apply(body).map((Set<ExecutionContext> contexts) -> {
       var indexed = controlFlowGraphIndex.indexedGraphOf(document, body, CfgBuildOptions.defaults());
-      return indexed.graph() == layout.graph() ? indexed.compiledFlow(contexts)
+      return Equivalence.identity().equivalent(indexed.graph(), layout.graph()) ? indexed.compiledFlow(contexts)
         : PreprocessorFlow.of(layout.graph(), contexts, document.getFileType());
     }).orElse(null);
   }

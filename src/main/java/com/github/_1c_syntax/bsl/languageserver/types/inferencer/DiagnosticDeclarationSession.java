@@ -59,6 +59,8 @@ public final class DiagnosticDeclarationSession {
 
   /** Синтаксис присваиваний одного запроса вывода, включая уточнения и вложенные расчёты. */
   static final class AssignmentExpressions {
+    // Ключом служит конкретный узел AST, сравнение выполняется по идентичности.
+    @SuppressWarnings("java:S6411")
     private final Map<BSLParser.ExpressionContext, Optional<BslExpression>> expressions = new IdentityHashMap<>(0);
 
     @Nullable BslExpression get(BSLParser.ExpressionContext expression) {
