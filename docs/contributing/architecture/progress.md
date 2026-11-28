@@ -3298,3 +3298,6 @@ UI у сервера нет; «дизайн-система» — это markdown
   контекст пропустить» — в одном месте. Пункт удалён из бэклога.
 - **Проверка.** `EventPublisherAspectRoutingTest` (3), `EventPublisherAspectListenerFailureTest`,
   `ServerContextProviderTest` (15), `ArchitectureTest` (29), `spotlessCheck` — зелёные.
+
+**Контрольная точка.** Полный `./gradlew check javadoc` на `876c7234` (раунд 186) — зелёный:
+878 классов, 6134 теста, 0 падений.
