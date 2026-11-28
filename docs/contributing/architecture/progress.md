@@ -2565,3 +2565,21 @@ signature help, hover).
   (18 классов, 217 тестов); `*SymbolTreeTest`, `*SymbolDescriptionTest`, `hover`, `*Deprecated*`,
   `*SignatureHelp*` (42 класса, 391 тест) — зелёные. Устаревшая строка в `context/CLAUDE.md` —
   в бэклоге («Правки CLAUDE.md»).
+
+## Контрольная точка после раунда 146
+
+Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 872 тестовых класса,
+6090 тестов (тест адаптера описаний удалён вместе с адаптером, добавлены два сторожа поведения).
+
+## Раунд 147. Замечания SonarCloud по коду этой сессии
+
+Quality Gate PR пройден: покрытие нового кода 94,5 %, дублирование 0 %, 103 новых замечания — все
+code smell, ошибок и уязвимостей нет. Большинство — правила, которым проект последовательно не
+следует (`S4449` про `@javax.annotation.Nullable` при JSpecify, `S2211` типы параметров лямбд,
+`S1612` ссылки на метод). В коде, написанном в раундах 126–146, исправлены:
+- `SubroutineDocumentHighlightSupplier` — `if … else if` без завершающего `else` (S126, critical):
+  разбор вида метода — `switch` по шаблонам с явной веткой `case null, default`;
+- `ParallelFiles` — локальная переменная объявлена через `var` (S6212).
+
+Проверка: `documenthighlight`, `cli`, `CanonicalImplementationsTest`, `javadoc`, `spotlessCheck`
+зелёные.

@@ -69,13 +69,18 @@ public class SubroutineDocumentHighlightSupplier extends AbstractASTDocumentHigh
     }
 
     List<DocumentHighlight> highlights = new ArrayList<>();
-    var method = Trees.getAncestorOrSelfByRuleIndex(parent, METHOD_RULES);
-    if (method instanceof BSLParser.FunctionContext function) {
-      addTokenHighlight(highlights, function.funcDeclaration().FUNCTION_KEYWORD());
-      addTokenHighlight(highlights, function.ENDFUNCTION_KEYWORD());
-    } else if (method instanceof BSLParser.ProcedureContext procedure) {
-      addTokenHighlight(highlights, procedure.procDeclaration().PROCEDURE_KEYWORD());
-      addTokenHighlight(highlights, procedure.ENDPROCEDURE_KEYWORD());
+    switch (Trees.getAncestorOrSelfByRuleIndex(parent, METHOD_RULES)) {
+      case BSLParser.FunctionContext function -> {
+        addTokenHighlight(highlights, function.funcDeclaration().FUNCTION_KEYWORD());
+        addTokenHighlight(highlights, function.ENDFUNCTION_KEYWORD());
+      }
+      case BSLParser.ProcedureContext procedure -> {
+        addTokenHighlight(highlights, procedure.procDeclaration().PROCEDURE_KEYWORD());
+        addTokenHighlight(highlights, procedure.ENDPROCEDURE_KEYWORD());
+      }
+      case null, default -> {
+        // ключевое слово метода вне процедуры и функции не встречается
+      }
     }
     return highlights;
   }

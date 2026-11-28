@@ -22,7 +22,6 @@
 package com.github._1c_syntax.bsl.languageserver.cli;
 
 import lombok.experimental.UtilityClass;
-import me.tongfei.progressbar.ProgressBar;
 import me.tongfei.progressbar.ProgressBarBuilder;
 import me.tongfei.progressbar.ProgressBarStyle;
 
@@ -62,7 +61,7 @@ class ParallelFiles {
       return;
     }
 
-    try (ProgressBar progressBar = new ProgressBarBuilder()
+    try (var progressBar = new ProgressBarBuilder()
       .setTaskName(taskName)
       .setInitialMax(files.size())
       .setStyle(ProgressBarStyle.ASCII)
