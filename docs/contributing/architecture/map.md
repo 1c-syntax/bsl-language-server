@@ -33,6 +33,39 @@
 | `utils` | чистые утилиты без доменных зависимостей (лист) | `Trees`, `Ranges`, `Positions`, `Regions`, `Keywords`, `NavigationLinks`, … |
 | `binding`, `databind`, `jsonrpc`, `recognizer`, `websocket` | узкая инфраструктура (привязка конфигурации, Jackson, JSON-RPC, распознаватель кода, транспорт) | — |
 
+## Ключевые понятия и их единственная реализация
+
+Где искать реализацию понятия и что не даёт появиться второй. «Сторож» — машинная проверка:
+правило `ArchitectureTest` или случай `CanonicalImplementationsTest`; где сторожа нет, единственность
+держится картой слоёв и обзором.
+
+| Понятие | Реализация | Сторож |
+|---|---|---|
+| Рабочая область и маршрутизация документа | `ServerContextProvider`, `ServerContext` | `layer_dependencies_are_respected` |
+| Текст документа, дерево разбора, символы | `DocumentContext` (`getAst`/`findAst`, `getSymbolTree`) | случай `DocumentContext.findAst()` |
+| Документный запрос LSP | `BSLTextDocumentService.onDocument` | `text_document_requests_go_through_on_document` |
+| Конфигурация сервера и чтение её файла | `LanguageServerConfiguration`, `ConfigurationFiles` | `configuration_files_are_parsed_only_by_configuration_files` |
+| Тип выражения и члены типа | `TypeService` (фасад) над `TypeRegistry` | карта слоёв: `types` — домен, фичи ходят через фасад |
+| Символ под курсором и вхождения | `ReferenceResolver`, `ReferenceIndex` | карта слоёв |
+| Вычисление диагностик и их источник | контракт `DiagnosticComputer` (+ `SOURCE`), реализация `DefaultDiagnosticComputer` | `layer_dependencies_are_respected`, `SourceImportsTest` |
+| Метаданные диагностик | `DiagnosticInfo`, `DiagnosticInfos` | — |
+| События жизненного цикла | `EventPublisherAspect` (AOP), а не ручной `publishEvent` | — |
+| Персистентный кеш | `infrastructure` (`CacheConfiguration`, `EhcacheRegistrar`) | `ehcache_stays_inside_infrastructure`, `cacheable_methods_should_not_be_keyed_by_document_context` |
+| Пути от MCP-клиента | `McpWorkspaceFolders` | `mcp_client_paths_are_normalized_by_workspace_folders` |
+| Фильтр вида code action | канонический предикат | `code_action_kind_filter_is_read_only_by_canonical_predicate` |
+| Ключевые слова 1С на двух языках | `Keywords` | случай `Keywords` |
+| Позиции и диапазоны | `Positions`, `Ranges`, `Trees.findInnermostEnclosing` | случаи `getEnclosingMethodSymbol`, `findInnermostEnclosing` |
+| Локализованные строки | `Resources` | — |
+| Журнал | `@Slf4j` | случай `@Slf4j` |
+| «Файла документа больше нет» | `FileUris.isGone` | случай `FileUris.isGone` |
+| Встроенный JSON-ресурс | `BuiltinResources.open` | — |
+| Контракт для клиентов | снимки `lsp/server-capabilities.json`, `mcp/tools.json` | `initializeDeclaresCapabilitiesSnapshot`, `toolsContractMatchesSnapshot` |
+
+**Отвязка домена от фреймворков и внешних сервисов** (замер, раунд 163). Доменные пакеты
+(`context`, `types`, `references`, `diagnostics`, `cfg`) из Spring берут только аннотации внедрения
+и события; EhCache, HTTP, Sentry, MCP и servlet в них не встречаются; из LSP4J — модель протокола
+(`Either`), а не сервисы. Jackson в `types` и одной диагностике читает встроенные JSON-ресурсы.
+
 ## Направление зависимостей
 
 Фактический граф (пересобран в раунде 141 по `import`; стрелка — «импортирует»). Листья — без
