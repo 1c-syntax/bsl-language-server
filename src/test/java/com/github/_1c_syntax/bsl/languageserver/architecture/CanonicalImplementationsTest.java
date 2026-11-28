@@ -205,7 +205,11 @@ class CanonicalImplementationsTest {
       new Case("TestUtils.positionAt / TestUtils.positionOf",
         // номер строки через split: у позиции в начале строки он на единицу меньше
         Pattern.compile("split\\(\"\\\\n\"\\)\\.length - 1"),
-        Set.of())
+        Set.of()),
+      new Case("SemanticTokensTestHelper (разбор и сверка семантических токенов в тестах)",
+        // свой разобранный токен рядом с общим помощником расходится с ним в сравнении
+        Pattern.compile("record DecodedToken\\("),
+        Set.of("util/SemanticTokensTestHelper.java"))
     );
   }
 

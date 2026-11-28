@@ -31,6 +31,9 @@ import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopu
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndexFiller;
 import com.github._1c_syntax.bsl.languageserver.semantictokens.SemanticTokenEntry;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
+import com.github._1c_syntax.bsl.languageserver.util.SemanticTokensTestHelper;
+import com.github._1c_syntax.bsl.languageserver.util.SemanticTokensTestHelper.DecodedToken;
+import com.github._1c_syntax.bsl.languageserver.util.SemanticTokensTestHelper.ExpectedToken;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.apache.commons.io.FileUtils;
@@ -53,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
 
 import java.io.File;
 import java.io.IOException;
@@ -61,7 +65,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
@@ -71,6 +74,7 @@ import static org.mockito.Mockito.verify;
 
 @SpringBootTest
 @CleanupContextBeforeClassAndAfterEachTestMethod
+@Import(SemanticTokensTestHelper.class)
 class SemanticTokensProviderTest {
 
   @Autowired
@@ -97,114 +101,10 @@ class SemanticTokensProviderTest {
   @Autowired
   private LanguageClientHolder clientHolder;
 
-  // region Helper types and methods
+  @Autowired
+  private SemanticTokensTestHelper helper;
 
-  /**
-   * Represents expected semantic token for assertion.
-   *
-   * @param line           0-based line number
-   * @param startChar      0-based start character
-   * @param length         token length
-   * @param tokenType      LSP token type (e.g., SemanticTokenTypes.Keyword)
-   * @param tokenModifiers set of LSP modifiers (e.g., SemanticTokenModifiers.Declaration)
-   * @param lexeme         optional lexeme for documentation (not used in comparison)
-   */
-  private record ExpectedToken(
-    int line,
-    int startChar,
-    int length,
-    String tokenType,
-    Set<String> tokenModifiers,
-    String lexeme
-  ) {
-    ExpectedToken(int line, int startChar, int length, String tokenType, String lexeme) {
-      this(line, startChar, length, tokenType, Set.of(), lexeme);
-    }
-
-    ExpectedToken(int line, int startChar, int length, String tokenType, String modifier, String lexeme) {
-      this(line, startChar, length, tokenType, Set.of(modifier), lexeme);
-    }
-  }
-
-  private record DecodedToken(int line, int start, int length, int type, int modifiers) {}
-
-  private List<DecodedToken> decode(List<Integer> data) {
-    List<DecodedToken> out = new ArrayList<>();
-    int line = 0;
-    int start = 0;
-    for (int i = 0; i + 4 < data.size(); i += 5) {
-      int dLine = data.get(i);
-      int dStart = data.get(i + 1);
-      int length = data.get(i + 2);
-      int type = data.get(i + 3);
-      int mods = data.get(i + 4);
-      line = line + dLine;
-      start = (dLine == 0) ? start + dStart : dStart;
-      out.add(new DecodedToken(line, start, length, type, mods));
-    }
-    return out;
-  }
-
-  private void assertTokensMatch(List<DecodedToken> actual, List<ExpectedToken> expected) {
-    assertThat(actual)
-      .as("Number of tokens")
-      .hasSameSizeAs(expected);
-
-    for (int i = 0; i < expected.size(); i++) {
-      var exp = expected.get(i);
-      var act = actual.get(i);
-
-      int expectedTypeIdx = legend.getTokenTypes().indexOf(exp.tokenType);
-      int expectedModifiersMask = computeModifiersMask(exp.tokenModifiers);
-
-      assertThat(act.line)
-        .as("Token %d (%s): line", i, exp.lexeme)
-        .isEqualTo(exp.line);
-      assertThat(act.start)
-        .as("Token %d (%s): start", i, exp.lexeme)
-        .isEqualTo(exp.startChar);
-      assertThat(act.length)
-        .as("Token %d (%s): length", i, exp.lexeme)
-        .isEqualTo(exp.length);
-      assertThat(act.type)
-        .as("Token %d (%s): type (expected %s)", i, exp.lexeme, exp.tokenType)
-        .isEqualTo(expectedTypeIdx);
-      assertThat(act.modifiers)
-        .as("Token %d (%s): modifiers", i, exp.lexeme)
-        .isEqualTo(expectedModifiersMask);
-    }
-  }
-
-  private void assertContainsTokens(List<DecodedToken> actual, List<ExpectedToken> expected) {
-    for (var exp : expected) {
-      int expectedTypeIdx = legend.getTokenTypes().indexOf(exp.tokenType);
-      int expectedModifiersMask = computeModifiersMask(exp.tokenModifiers);
-
-      var found = actual.stream()
-        .filter(t -> t.line == exp.line
-          && t.start == exp.startChar
-          && t.length == exp.length
-          && t.type == expectedTypeIdx
-          && t.modifiers == expectedModifiersMask)
-        .findFirst();
-
-      assertThat(found)
-        .as("Expected token: %s at [%d:%d], length=%d, type=%s, modifiers=%s",
-          exp.lexeme, exp.line, exp.startChar, exp.length, exp.tokenType, exp.tokenModifiers)
-        .isPresent();
-    }
-  }
-
-  private int computeModifiersMask(Set<String> modifiers) {
-    int mask = 0;
-    for (String mod : modifiers) {
-      int idx = legend.getTokenModifiers().indexOf(mod);
-      if (idx >= 0) {
-        mask |= (1 << idx);
-      }
-    }
-    return mask;
-  }
+  // region Helper methods
 
   private SemanticTokens getTokens(String bsl) {
     DocumentContext documentContext = TestUtils.getDocumentContext(bsl);
@@ -214,7 +114,7 @@ class SemanticTokensProviderTest {
   }
 
   private List<DecodedToken> getDecodedTokens(String bsl) {
-    return decode(getTokens(bsl).getData());
+    return helper.decode(getTokens(bsl).getData());
   }
 
   // endregion
@@ -237,18 +137,19 @@ class SemanticTokensProviderTest {
     assertThat(data.size() % 5).isZero();
 
     // Decode and verify absolute positions
-    List<DecodedToken> decoded = decode(data);
+    List<DecodedToken> decoded = helper.decode(data);
     assertThat(decoded).isNotEmpty();
 
     // First token should be at line 0
-    assertThat(decoded.getFirst().line).isZero();
+    assertThat(decoded.getFirst().line()).isZero();
 
     // Tokens should be ordered by position
     for (int i = 1; i < decoded.size(); i++) {
       var prev = decoded.get(i - 1);
       var curr = decoded.get(i);
       // Either on a later line, or same line with later start
-      assertThat(curr.line > prev.line || (curr.line == prev.line && curr.start >= prev.start + prev.length))
+      assertThat(curr.line() > prev.line()
+        || (curr.line() == prev.line() && curr.start() >= prev.start() + prev.length()))
         .as("Token %d should be after token %d", i, i - 1)
         .isTrue();
     }
@@ -277,7 +178,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(2, 0, 14, SemanticTokenTypes.Keyword, "КонецПроцедуры")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -297,7 +198,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(0, 15, 1, SemanticTokenTypes.Operator, ")")
     );
 
-    assertContainsTokens(decoded, expectedLine0);
+    helper.assertContainsTokens(decoded, expectedLine0);
   }
 
   @Test
@@ -319,7 +220,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(0, 41, 1, SemanticTokenTypes.Operator, ")")
     );
 
-    assertContainsTokens(decoded, expectedLine0);
+    helper.assertContainsTokens(decoded, expectedLine0);
   }
 
   @Test
@@ -338,7 +239,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 14, 1, SemanticTokenTypes.Variable, "Б")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -359,7 +260,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(3, 0, 13, SemanticTokenTypes.Namespace, "#КонецОбласти")
     );
 
-    assertContainsTokens(decoded, expectedTokens);
+    helper.assertContainsTokens(decoded, expectedTokens);
   }
 
   @Test
@@ -385,7 +286,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(5, 0, 10, SemanticTokenTypes.Macro, "#КонецЕсли")
     );
 
-    assertContainsTokens(decoded, expectedTokens);
+    helper.assertContainsTokens(decoded, expectedTokens);
   }
 
   @Test
@@ -410,7 +311,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(5, 6, 3, SemanticTokenTypes.Number, "123")
     );
 
-    assertContainsTokens(decoded, expectedTokens);
+    helper.assertContainsTokens(decoded, expectedTokens);
   }
 
   @Test
@@ -468,7 +369,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(7, 0, 14, SemanticTokenTypes.Keyword, "КонецПроцедуры")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -495,7 +396,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 14, 8, SemanticTokenTypes.Comment, SemanticTokenModifiers.Documentation, "// трейл")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -591,7 +492,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(11, 0, 12, SemanticTokenTypes.Keyword, "КонецФункции")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -624,7 +525,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(2, 0, 14, SemanticTokenTypes.Keyword, "КонецПроцедуры")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -671,7 +572,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(6, 0, 14, SemanticTokenTypes.Keyword, "КонецПроцедуры")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -688,7 +589,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(0, 12, 1, SemanticTokenTypes.Operator, ";")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -712,7 +613,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(2, 2, 17, SemanticTokenTypes.Variable, SemanticTokenModifiers.Definition, "НеявнаяПеременная")
     );
 
-    assertContainsTokens(decoded, expectedTokens);
+    helper.assertContainsTokens(decoded, expectedTokens);
   }
 
   @Test
@@ -730,7 +631,7 @@ class SemanticTokensProviderTest {
 
     // Method call on line 4
     var methodCallToken = new ExpectedToken(4, 2, 6, SemanticTokenTypes.Method, "CallMe");
-    assertContainsTokens(decoded, List.of(methodCallToken));
+    helper.assertContainsTokens(decoded, List.of(methodCallToken));
   }
 
   @Test
@@ -742,7 +643,7 @@ class SemanticTokensProviderTest {
 
     TextDocumentIdentifier textDocumentIdentifier = TestUtils.getTextDocumentIdentifier(documentContext.getUri());
     SemanticTokens tokens = provider.getSemanticTokensFull(documentContext, new SemanticTokensParams(textDocumentIdentifier));
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
 
     var expected = List.of(
       // Parameters in signature (line 0)
@@ -756,7 +657,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(3, 24, 6, SemanticTokenTypes.Parameter, "Парам1")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   // endregion
@@ -789,7 +690,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 36, 11, SemanticTokenTypes.Class, "Контрагенты")
     );
 
-    assertContainsTokens(decoded, expectedTokens);
+    helper.assertContainsTokens(decoded, expectedTokens);
   }
 
   @Test
@@ -811,7 +712,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 55, 7, SemanticTokenTypes.Class, "Продажа")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -835,7 +736,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 58, 9, SemanticTokenTypes.Parameter, SemanticTokenModifiers.Readonly, "&Параметр")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -861,7 +762,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(5, 16, 11, SemanticTokenTypes.Class, "Контрагенты")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -883,7 +784,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 51, 13, SemanticTokenTypes.Method, "СрезПоследних")
     );
 
-    assertContainsTokens(decoded, expectedTokens);
+    helper.assertContainsTokens(decoded, expectedTokens);
   }
 
   @Test
@@ -909,7 +810,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(3, 19, 10, SemanticTokenTypes.Variable, "ВТ_Таблица")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -980,7 +881,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(16, 28, 6, SemanticTokenTypes.Property, "Ссылка")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -995,20 +896,20 @@ class SemanticTokensProviderTest {
 
     // Sort tokens by position
     var sortedTokens = decoded.stream()
-      .filter(t -> t.line == 1)
-      .sorted(Comparator.comparingInt(a -> a.start))
+      .filter(t -> t.line() == 1)
+      .sorted(Comparator.comparingInt(DecodedToken::start))
       .toList();
 
     // Verify no overlaps
     for (int i = 0; i < sortedTokens.size() - 1; i++) {
       var current = sortedTokens.get(i);
       var next = sortedTokens.get(i + 1);
-      int currentEnd = current.start + current.length;
+      int currentEnd = current.start() + current.length();
 
       assertThat(currentEnd)
         .as("Token at [%d, %d) should not overlap with next token at [%d, %d)",
-          current.start, currentEnd, next.start, next.start + next.length)
-        .isLessThanOrEqualTo(next.start);
+          current.start(), currentEnd, next.start(), next.start() + next.length())
+        .isLessThanOrEqualTo(next.start());
     }
   }
 
@@ -1033,7 +934,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 62, 5, SemanticTokenTypes.EnumMember, "Рубль")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -1057,7 +958,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 62, 12, SemanticTokenTypes.EnumMember, "ПустаяСсылка")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -1081,7 +982,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 58, 7, SemanticTokenTypes.EnumMember, "Мужской")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   @Test
@@ -1105,7 +1006,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 49, 13, SemanticTokenTypes.Class, "ГруппыДоступа")
     );
 
-    assertContainsTokens(decoded, expected);
+    helper.assertContainsTokens(decoded, expected);
   }
 
   // endregion
@@ -1392,20 +1293,20 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens1 = provider.getSemanticTokensFull(context1, new SemanticTokensParams(textDocId1));
 
     // Verify original tokens structure
-    var decoded1 = decode(tokens1.getData());
+    var decoded1 = helper.decode(tokens1.getData());
     var expected1 = List.of(
       new ExpectedToken(0, 0, 5, SemanticTokenTypes.Keyword, "Перем"),
       new ExpectedToken(0, 6, 1, SemanticTokenTypes.Variable, SemanticTokenModifiers.Definition, "А"),
       new ExpectedToken(0, 7, 1, SemanticTokenTypes.Operator, ";")
     );
-    assertTokensMatch(decoded1, expected1);
+    helper.assertTokensMatch(decoded1, expected1);
 
     DocumentContext context2 = TestUtils.getDocumentContext(context1.getUri(), bsl2);
     referenceIndexFiller.fill(context2);
     SemanticTokens tokens2 = provider.getSemanticTokensFull(context2, new SemanticTokensParams(textDocId1));
 
     // Verify modified tokens structure
-    var decoded2 = decode(tokens2.getData());
+    var decoded2 = helper.decode(tokens2.getData());
     var expected2 = List.of(
       new ExpectedToken(0, 0, 5, SemanticTokenTypes.Keyword, "Перем"),
       new ExpectedToken(0, 6, 5, SemanticTokenTypes.Variable, SemanticTokenModifiers.Definition, "Новая"),
@@ -1413,7 +1314,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(0, 13, 1, SemanticTokenTypes.Variable, SemanticTokenModifiers.Definition, "А"),
       new ExpectedToken(0, 14, 1, SemanticTokenTypes.Operator, ";")
     );
-    assertTokensMatch(decoded2, expected2);
+    helper.assertTokensMatch(decoded2, expected2);
 
     // when
     var deltaParams = new SemanticTokensDeltaParams(textDocId1, tokens1.getResultId());
@@ -1532,10 +1433,10 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens1 = provider.getSemanticTokensFull(context1, new SemanticTokensParams(textDocId1));
 
     // Verify original tokens structure
-    var decoded1 = decode(tokens1.getData());
+    var decoded1 = helper.decode(tokens1.getData());
     // КонецПроцедуры should be on line 2
     var endProcToken1 = decoded1.stream()
-      .filter(t -> t.line == 2 && t.length == 14) // КонецПроцедуры has length 14
+      .filter(t -> t.line() == 2 && t.length() == 14) // КонецПроцедуры has length 14
       .findFirst();
     assertThat(endProcToken1).isPresent();
 
@@ -1544,10 +1445,10 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens2 = provider.getSemanticTokensFull(context2, new SemanticTokensParams(textDocId1));
 
     // Verify modified tokens structure
-    var decoded2 = decode(tokens2.getData());
+    var decoded2 = helper.decode(tokens2.getData());
     // КонецПроцедуры should now be on line 4 (shifted by 2 empty lines)
     var endProcToken2 = decoded2.stream()
-      .filter(t -> t.line == 4 && t.length == 14) // КонецПроцедуры has length 14
+      .filter(t -> t.line() == 4 && t.length() == 14) // КонецПроцедуры has length 14
       .findFirst();
     assertThat(endProcToken2).isPresent();
 
@@ -1590,7 +1491,7 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens = provider.getSemanticTokensRange(documentContext, params);
 
     // then
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
 
     var expected = List.of(
       // Line 1: Перем Б;
@@ -1603,7 +1504,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(2, 7, 1, SemanticTokenTypes.Operator, ";")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -1627,7 +1528,7 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens = provider.getSemanticTokensRange(documentContext, params);
 
     // then
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
 
     var expected = List.of(
       new ExpectedToken(1, 0, 5, SemanticTokenTypes.Keyword, "Перем"),
@@ -1635,7 +1536,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 7, 1, SemanticTokenTypes.Operator, ";")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -1662,7 +1563,7 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens = provider.getSemanticTokensRange(documentContext, params);
 
     // then
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
 
     // Tokens that overlap with range [8,18): А at 8, ; at 9, Перем at 11-15, Б at 17
     var expected = List.of(
@@ -1672,7 +1573,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(1, 17, 1, SemanticTokenTypes.Variable, SemanticTokenModifiers.Definition, "Б")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -1694,7 +1595,7 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens = provider.getSemanticTokensRange(documentContext, params);
 
     // then
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
     assertThat(decoded).isEmpty();
   }
 
@@ -1746,13 +1647,13 @@ class SemanticTokensProviderTest {
     assertThat(tokens.getResultId()).isNull();
 
     // Also verify exact tokens returned
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
     var expected = List.of(
       new ExpectedToken(0, 0, 5, SemanticTokenTypes.Keyword, "Перем"),
       new ExpectedToken(0, 6, 1, SemanticTokenTypes.Variable, SemanticTokenModifiers.Definition, "А"),
       new ExpectedToken(0, 7, 1, SemanticTokenTypes.Operator, ";")
     );
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   @Test
@@ -1778,7 +1679,7 @@ class SemanticTokensProviderTest {
     SemanticTokens tokens = provider.getSemanticTokensRange(documentContext, params);
 
     // then
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
 
     // Line 2: "  Запрос = "Выбрать * из Справочник.Контрагенты";"
     // The SDBL query is parsed with interleaved string tokens for spaces between keywords
@@ -1799,7 +1700,7 @@ class SemanticTokensProviderTest {
       new ExpectedToken(2, 48, 1, SemanticTokenTypes.Operator, ";")
     );
 
-    assertTokensMatch(decoded, expected);
+    helper.assertTokensMatch(decoded, expected);
   }
 
   // endregion
@@ -1838,7 +1739,7 @@ class SemanticTokensProviderTest {
     // when
     TextDocumentIdentifier textDocumentIdentifier = TestUtils.getTextDocumentIdentifier(documentContext.getUri());
     SemanticTokens tokens = provider.getSemanticTokensFull(documentContext, new SemanticTokensParams(textDocumentIdentifier));
-    var decoded = decode(tokens.getData());
+    var decoded = helper.decode(tokens.getData());
 
     // then
     int namespaceTypeIdx = legend.getTokenTypes().indexOf(SemanticTokenTypes.Namespace);

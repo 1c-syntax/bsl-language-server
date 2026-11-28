@@ -3146,3 +3146,22 @@ UI у сервера нет; «дизайн-система» — это markdown
   `QueryTableResolver` — две приватные строки одного пакета; общий помощник был бы мелким модулем
   без выигрыша. Защиты-шаблона нет: проверка вида файла законна во многих пакетах.
 - **Проверка.** 9 классов `*CodeLens*` (48 тестов), `spotlessCheck` — зелёные.
+
+## Раунд 179. Тесты: `SemanticTokensProviderTest` — на общем `SemanticTokensTestHelper`
+
+- **Скан.** Поиск совпадающих тел в тестовых исходниках. Самый крупный дубль:
+  `SemanticTokensProviderTest` держал приватные копии `ExpectedToken`, `DecodedToken`, `decode`,
+  `assertTokensMatch`, `assertContainsTokens`, `computeModifiersMask` — всё это уже есть в
+  `util/SemanticTokensTestHelper`, которым пользуются десять тестов поставщиков токенов. Копии
+  совпадали по смыслу (`contains(new DecodedToken(…))` и `filter(…).isPresent()` сравнивают те же
+  пять полей).
+- **Сделано.** Тест получает помощник через `@Import`, приватные копии удалены (−165 строк),
+  чтение полей записи заменено на аксессоры.
+- **Защита.** `CanonicalImplementationsTest.testCases`: `record DecodedToken(` в тестах — только в
+  `SemanticTokensTestHelper`. Зубы: на `HEAD` таких записей две, теперь одна — у владельца.
+- **Остальное из скана** — по большей части одинаковые шаги внутри одного тестового класса
+  (подготовка фикстуры в двух тестах подряд) либо пары тестов-близнецов на соседние поставщики
+  (`Toggle*ComplexityInlayHints`, `SDBL*DocumentHighlight`): у них разный предмет проверки, общий
+  помощник сделал бы тесты менее читаемыми. Оставлены.
+- **Проверка.** `SemanticTokensProviderTest` (61), `CanonicalImplementationsTest` (38),
+  `spotlessCheck` — зелёные.
