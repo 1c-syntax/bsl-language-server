@@ -2478,3 +2478,8 @@ signature help, hover).
 - **Проверка.** `ArchitectureTest`, `CacheConfigurationTest` (персистентный и в памяти),
   `*CheckedWordsHolder*`, `*EhCacheAdapter*`, `*TypoDiagnostic*`, `SourceImportsTest` (6 классов, 58 тестов),
   `javadoc`, `spotlessCheck` зелёные.
+
+## Контрольная точка после раунда 143
+
+Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 872 тестовых класса,
+6092 теста.
