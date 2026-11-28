@@ -2424,3 +2424,8 @@ signature help, hover).
 - **Проверка.** `SourceImportsTest`, `ArchitectureTest`, `CanonicalImplementationsTest`,
   `PackageDocumentationTest`, `DiagnosticProviderTest`, `DisableDiagnosticTriggering*`, `CodeActionProvider*`,
   `javadoc`, `spotlessCheck` зелёные.
+
+## Контрольная точка после раунда 141
+
+Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 872 тестовых класса,
+6090 тестов. CI PR зелёный по раунд 141 включительно.
