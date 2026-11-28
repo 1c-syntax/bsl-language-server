@@ -2937,3 +2937,13 @@ code smell, ошибок и уязвимостей нет. Большинств�
   `addWorkspace`), теперь закреплена.
 - **Проверка.** `ServerContextProvider*`, `McpToolsTest`, `McpWorkspace*`, `spotlessCheck` —
   зелёные; `ServerContextProviderTest` дважды с `--rerun`.
+
+## Поправка к контрольным точкам: `check` не запускает `javadoc`
+
+Записи контрольных точек (раунды 133–166) называют полный прогон «`./gradlew check` (test + jacoco
++ spotless + javadoc)». Это неточно: `tasks.check` зависит от `jacocoTestReport`, а `javadoc` в него
+не входит — его гоняет отдельный workflow `javadoc.yml` (расхождение корневого `CLAUDE.md`, бэклог,
+найдено в раунде 43). В журналах прогонов задачи `:javadoc` нет. Javadoc проверялся отдельно в
+раундах, где это записано явно; на голове `f3e4fc9f` `./gradlew javadoc` — зелёный (предупреждения
+только о ссылках на внешнюю документацию модулей). Прежние записи не переписаны — журнал не
+сокращается; читать их следует как «test + jacoco + spotless».
