@@ -36,6 +36,8 @@ import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -185,6 +187,52 @@ class ArchiveReproDiagnosticTest extends AbstractServerContextAwareTest {
     assertThat(hover.get().getContents().getRight().getValue())
       .as("тип Сложно выводится из `// см. НовыйСложно` → возврат функции (Структура)")
       .contains("Сложно: Структура");
+  }
+
+  @Test
+  void dotCompletionOnArrayPropertyFromTrailingCommentShowsArrayMembers() {
+    initWorkspace();
+
+    // Перем Контейнер Экспорт; // Массив из Число — после «Клас.Контейнер.» нужны члены Массив
+    var content = "#Использовать \"lib\"\nКлас = Новый МойКласс();\nКлас.Контейнер.\n";
+    var dc = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content, context);
+
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
+    params.setPosition(new Position(2, "Клас.Контейнер.".length()));
+
+    var items = completionProvider.getCompletion(dc, params).getItems();
+
+    assertThat(items)
+      .as("тип Контейнер — Массив из типизирующего комментария, его члены доступны после точки")
+      .extracting(CompletionItem::getLabel)
+      .contains("Добавить", "Количество");
+  }
+
+  @Test
+  void dotCompletionInTheArchiveTestFileItself() throws IOException {
+    initWorkspace();
+
+    // Тот самый test.os из архива, по его настоящему пути в рабочей папке
+    var file = FIXTURE_ROOT.resolve("test.os");
+    var content = Files.readString(file);
+    var dc = TestUtils.getDocumentContext(file.toUri(), content, context);
+    var lines = content.split("\n", -1);
+    var line = 0;
+    while (!lines[line].contains("Контейнер.")) {
+      line++;
+    }
+
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
+    params.setPosition(new Position(line, lines[line].stripTrailing().length()));
+
+    var items = completionProvider.getCompletion(dc, params).getItems();
+
+    assertThat(items)
+      .as("в самом test.os после «клас.Контейнер.» — члены Массив")
+      .extracting(CompletionItem::getLabel)
+      .contains("Добавить", "Количество");
   }
 
   @Test
