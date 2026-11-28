@@ -387,10 +387,7 @@ class ContextualTypeInferenceTest extends AbstractServerContextAwareTest {
   }
 
   private static Position positionOf(DocumentContext document, String marker, int offset) {
-    var source = document.getContent();
-    var index = source.indexOf(marker) + offset;
-    return new Position(source.substring(0, index).split("\n").length - 1,
-      index - source.lastIndexOf('\n', index) - 1);
+    return TestUtils.positionOf(document, marker, offset);
   }
 
   @Test

@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.BeforeEach;
@@ -117,12 +118,6 @@ class SeeReferenceFieldsTest extends AbstractServerContextAwareTest {
 
   /** Позиция внутри первого вхождения маркера: смещение от его начала плюс один символ. */
   private Position positionOf(String marker, int offsetInMarker) {
-    var content = consumer.getContent();
-    var markerStart = content.indexOf(marker);
-    assertThat(markerStart).as("маркер '%s' найден в фикстуре", marker).isNotNegative();
-    var targetOffset = markerStart + offsetInMarker + 1;
-    var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
-    var line = content.substring(0, targetOffset).split("\n").length - 1;
-    return new Position(line, targetOffset - lineStart);
+    return TestUtils.positionOf(consumer, marker, offsetInMarker + 1);
   }
 }

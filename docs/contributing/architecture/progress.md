@@ -2686,3 +2686,20 @@ code smell, ошибок и уязвимостей нет. Большинств�
 - **Проверка.** 23 класса (112 тестов) зелёные.
 - **Осталось.** Около 15 тестов, где расчёт переплетён с собственными `positionOf`/`at(dc, …)` или
   `Position` нужен ещё для чего-то, — разбираю по одному.
+
+## Раунд 154. `TestUtils.positionOf` — копии, переплетённые с собственными помощниками
+
+- **Сделано.** 15 тестов. Собственные `positionOf` в `GuardNarrowingTest`, `ModuleVariableFlowTest`
+  удалены (вызовы идут в `TestUtils.positionOf` статическим импортом). Помощники с особой формой
+  вызова остались однострочными обёртками над каноном с явным смещением:
+  `positionOf(doc, text)` → смещение `1` (`CommonModuleCall…`, `RecursiveReturnType…`,
+  `StructureFieldWithoutType…`); «последний символ маркера» → `marker.length() - 1`
+  (`OrdinaryReportFormObjectContext…`, `ReportObjectFallbackProperties…`, это были две одинаковые
+  построчные копии); «идентификатор в строке» → `line.indexOf(identifier) + 1`
+  (`ModuleBodyImplicitVariableScope…`). Встроенные расчёты в `RecursiveSeeRef…`,
+  `FlowSensitiveVariableType…`, `CommonModuleCall…` заменены вызовом.
+- **Не трогал.** Два места в `ContextualTypeInferenceTest` ищут **последнее** вхождение
+  (`lastIndexOf`) — другой контракт; отдельный помощник ради двух мест — лишний.
+- **Проверка.** 15 классов (148 тестов) зелёные.
+- **Осталось.** ~30 встроенных расчётов той же формы (`caret`, `offset`) в тестах типов и
+  провайдеров — следующий раунд.

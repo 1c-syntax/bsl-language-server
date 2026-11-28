@@ -26,11 +26,11 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.positionOf;
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -182,17 +182,6 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
   private TypeSet at(String marker, int offsetInMarker) {
     var documentContext = doc();
     return typeService.expressionTypesAt(documentContext, positionOf(documentContext, marker, offsetInMarker + 1));
-  }
-
-  private static Position positionOf(DocumentContext documentContext, String marker, int offsetInMarker) {
-    var content = documentContext.getContent();
-    var markerStart = content.indexOf(marker);
-    assertThat(markerStart).as("маркер '%s' найден в фикстуре", marker).isNotNegative();
-    var targetOffset = markerStart + offsetInMarker;
-    var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
-    var line = content.substring(0, targetOffset).split("\n").length - 1;
-    var charInLine = targetOffset - lineStart;
-    return new Position(line, charInLine);
   }
 
   private static DocumentContext doc() {

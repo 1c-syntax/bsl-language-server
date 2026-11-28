@@ -30,7 +30,6 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.HoverParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,13 +59,9 @@ class RecursiveSeeRefInferenceTest extends AbstractServerContextAwareTest {
     // вложенных полей завершается, а повторный вход в элемент-цикл рендерится
     // ссылкой `См. ДеревоУзел` (а не уходит в бесконечную рекурсию).
     var dc = doc();
-    var content = dc.getContent();
-    int offset = content.indexOf("Узел = Корень.Потомки[0]");
-    int lineStart = content.lastIndexOf('\n', offset) + 1;
-    int line = content.substring(0, offset).split("\n", -1).length - 1;
     // позиция внутри идентификатора `Узел`
     var params = new HoverParams(new TextDocumentIdentifier(dc.getUri().toString()),
-      new Position(line, offset - lineStart + 1));
+      TestUtils.positionOf(dc, "Узел = Корень.Потомки[0]", 1));
     var hover = hoverProvider.getHover(dc, params)
       .map(h -> h.getContents().getRight().getValue())
       .orElse("");
@@ -85,12 +80,8 @@ class RecursiveSeeRefInferenceTest extends AbstractServerContextAwareTest {
     // источника, `ЗвеноИлиУзел` и `Узел`. Первый на пути уже развёрнут, второй — ещё нет.
     var dc = TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/PartlyRepeatedSeeRefSources.bsl");
-    var content = dc.getContent();
-    int offset = content.indexOf("Значение = Звено()");
-    int lineStart = content.lastIndexOf('\n', offset) + 1;
-    int line = content.substring(0, offset).split("\n", -1).length - 1;
     var params = new HoverParams(new TextDocumentIdentifier(dc.getUri().toString()),
-      new Position(line, offset - lineStart + 1));
+      TestUtils.positionOf(dc, "Значение = Звено()", 1));
 
     // when
     var hover = hoverProvider.getHover(dc, params)
@@ -135,16 +126,7 @@ class RecursiveSeeRefInferenceTest extends AbstractServerContextAwareTest {
 
   private TypeSet at(String marker, int offsetInMarker) {
     var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    assertThat(markerStart)
-      .as("Marker must exist in fixture: %s", marker)
-      .isGreaterThanOrEqualTo(0);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine));
+    return typeService.expressionTypesAt(dc, TestUtils.positionOf(dc, marker, offsetInMarker));
   }
 
   private DocumentContext doc() {

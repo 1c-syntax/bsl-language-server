@@ -160,13 +160,6 @@ class ModuleBodyImplicitVariableScopeTest extends AbstractServerContextAwareTest
   }
 
   private static Position positionOf(DocumentContext documentContext, String line, String identifier) {
-    var lines = documentContext.getContentList();
-    for (var index = 0; index < lines.length; index++) {
-      var start = lines[index].indexOf(line);
-      if (start >= 0) {
-        return new Position(index, start + line.indexOf(identifier) + 1);
-      }
-    }
-    throw new AssertionError("строка '" + line + "' не найдена");
+    return TestUtils.positionOf(documentContext, line, line.indexOf(identifier) + 1);
   }
 }

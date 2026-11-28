@@ -144,13 +144,7 @@ class DereferenceVariationsTest extends AbstractServerContextAwareTest {
   }
 
   private Position positionOf(String marker, int offsetInMarker) {
-    var content = doc().getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return new Position(line, charInLine + 1);
+    return TestUtils.positionOf(doc(), marker, offsetInMarker + 1);
   }
 
   private DocumentContext doc() {
