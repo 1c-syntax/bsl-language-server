@@ -29,6 +29,7 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.SneakyThrows;
 import org.apache.commons.io.FileUtils;
+import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.jspecify.annotations.Nullable;
@@ -205,6 +206,41 @@ public class TestUtils {
    */
   public static List<String> qualifiedNames(TypeSet types) {
     return types.refs().stream().map(TypeRef::qualifiedName).toList();
+  }
+
+  /**
+   * Позиция символа, отстоящего на {@code offsetInMarker} от начала первого вхождения
+   * {@code marker} в текст документа.
+   *
+   * @param documentContext документ
+   * @param marker          фрагмент текста, который должен встречаться в документе
+   * @param offsetInMarker  смещение от начала фрагмента, в символах
+   * @return позиция в документе
+   * @throws AssertionError если фрагмента в документе нет
+   */
+  public static Position positionOf(DocumentContext documentContext, String marker, int offsetInMarker) {
+    return positionOf(documentContext.getContent(), marker, offsetInMarker);
+  }
+
+  /**
+   * Позиция символа, отстоящего на {@code offsetInMarker} от начала первого вхождения
+   * {@code marker} в {@code content}.
+   *
+   * @param content        текст
+   * @param marker         фрагмент текста, который должен встречаться в {@code content}
+   * @param offsetInMarker смещение от начала фрагмента, в символах
+   * @return позиция в тексте
+   * @throws AssertionError если фрагмента в тексте нет
+   */
+  public static Position positionOf(String content, String marker, int offsetInMarker) {
+    var markerStart = content.indexOf(marker);
+    if (markerStart < 0) {
+      throw new AssertionError("Фрагмент не найден в тексте: " + marker);
+    }
+    var targetOffset = markerStart + offsetInMarker;
+    var line = (int) content.substring(0, targetOffset).chars().filter(ch -> ch == '\n').count();
+    var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
+    return new Position(line, targetOffset - lineStart);
   }
 
 }
