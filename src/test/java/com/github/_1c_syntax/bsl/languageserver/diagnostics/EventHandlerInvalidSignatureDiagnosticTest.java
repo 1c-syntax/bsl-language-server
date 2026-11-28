@@ -56,14 +56,7 @@ class EventHandlerInvalidSignatureDiagnosticTest
 
   @BeforeEach
   void resetResolver() {
-    EventHandlerResolverStubs.delegateEventHandlersOfToIsEventHandler(eventHandlerResolver);
-    when(eventHandlerResolver.lookupContract(ArgumentMatchers.any(), ArgumentMatchers.anyString()))
-      .thenReturn(Optional.empty());
-    // Классификация метода в EventMethodSymbol идёт через isEventHandler; в реальном бине это
-    // lookupContract(...).isPresent(), поэтому у мок-бина делегируем так же — тесты продолжают
-    // задавать только lookupContract.
-    when(eventHandlerResolver.isEventHandler(ArgumentMatchers.any(), ArgumentMatchers.anyString()))
-      .thenAnswer(inv -> eventHandlerResolver.lookupContract(inv.getArgument(0), inv.getArgument(1)).isPresent());
+    EventHandlerResolverStubs.eventHandlersAreMethodsWithContract(eventHandlerResolver);
   }
 
   @Test

@@ -209,7 +209,11 @@ class CanonicalImplementationsTest {
       new Case("SemanticTokensTestHelper (разбор и сверка семантических токенов в тестах)",
         // свой разобранный токен рядом с общим помощником расходится с ним в сравнении
         Pattern.compile("record DecodedToken\\("),
-        Set.of("util/SemanticTokensTestHelper.java"))
+        Set.of("util/SemanticTokensTestHelper.java")),
+      new Case("EventHandlerResolverStubs.eventHandlersAreMethodsWithContract (мок резолвера обработчиков)",
+        // «обработчик — метод с контрактом» у мока: одно правило, а не копия в каждом тесте
+        Pattern.compile("\\.isEventHandler\\([^;]*\\)\\)\\s*\\.thenAnswer\\("),
+        Set.of("util/EventHandlerResolverStubs.java"))
     );
   }
 

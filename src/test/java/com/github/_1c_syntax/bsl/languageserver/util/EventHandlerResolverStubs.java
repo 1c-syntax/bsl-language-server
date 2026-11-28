@@ -24,9 +24,11 @@ package com.github._1c_syntax.bsl.languageserver.util;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.registry.EventHandlerResolver;
 
+import java.util.Optional;
 import java.util.function.Predicate;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 /**
@@ -49,5 +51,19 @@ public final class EventHandlerResolverStubs {
       DocumentContext documentContext = invocation.getArgument(0);
       return (Predicate<String>) methodName -> resolver.isEventHandler(documentContext, methodName);
     });
+  }
+
+  /**
+   * Обработчиком у мока считается метод, у которого есть контракт, — как в реальном бине. По
+   * умолчанию контракта нет ни у одного метода; тест задаёт только {@link EventHandlerResolver#lookupContract}.
+   *
+   * @param resolver мок резолвера.
+   */
+  public static void eventHandlersAreMethodsWithContract(EventHandlerResolver resolver) {
+    delegateEventHandlersOfToIsEventHandler(resolver);
+    when(resolver.lookupContract(any(), anyString())).thenReturn(Optional.empty());
+    when(resolver.isEventHandler(any(), anyString()))
+      .thenAnswer(invocation -> resolver.lookupContract(invocation.getArgument(0), invocation.getArgument(1))
+        .isPresent());
   }
 }

@@ -3201,3 +3201,18 @@ UI у сервера нет; «дизайн-система» — это markdown
 - **Проверка.** `ArchitectureTest` (29), `DocCommentPlacementTest`, `spotlessCheck` — зелёные.
 - **Контрольная точка.** Полный `./gradlew check javadoc` на `2fa13e3c` (раунд 180) — зелёный:
   876 классов, 6119 тестов, 0 падений.
+
+## Раунд 182. Тесты: мок резолвера обработчиков — `EventHandlerResolverStubs.eventHandlersAreMethodsWithContract`
+
+- **Скан.** Четыре теста (`ReferenceIndexEventHandlerSymbol`, `MethodSymbol…`/`VariableSymbolMarkupContentBuilderEventHandler`,
+  `EventHandlerInvalidSignatureDiagnostic`) повторяли один рецепт мок-бина `EventHandlerResolver`:
+  контракта по умолчанию нет, а `isEventHandler` отвечает через `lookupContract`, как реальный бин.
+  Общий помощник `util/EventHandlerResolverStubs` уже был, но держал только первую часть рецепта.
+  Два теста (`EventHandlerParameterTypeInference`, `EventContractsIndex`) задают другое — только
+  отсутствие контракта, без делегирования `isEventHandler`; `EventHandlerOutsideEventRegion` —
+  `isEventHandler = false`. Их не трогали.
+- **Сделано.** `EventHandlerResolverStubs.eventHandlersAreMethodsWithContract(resolver)`; четыре теста
+  переведены, копии рецепта (с тремя пересказами одного комментария) удалены.
+- **Защита.** `CanonicalImplementationsTest.testCases`: `.isEventHandler(…)).thenAnswer(` — только в
+  помощнике. Зубы: в версиях этих четырёх файлов до правки шаблон находит все четыре.
+- **Проверка.** Все `*EventHandler*`-тесты (7 классов), `CanonicalImplementationsTest` (39), `spotlessCheck` — зелёные.
