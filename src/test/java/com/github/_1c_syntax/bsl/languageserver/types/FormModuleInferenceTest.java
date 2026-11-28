@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
@@ -602,9 +603,7 @@ class FormModuleInferenceTest extends AbstractServerContextAwareTest {
     var markerIdx = content.indexOf(marker);
     assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
     var caret = content.indexOf(';', markerIdx + marker.length()) - 1;
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return typeService.expressionTypesAt(documentContext, new Position(line, caret - lineStart))
+    return typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, caret))
       .refs().stream()
       .map(TypeRef::qualifiedName)
       .toList();
@@ -648,9 +647,7 @@ class FormModuleInferenceTest extends AbstractServerContextAwareTest {
     var statementEnd = content.indexOf(';', rhsStart);
     var lastDot = lastDotOutsideLiteral(content, rhsStart, statementEnd);
     var caret = lastDot < 0 ? rhsStart : lastDot + 1;
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return new Position(line, caret - lineStart);
+    return TestUtils.positionAt(content, caret);
   }
 
   /**

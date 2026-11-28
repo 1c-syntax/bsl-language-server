@@ -50,6 +50,18 @@ class TestUtilsTest {
   }
 
   @Test
+  void positionAtEndOfContentIsAfterLastLine() {
+    assertThat(TestUtils.positionAt(CONTENT, CONTENT.length()))
+      .isEqualTo(new Position(4, 0));
+  }
+
+  @Test
+  void positionAtStartOfContent() {
+    assertThat(TestUtils.positionAt(CONTENT, 0))
+      .isEqualTo(new Position(0, 0));
+  }
+
+  @Test
   void positionOfMissingMarkerFails() {
     assertThatThrownBy(() -> TestUtils.positionOf(CONTENT, "В = 3", 0))
       .isInstanceOf(AssertionError.class)

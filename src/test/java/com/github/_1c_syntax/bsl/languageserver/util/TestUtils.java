@@ -237,10 +237,21 @@ public class TestUtils {
     if (markerStart < 0) {
       throw new AssertionError("Фрагмент не найден в тексте: " + marker);
     }
-    var targetOffset = markerStart + offsetInMarker;
-    var line = (int) content.substring(0, targetOffset).chars().filter(ch -> ch == '\n').count();
-    var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
-    return new Position(line, targetOffset - lineStart);
+    return positionAt(content, markerStart + offsetInMarker);
+  }
+
+  /**
+   * Позиция символа с абсолютным смещением {@code offset} в {@code content}.
+   *
+   * @param content текст
+   * @param offset  смещение от начала текста, в символах; {@code content.length()} — позиция за
+   *                последним символом
+   * @return позиция в тексте
+   */
+  public static Position positionAt(String content, int offset) {
+    var line = (int) content.substring(0, offset).chars().filter(ch -> ch == '\n').count();
+    var lineStart = content.lastIndexOf('\n', offset - 1) + 1;
+    return new Position(line, offset - lineStart);
   }
 
 }

@@ -26,7 +26,6 @@ import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwa
 import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvider;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -96,11 +95,8 @@ class ConfigurationManagerChainInferenceTest extends AbstractServerContextAwareT
     var rhsStart = content.indexOf(marker) + marker.length();
     var methodName = "МетодМенеджера";
     var methodIdx = content.indexOf(methodName, rhsStart);
-    int lineStart = content.lastIndexOf('\n', methodIdx) + 1;
-    int line = content.substring(0, methodIdx).split("\n").length - 1;
-    int pos = methodIdx - lineStart + 1;
 
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, pos));
+    var types = typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, methodIdx + 1));
     assertThat(types.refs())
       .as("chain return type for %s", assignedVar)
       .hasSize(1);

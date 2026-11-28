@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.BeforeEach;
@@ -111,9 +112,7 @@ class ManagerCallInferenceTest extends AbstractServerContextAwareTest {
     assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
     var rhsStart = markerIdx + marker.length();
     var caret = content.lastIndexOf('.', content.indexOf(';', rhsStart)) + 1;
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return typeService.expressionTypesAt(documentContext, new Position(line, caret - lineStart))
+    return typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, caret))
       .refs().stream()
       .map(TypeRef::qualifiedName)
       .toList();

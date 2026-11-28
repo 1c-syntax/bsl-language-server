@@ -26,8 +26,8 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -257,9 +257,7 @@ class TableCollectionInferenceTest extends AbstractServerContextAwareTest {
     } else {
       caret++;
     }
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return typeService.expressionTypesAt(documentContext, new Position(line, caret - lineStart));
+    return typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, caret));
   }
 
   /** Последняя точка вне строкового литерала: точки внутри кавычек — часть аргумента. */

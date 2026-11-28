@@ -199,8 +199,7 @@ class ThickClientFileModeTest extends AbstractServerContextAwareTest {
     var source = document.getContent();
     var index = source.indexOf(marker);
     assertThat(index).isNotNegative();
-    var position = new Position(source.substring(0, index).split("\n").length - 1,
-      index - source.lastIndexOf('\n', index) - 1);
+    var position = TestUtils.positionAt(source, index);
     return types.expressionTypesAt(document, position).refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }

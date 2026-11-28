@@ -26,7 +26,6 @@ import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAn
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.CompletionList;
 import org.eclipse.lsp4j.CompletionParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -100,12 +99,9 @@ class CompletionAfterDotTest extends AbstractServerContextAwareTest {
 
   private CompletionList completeAt(String content, int offset) {
     var dc = TestUtils.getDocumentContext(content);
-    var lineStart = content.lastIndexOf('\n', offset - 1) + 1;
-    var line = content.substring(0, offset).split("\n").length - 1;
-    var ch = offset - lineStart;
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(new Position(line, ch));
+    params.setPosition(TestUtils.positionAt(content, offset));
     return completionProvider.getCompletion(dc, params);
   }
 }

@@ -2083,10 +2083,7 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
     var content = documentContext.getContent();
     int dotOffset = content.indexOf("Размещение.В");
     int afterPrefix = dotOffset + "Размещение.В".length();
-    int lineStart = content.lastIndexOf('\n', afterPrefix) + 1;
-    int line = content.substring(0, afterPrefix).split("\n").length - 1;
-    int character = afterPrefix - lineStart;
-    params.setPosition(new Position(line, character));
+    params.setPosition(TestUtils.positionAt(content, afterPrefix));
 
     var items = completionProvider.getCompletion(documentContext, params).getItems();
 
@@ -2107,10 +2104,7 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
     var content = documentContext.getContent();
     int dotOffset = content.indexOf("Размещение.В");
     int afterDot = dotOffset + "Размещение.".length();
-    int lineStart = content.lastIndexOf('\n', afterDot) + 1;
-    int line = content.substring(0, afterDot).split("\n").length - 1;
-    int character = afterDot - lineStart;
-    params.setPosition(new Position(line, character));
+    params.setPosition(TestUtils.positionAt(content, afterDot));
 
     var items = completionProvider.getCompletion(documentContext, params).getItems();
 

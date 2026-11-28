@@ -25,7 +25,6 @@ import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwa
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -55,11 +54,9 @@ class CatalogAttributeMembersTest extends AbstractServerContextAwareTest {
     var marker = "X = Объект.СоставнойРеквизит";
     int markerStart = content.indexOf(marker);
     int targetOffset = markerStart + "X = Объект.".length();
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
+    var position = TestUtils.positionAt(content, targetOffset);
 
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine));
+    var types = typeService.expressionTypesAt(documentContext, position);
     assertThat(types.refs())
       .as("Объект.СоставнойРеквизит → {Строка, Число} (xs:string + xs:decimal)")
       .extracting(ref -> ref.qualifiedName())
@@ -79,12 +76,10 @@ class CatalogAttributeMembersTest extends AbstractServerContextAwareTest {
     var marker = "X = Объект.РеквизитОпределяемогоТипа";
     int markerStart = content.indexOf(marker);
     int targetOffset = markerStart + "X = Объект.".length();
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
+    var position = TestUtils.positionAt(content, targetOffset);
 
     // when
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine));
+    var types = typeService.expressionTypesAt(documentContext, position);
 
     // then
     assertThat(types.refs())
@@ -105,12 +100,10 @@ class CatalogAttributeMembersTest extends AbstractServerContextAwareTest {
     var content = documentContext.getContent();
     var marker = "X = Сумма";
     int targetOffset = content.indexOf(marker) + "X = ".length();
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
+    var position = TestUtils.positionAt(content, targetOffset);
 
     // when
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine));
+    var types = typeService.expressionTypesAt(documentContext, position);
 
     // then
     assertThat(types.refs())
@@ -131,11 +124,9 @@ class CatalogAttributeMembersTest extends AbstractServerContextAwareTest {
     var marker = "X = Объект.Реквизит1";
     int markerStart = content.indexOf(marker);
     int targetOffset = markerStart + "X = Объект.".length();
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
+    var position = TestUtils.positionAt(content, targetOffset);
 
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine));
+    var types = typeService.expressionTypesAt(documentContext, position);
     assertThat(types.refs())
       .as("Объект.Реквизит1 → Строка (xs:string в метаданных)")
       .extracting(ref -> ref.qualifiedName())

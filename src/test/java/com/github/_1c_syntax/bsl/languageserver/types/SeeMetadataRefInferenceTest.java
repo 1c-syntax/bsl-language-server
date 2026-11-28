@@ -24,7 +24,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -53,11 +52,8 @@ class SeeMetadataRefInferenceTest extends AbstractServerContextAwareTest {
     var marker = "X = Артикул";
     int markerStart = content.indexOf(marker);
     int targetOffset = markerStart + "X = ".length();
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
 
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine));
+    var types = typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, targetOffset));
     assertThat(types.refs())
       .as("См. Справочник.Справочник1.Реквизит1 → Строка (Реквизит1 — xs:string)")
       .extracting(ref -> ref.qualifiedName())

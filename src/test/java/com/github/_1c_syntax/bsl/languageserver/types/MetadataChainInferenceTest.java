@@ -25,7 +25,6 @@ import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwa
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -97,9 +96,6 @@ class MetadataChainInferenceTest extends AbstractServerContextAwareTest {
     // идущего кода (комментарий/литерал) — каретку ставим в начало RHS.
     var lastDotInRhs = lastDot >= rhsStart ? lastDot : -1;
     var caret = lastDotInRhs < 0 ? rhsStart : lastDotInRhs + 1;
-    int lineStart = content.lastIndexOf('\n', caret) + 1;
-    int line = content.substring(0, caret).split("\n").length - 1;
-    int charInLine = caret - lineStart;
-    return qualifiedNames(typeService.expressionTypesAt(dc, new Position(line, charInLine)));
+    return qualifiedNames(typeService.expressionTypesAt(dc, TestUtils.positionAt(content, caret)));
   }
 }

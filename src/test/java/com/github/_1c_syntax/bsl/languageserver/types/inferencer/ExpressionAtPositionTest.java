@@ -98,9 +98,7 @@ class ExpressionAtPositionTest {
                 """;
     var dc = TestUtils.getDocumentContext(content);
     int iteratorOffset = content.indexOf("Элемент");
-    int line = content.substring(0, iteratorOffset).split("\n").length - 1;
-    int lineStart = content.lastIndexOf('\n', iteratorOffset) + 1;
-    var position = new Position(line, iteratorOffset - lineStart + 1);
+    var position = TestUtils.positionAt(content, iteratorOffset + 1);
 
     // when
     var forEach = ExpressionAtPosition.findForEachBindingAt(dc, position);

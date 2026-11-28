@@ -46,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CanonicalImplementationsTest {
 
   private static final Path SOURCES = Path.of("src/main/java/com/github/_1c_syntax/bsl/languageserver");
+  private static final Path TEST_SOURCES = Path.of("src/test/java/com/github/_1c_syntax/bsl/languageserver");
 
   /**
    * Образец и его владельцы.
@@ -164,15 +165,37 @@ class CanonicalImplementationsTest {
     );
   }
 
+  /**
+   * Случаи для тестового кода: помощники тестов, копии которых уже расходились.
+   */
+  static Stream<Case> testCases() {
+    return Stream.of(
+      new Case("TestUtils.positionAt / TestUtils.positionOf",
+        // номер строки через split: у позиции в начале строки он на единицу меньше
+        Pattern.compile("split\\(\"\\\\n\"\\)\\.length - 1"),
+        Set.of())
+    );
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("cases")
   void copiedRecipeDoesNotReappearOutsideItsOwner(Case recipe) throws IOException {
-    try (var files = Files.walk(SOURCES)) {
+    assertNoCopies(SOURCES, recipe);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("testCases")
+  void copiedTestRecipeDoesNotReappearOutsideItsOwner(Case recipe) throws IOException {
+    assertNoCopies(TEST_SOURCES, recipe);
+  }
+
+  private static void assertNoCopies(Path root, Case recipe) throws IOException {
+    try (var files = Files.walk(root)) {
       var offenders = files
         .filter(file -> file.toString().endsWith(".java"))
-        .filter(file -> !recipe.owners().contains(SOURCES.relativize(file).toString().replace('\\', '/')))
+        .filter(file -> !recipe.owners().contains(root.relativize(file).toString().replace('\\', '/')))
         .filter(file -> recipe.pattern().matcher(read(file)).find())
-        .map(file -> SOURCES.relativize(file).toString())
+        .map(file -> root.relativize(file).toString())
         .toList();
 
       assertThat(offenders)
