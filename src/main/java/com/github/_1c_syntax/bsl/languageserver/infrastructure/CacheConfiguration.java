@@ -25,6 +25,7 @@ import com.github._1c_syntax.bsl.mdo.CommonModule;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
+import org.ehcache.config.builders.CacheConfigurationBuilder;
 import org.ehcache.config.builders.CacheManagerBuilder;
 import org.ehcache.config.builders.ResourcePoolsBuilder;
 import org.ehcache.config.units.EntryUnit;
@@ -194,9 +195,18 @@ public class CacheConfiguration {
     var builder = CacheManagerBuilder.newCacheManagerBuilder()
       .with(CacheManagerBuilder.persistence(cacheDir.toFile()));
     for (var registrar : registrars) {
-      builder = builder.withCache(registrar.cacheName(), registrar.configuration(resourcePools));
+      builder = builder.withCache(registrar.cacheName(), cacheConfiguration(registrar, resourcePools));
     }
     return builder.build(true);
+  }
+
+  private static org.ehcache.config.CacheConfiguration<?, ?> cacheConfiguration(
+    EhcacheRegistrar registrar,
+    ResourcePoolsBuilder resourcePools
+  ) {
+    return CacheConfigurationBuilder
+      .newCacheConfigurationBuilder(registrar.keyType(), registrar.valueType(), resourcePools)
+      .build();
   }
 
   private static org.ehcache.CacheManager createInMemoryEhcacheManager(List<EhcacheRegistrar> registrars) {
@@ -205,7 +215,7 @@ public class CacheConfiguration {
 
     var builder = CacheManagerBuilder.newCacheManagerBuilder();
     for (var registrar : registrars) {
-      builder = builder.withCache(registrar.cacheName(), registrar.configuration(resourcePools));
+      builder = builder.withCache(registrar.cacheName(), cacheConfiguration(registrar, resourcePools));
     }
     return builder.build(true);
   }

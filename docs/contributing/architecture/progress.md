@@ -2457,3 +2457,24 @@ signature help, hover).
   Остальное состояние живёт в трёх скоупах Spring — см. таблицу владения в `map.md`.
 - **Проверка.** `CanonicalImplementationsTest`, `*DocumentChangeExecutor*`, `*OScriptLibraryScanner*`,
   `ArchitectureTest`, `SourceImportsTest` (55 тестов), `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 143. Кэш орфографии — декларация без типов EhCache
+
+Источник — проверка критерия «бизнес-логика отвязана от хранилища и внешних библиотек»:
+внешние зависимости ядра анализа по `import`.
+
+- **Найдено.** Ядро берёт Caffeine (кэш в памяти) и JGit (чтение локальной истории для blame) — это
+  библиотеки, не внешние сервисы. Но `diagnostics` зависел от EhCache. SPI `EhcacheRegistrar` должен
+  прятать менеджер и персистентность в `infrastructure`, а методом `configuration(ResourcePoolsBuilder)`
+  выпускал типы EhCache в модуль. Единственная реализация, `TypoCacheRegistrar`, и тестовая собирали
+  в нём одну и ту же конфигурацию по умолчанию из уже объявленных типов ключа и значения —
+  абстракция протекала, ничего не пряча.
+- **Сделано.** Конфигурацию кэша строит `CacheConfiguration` по `keyType()`/`valueType()` декларации.
+  Метод `configuration` удалён из SPI и обеих реализаций. В `diagnostics` импортов EhCache не осталось,
+  у декларации — ни одного типа EhCache.
+- **Сторож.** `ArchitectureTest.ehcache_stays_inside_infrastructure` — EhCache только в `infrastructure`.
+  На старом коде (вместе со старым тестом) правило красное: 4 нарушения в `TypoCacheRegistrar`. На
+  новом — зелёное. В `map.md` правило добавлено к машинно-проверяемым стандартам.
+- **Проверка.** `ArchitectureTest`, `CacheConfigurationTest` (персистентный и в памяти),
+  `*CheckedWordsHolder*`, `*EhCacheAdapter*`, `*TypoDiagnostic*`, `SourceImportsTest` (6 классов, 58 тестов),
+  `javadoc`, `spotlessCheck` зелёные.

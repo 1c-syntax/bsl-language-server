@@ -318,6 +318,13 @@ class ArchitectureTest {
     .because("ядро анализа обслуживает все головы сервера (LSP stdio/websocket, MCP, CLI) и не "
       + "зависит от транспорта, которым результат уходит клиенту");
 
+  @ArchTest
+  static final ArchRule ehcache_stays_inside_infrastructure = noClasses()
+    .that().resideOutsideOfPackage(ROOT_PACKAGE + ".infrastructure..")
+    .should().dependOnClassesThat().resideInAPackage("org.ehcache..")
+    .because("модуль объявляет свой кэш через EhcacheRegistrar (имя и типы), а менеджер, "
+      + "персистентность и конфигурацию кэшей EhCache держит infrastructure");
+
   // --- Слои и зависимости -------------------------------------------------------------------------
   // ПОЛНАЯ, БЕЗ ПРОБЕЛОВ карта разрешённых зависимостей между пакетами. Каждый пакет проекта —
   // отдельный слой, и для КАЖДОГО задан положительный whitelist «от чего он вправе зависеть»

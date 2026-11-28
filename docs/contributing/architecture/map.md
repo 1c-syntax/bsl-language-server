@@ -133,6 +133,8 @@ aop               -> (рёбра AspectJ-weaving: client configuration context d
   JSON-схема), `DiagnosticDocsLayoutTest` и `DiagnosticResourcesParityTest` (документация и
   ресурсы диагностик в обеих локалях), `DiagnosticTestLayoutTest` (у каждой диагностики свой тест),
   `DiagnosticConfigurationContractTest` (настройка без параметров не ломает диагностику).
+- `ArchitectureTest.ehcache_stays_inside_infrastructure`: EhCache — только в `infrastructure`; модуль
+  объявляет свой персистентный кэш через `EhcacheRegistrar` (имя, типы ключа и значения).
 - `ArchitectureTest.analysis_core_is_transport_agnostic`: ядро анализа (`cfg`, `context`,
   `diagnostics`, `index`, `references`, `types`, `utils`) говорит на словаре данных LSP4J, но не
   зависит от транспорта — сервисов и запуска LSP4J, веб/servlet-стека Spring, MCP.

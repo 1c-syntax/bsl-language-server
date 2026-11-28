@@ -28,8 +28,6 @@ import ch.qos.logback.core.read.ListAppender;
 import org.ehcache.Cache;
 import org.ehcache.CacheManager;
 import org.ehcache.Status;
-import org.ehcache.config.builders.CacheConfigurationBuilder;
-import org.ehcache.config.builders.ResourcePoolsBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.CleanupMode;
@@ -324,13 +322,6 @@ class CacheConfigurationTest {
     @Override
     public Class<?> valueType() {
       return String.class;
-    }
-
-    @Override
-    public org.ehcache.config.CacheConfiguration<String, String> configuration(ResourcePoolsBuilder resourcePools) {
-      return CacheConfigurationBuilder
-        .newCacheConfigurationBuilder(String.class, String.class, resourcePools)
-        .build();
     }
   }
 }

@@ -21,16 +21,14 @@
  */
 package com.github._1c_syntax.bsl.languageserver.infrastructure;
 
-import org.ehcache.config.CacheConfiguration;
-import org.ehcache.config.builders.ResourcePoolsBuilder;
-
 /**
  * Декларация кэша EhCache, который модуль регистрирует в общем менеджере {@code ehcacheManager}.
  * <p>
- * Сам менеджер, его персистентность и retry по каталогам принадлежат инфраструктуре; модуль лишь
- * объявляет имя кэша, типы ключа/значения и конфигурацию поверх переданных пулов ресурсов (heap
- * либо heap+disk — в зависимости от доступности персистентного хранилища). Бин-реализация этого
- * интерфейса автоматически подхватывается при сборке менеджера.
+ * Модуль объявляет только имя кэша и типы ключа и значения. Всё остальное принадлежит
+ * инфраструктуре: сам менеджер, его персистентность и retry по каталогам, конфигурация кэша поверх
+ * пулов ресурсов (heap либо heap+disk — в зависимости от доступности персистентного хранилища).
+ * Типов EhCache в декларации нет. Бин-реализация этого интерфейса автоматически подхватывается при
+ * сборке менеджера.
  */
 public interface EhcacheRegistrar {
 
@@ -48,10 +46,4 @@ public interface EhcacheRegistrar {
    * @return тип значения кэша
    */
   Class<?> valueType();
-
-  /**
-   * @param resourcePools пулы ресурсов, согласованные с режимом менеджера (heap или heap+disk)
-   * @return конфигурация кэша
-   */
-  CacheConfiguration<?, ?> configuration(ResourcePoolsBuilder resourcePools);
 }
