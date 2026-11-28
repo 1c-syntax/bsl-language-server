@@ -2237,3 +2237,25 @@ signature help, hover).
   `new ProgressBarBuilder()` вне помощника) красный на обеих командах → зелёный.
 - **Проверка.** `cli`, `CanonicalImplementationsTest` (10 классов, 63 теста), `javadoc`,
   `spotlessCheck` зелёные.
+
+## Раунд 133. Возможности сервера — один помощник `withoutWorkDoneProgress`
+
+Источник — сканирование после раунда 128 (пункт 3).
+
+- **Дублирование.** `BSLLanguageServer` 21 раз выключал `workDoneProgress` в опциях возможностей.
+  13 фабрик (`getHoverProvider`, `getDefinitionProvider` и т. п.) только это и делали: «создать,
+  выключить, вернуть». Опции без вызова (`DocumentLink`, `Completion`, `SignatureHelp`,
+  `OnTypeFormatting`, `SemanticTokens`) расхождением не являются: незаданное поле в JSON не
+  попадает, а по LSP отсутствие равно `false`. Поведение и состав оставлены прежними.
+- **Сделано.** `withoutWorkDoneProgress(T extends WorkDoneProgressOptions)` — общий интерфейс
+  lsp4j обоих видов опций: `AbstractWorkDoneProgressOptions` и
+  `AbstractTextDocumentRegistrationAndWorkDoneProgressOptions`. 13 фабрик удалены, их вызовы
+  заменены на `withoutWorkDoneProgress(new XOptions())`, остальные фабрики идут через помощника.
+  −108/+34 строки.
+- **Тесты.** То, что уходит клиенту, тестами закреплено не было: проверялись лишь отдельные
+  поля на `null`. Добавлен `BSLLanguageServerTest.initializeDeclaresCapabilitiesSnapshot`: JSON
+  `ServerCapabilities`, сериализованный сериализатором lsp4j, сравнивается со снимком
+  `src/test/resources/lsp/server-capabilities.json`, снятым со старого кода. На старом коде тест
+  зелёный, на новом — тоже. Сторож копий не добавлен: копия появилась бы в том же файле, где
+  живёт помощник; от расхождения защищает снимок.
+- **Проверка.** `BSLLanguageServerTest`, `ArchitectureTest`, `javadoc`, `spotlessCheck` зелёные.

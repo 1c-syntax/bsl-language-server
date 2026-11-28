@@ -1,0 +1,225 @@
+{
+  "positionEncoding": "utf-16",
+  "textDocumentSync": {
+    "openClose": true,
+    "change": 2,
+    "willSave": false,
+    "willSaveWaitUntil": false,
+    "save": {
+      "includeText": false
+    }
+  },
+  "hoverProvider": {
+    "workDoneProgress": false
+  },
+  "completionProvider": {
+    "resolveProvider": true,
+    "triggerCharacters": [
+      "."
+    ],
+    "completionItem": {
+      "labelDetailsSupport": true
+    }
+  },
+  "signatureHelpProvider": {
+    "triggerCharacters": [
+      "(",
+      ","
+    ],
+    "retriggerCharacters": [
+      ","
+    ]
+  },
+  "definitionProvider": {
+    "workDoneProgress": false
+  },
+  "implementationProvider": {
+    "workDoneProgress": false
+  },
+  "referencesProvider": {
+    "workDoneProgress": false
+  },
+  "documentHighlightProvider": {
+    "workDoneProgress": false
+  },
+  "documentSymbolProvider": {
+    "label": "BSL Language Server",
+    "workDoneProgress": false
+  },
+  "workspaceSymbolProvider": {
+    "workDoneProgress": false
+  },
+  "codeActionProvider": {
+    "codeActionKinds": [
+      "quickfix",
+      "refactor",
+      "source.fixAll"
+    ],
+    "resolveProvider": false,
+    "workDoneProgress": false
+  },
+  "codeLensProvider": {
+    "resolveProvider": true,
+    "workDoneProgress": false
+  },
+  "documentFormattingProvider": {
+    "workDoneProgress": false
+  },
+  "documentRangeFormattingProvider": {
+    "rangesSupport": true,
+    "workDoneProgress": false
+  },
+  "documentOnTypeFormattingProvider": {
+    "firstTriggerCharacter": "\n",
+    "moreTriggerCharacter": [
+      ";"
+    ]
+  },
+  "renameProvider": {
+    "prepareProvider": true,
+    "workDoneProgress": false
+  },
+  "documentLinkProvider": {
+    "resolveProvider": false
+  },
+  "colorProvider": {
+    "workDoneProgress": false
+  },
+  "foldingRangeProvider": {
+    "workDoneProgress": false
+  },
+  "executeCommandProvider": {
+    "commands": [
+      "toggleCognitiveComplexityInlayHints",
+      "toggleCyclomaticComplexityInlayHints"
+    ],
+    "workDoneProgress": false
+  },
+  "workspace": {
+    "workspaceFolders": {
+      "supported": true,
+      "changeNotifications": true
+    },
+    "fileOperations": {
+      "didCreate": {
+        "filters": [
+          {
+            "pattern": {
+              "glob": "**/*.bsl"
+            }
+          },
+          {
+            "pattern": {
+              "glob": "**/*.os"
+            }
+          },
+          {
+            "pattern": {
+              "glob": "**/*",
+              "matches": "folder"
+            }
+          }
+        ]
+      },
+      "didRename": {
+        "filters": [
+          {
+            "pattern": {
+              "glob": "**/*.bsl"
+            }
+          },
+          {
+            "pattern": {
+              "glob": "**/*.os"
+            }
+          },
+          {
+            "pattern": {
+              "glob": "**/*",
+              "matches": "folder"
+            }
+          }
+        ]
+      },
+      "didDelete": {
+        "filters": [
+          {
+            "pattern": {
+              "glob": "**/*.bsl"
+            }
+          },
+          {
+            "pattern": {
+              "glob": "**/*.os"
+            }
+          },
+          {
+            "pattern": {
+              "glob": "**/*",
+              "matches": "folder"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "typeHierarchyProvider": {
+    "workDoneProgress": false
+  },
+  "callHierarchyProvider": {
+    "workDoneProgress": false
+  },
+  "selectionRangeProvider": {
+    "workDoneProgress": false
+  },
+  "linkedEditingRangeProvider": {
+    "workDoneProgress": false
+  },
+  "semanticTokensProvider": {
+    "legend": {
+      "tokenTypes": [
+        "keyword",
+        "string",
+        "number",
+        "comment",
+        "function",
+        "method",
+        "event",
+        "variable",
+        "parameter",
+        "macro",
+        "decorator",
+        "operator",
+        "namespace",
+        "type",
+        "property",
+        "class",
+        "enum",
+        "enumMember",
+        "stringEscape"
+      ],
+      "tokenModifiers": [
+        "documentation",
+        "definition",
+        "defaultLibrary",
+        "declaration",
+        "readonly",
+        "static",
+        "async"
+      ]
+    },
+    "range": true,
+    "full": {
+      "delta": true
+    }
+  },
+  "inlayHintProvider": {
+    "resolveProvider": true,
+    "workDoneProgress": false
+  },
+  "diagnosticProvider": {
+    "interFileDependencies": true,
+    "workspaceDiagnostics": false,
+    "workDoneProgress": false
+  }
+}
