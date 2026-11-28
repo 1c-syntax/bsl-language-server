@@ -1915,3 +1915,18 @@
   `AutumnComponentInferencerTest` закрепляет признак у параметра и у поля.
 - **Проверка.** `types.oscript`, `codelenses`, `*CodeLens*`, `*Autumn*`, `CanonicalImplementationsTest`,
   `ArchitectureTest` (48 классов, 356 тестов), `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 118. Граф потока управления — одно правило слияния ветвей, и у `Попытка` тоже
+
+Источник — сканирование после раунда 112 (`cfg/`).
+
+- **Дублирование с расхождением.** «Присоединить выходы ветвей к вершине слияния, отбросив пустой
+  мёртвый хвост» было написано дважды одинаково (`Если` и `#Если`), а у `Попытка` — третьей,
+  урезанной копией без отбрасывания. После `Возврат`/`ВызватьИсключение` в обеих ветках попытки в
+  графе оставались пустые блоки, в которые ничего не ведёт.
+- **Сделано.** `CfgBuildingParseTreeVisitor.connectBranchTails` — одно правило для всех трёх
+  конструкций; копии удалены.
+- **Тесты.** `ControlFlowGraphBuilderTest.tryWhoseBranchesAllExitLeavesNoUnreachableEmptyBlock`
+  красный → зелёный.
+- **Проверка.** `cfg`, `UnreachableCode`, `AllFunctionPathMustHaveReturn`, `*Cfg*`,
+  `ArchitectureTest` (6 классов, 76 тестов), `javadoc`, `spotlessCheck` зелёные.
