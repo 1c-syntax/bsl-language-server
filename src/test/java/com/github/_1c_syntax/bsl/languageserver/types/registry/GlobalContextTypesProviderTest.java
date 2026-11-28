@@ -21,24 +21,22 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.registry;
 
-import com.github._1c_syntax.bsl.context.api.Context;
 import com.github._1c_syntax.bsl.context.api.ContextName;
-import com.github._1c_syntax.bsl.context.api.ContextProvider;
 import com.github._1c_syntax.bsl.context.platform.PlatformContextEnum;
 import com.github._1c_syntax.bsl.context.platform.PlatformContextEnumValue;
 import com.github._1c_syntax.bsl.context.platform.PlatformContextMethod;
 import com.github._1c_syntax.bsl.context.platform.PlatformContextProperty;
 import com.github._1c_syntax.bsl.context.platform.PlatformContextProvider;
 import com.github._1c_syntax.bsl.context.platform.PlatformGlobalContext;
-import com.github._1c_syntax.bsl.context.platform.internal.PlatformContextStorage;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 
+import static com.github._1c_syntax.bsl.languageserver.types.registry.BslContextStubs.holderOf;
+import static com.github._1c_syntax.bsl.languageserver.types.registry.BslContextStubs.providerOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -52,20 +50,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * перечислений (top-level {@code ContextEnum}) как свойств-членов.
  */
 class GlobalContextTypesProviderTest {
-
-  private static BslContextHolder holderOf(ContextProvider provider) {
-    return new BslContextHolder(null) {
-      @Override
-      public Optional<ContextProvider> get() {
-        return Optional.ofNullable(provider);
-      }
-    };
-  }
-
-  private static ContextProvider providerOf(Context... contexts) {
-    return new PlatformContextProvider(
-      new PlatformContextStorage(new ArrayList<>(List.of(contexts))));
-  }
 
   @Test
   void globalContextMethodsPropertiesAndEnumsBecomeMembers() {

@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types.registry;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
-import com.github._1c_syntax.bsl.context.api.Context;
 import com.github._1c_syntax.bsl.context.api.ContextName;
 import com.github._1c_syntax.bsl.context.api.ContextProvider;
 import com.github._1c_syntax.bsl.context.api.LanguageKeywordCategory;
@@ -31,14 +30,13 @@ import com.github._1c_syntax.bsl.context.api.LanguageKeywordSnippet;
 import com.github._1c_syntax.bsl.context.platform.PlatformContextProvider;
 import com.github._1c_syntax.bsl.context.platform.PlatformContextType;
 import com.github._1c_syntax.bsl.context.platform.PlatformLanguageKeyword;
-import com.github._1c_syntax.bsl.context.platform.internal.PlatformContextStorage;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 
+import static com.github._1c_syntax.bsl.languageserver.types.registry.BslContextStubs.holderOf;
+import static com.github._1c_syntax.bsl.languageserver.types.registry.BslContextStubs.providerOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -50,15 +48,6 @@ import static org.mockito.Mockito.mock;
  * без чтения реального HBK.
  */
 class GlobalScopeProviderBslContextTest {
-
-  private static BslContextHolder holderOf(ContextProvider provider) {
-    return new BslContextHolder(null) {
-      @Override
-      public Optional<ContextProvider> get() {
-        return Optional.ofNullable(provider);
-      }
-    };
-  }
 
   // Реестр нужен GlobalScopeProvider лишь при резолве globalMember, а этим
   // тестам он не требуется (проверяют getClasses и getKeywords из bsl-context),
@@ -173,10 +162,5 @@ class GlobalScopeProviderBslContextTest {
         ? LanguageKeywordSnippet.EMPTY
         : new LanguageKeywordSnippet(snippetRu, snippetEn))
       .build();
-  }
-
-  private static ContextProvider providerOf(Context... contexts) {
-    return new PlatformContextProvider(
-      new PlatformContextStorage(new ArrayList<>(List.of(contexts))));
   }
 }
