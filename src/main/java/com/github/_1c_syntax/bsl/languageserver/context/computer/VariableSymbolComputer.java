@@ -208,38 +208,35 @@ public class VariableSymbolComputer extends BSLParserBaseVisitor<ParseTree> impl
       return ctx;
     }
 
-    updateVariablesCache(ctx.IDENTIFIER(), createDescription(ctx));
+    updateVariablesCache(ctx.IDENTIFIER(), createTrailingDescription(ctx.getStop()));
     return ctx;
   }
 
   @Override
   public ParseTree visitForStatement(BSLParser.ForStatementContext ctx) {
-    if (
-      currentMethodVariables.containsKey(ctx.IDENTIFIER().getText())
-      || isVisibleModuleVariable(ctx.IDENTIFIER().getText())
-    ) {
-      return super.visitForStatement(ctx);
-    }
-
-    loopVariables.add(updateVariablesCache(ctx.IDENTIFIER(), createDescription(ctx)));
+    addLoopVariable(ctx.IDENTIFIER());
     return super.visitForStatement(ctx);
   }
 
   @Override
   public ParseTree visitForEachStatement(BSLParser.ForEachStatementContext ctx) {
-    if (ctx.IDENTIFIER() == null) {
-      return super.visitForEachStatement(ctx);
-    }
-
-    if (
-      currentMethodVariables.containsKey(ctx.IDENTIFIER().getText())
-      || isVisibleModuleVariable(ctx.IDENTIFIER().getText())
-    ) {
-      return super.visitForEachStatement(ctx);
-    }
-
-    loopVariables.add(updateVariablesCache(ctx.IDENTIFIER(), createDescription(ctx)));
+    addLoopVariable(ctx.IDENTIFIER());
     return super.visitForEachStatement(ctx);
+  }
+
+  /**
+   * Переменная цикла {@code Для}/{@code Для Каждого}, если она не объявлена раньше в методе и не
+   * видна из модуля.
+   *
+   * @param identifier имя переменной цикла
+   */
+  private void addLoopVariable(@Nullable TerminalNode identifier) {
+    if (identifier == null
+      || currentMethodVariables.containsKey(identifier.getText())
+      || isVisibleModuleVariable(identifier.getText())) {
+      return;
+    }
+    loopVariables.add(updateVariablesCache(identifier, createTrailingDescription(identifier.getSymbol())));
   }
 
   /**
@@ -313,40 +310,15 @@ public class VariableSymbolComputer extends BSLParserBaseVisitor<ParseTree> impl
       return methods.getOrDefault(Ranges.create(subNameNode), module);
   }
 
-  private Optional<VariableDescription> createDescription(BSLParser.LValueContext ctx) {
-    var trailingComments = Trees.getTrailingComment(documentContext.getTokens(), ctx.getStop());
-
-    if (trailingComments.isEmpty()) {
-      return Optional.empty();
-    }
-
-    return Optional.of(
-      VariableDescription.create(Collections.emptyList(), trailingComments)
-    );
-  }
-
-  private Optional<VariableDescription> createDescription(BSLParser.ForEachStatementContext ctx) {
-    var trailingComments = Trees.getTrailingComment(documentContext.getTokens(), ctx.IDENTIFIER().getSymbol());
-
-    if (trailingComments.isEmpty()) {
-      return Optional.empty();
-    }
-
-    return Optional.of(
-      VariableDescription.create(Collections.emptyList(), trailingComments)
-    );
-  }
-
-  private Optional<VariableDescription> createDescription(BSLParser.ForStatementContext ctx) {
-    var trailingComments = Trees.getTrailingComment(documentContext.getTokens(), ctx.IDENTIFIER().getSymbol());
-
-    if (trailingComments.isEmpty()) {
-      return Optional.empty();
-    }
-
-    return Optional.of(
-      VariableDescription.create(Collections.emptyList(), trailingComments)
-    );
+  /**
+   * Описание переменной из висячего комментария на строке токена.
+   *
+   * @param token токен, за которым на той же строке ищется комментарий
+   * @return описание; пусто, если комментария нет
+   */
+  private Optional<VariableDescription> createTrailingDescription(Token token) {
+    return Trees.getTrailingComment(documentContext.getTokens(), token)
+      .map(comment -> VariableDescription.create(Collections.emptyList(), Optional.of(comment)));
   }
 
   private Optional<VariableDescription> createDescription(ParserRuleContext ctx) {

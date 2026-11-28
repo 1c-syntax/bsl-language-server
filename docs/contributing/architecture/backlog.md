@@ -235,8 +235,9 @@
      закрыто, раунд 134.
   7. `SubroutineDocumentHighlightSupplier` ищет метод по позиции и заново находит `sub` в AST мимо
      `SymbolTree`/`Trees` (замена меняет поведение на `sub` с ошибкой в ключевом слове).
-  8. `VariableSymbolComputer`: три копии `createDescription`; `getVariableScope` повторяет
-     `SymbolDeclarationRanges.methodName`.
+  8. ~~`VariableSymbolComputer`: три копии `createDescription`~~ — закрыто, раунд 135.
+     `getVariableScope` оставлен: он ищет метод до построения дерева символов (см. раунд 106 —
+     владелец случая `getEnclosingMethodSymbol`).
   9. Мелкие: ~~проверка аннотации `&ИзменениеИКонтроль` (три места)~~ — закрыто, раунд 130; три одинаковых события рабочей
      области, «файла больше нет» в двух LSP-сервисах, `ServerContextProvider.addWorkspace` и
      `registerDefaultWorkspace`, повторная блокировка вокруг `tryClearDocument`.

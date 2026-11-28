@@ -206,4 +206,26 @@ class VariableSymbolTest {
     }).doesNotThrowAnyException();
   }
 
+  @Test
+  void loopWithoutVariableDoesNotBreakSymbolTree() {
+    // given — у цикла «Для» не набрано имя счётчика, у «Для Каждого» — имя элемента
+    String code = """
+      Процедура Тест()
+        Для = 1 По 2 Цикл
+        КонецЦикла;
+        Для Каждого Из Коллекция Цикл
+        КонецЦикла;
+        Локальная = 1;
+      КонецПроцедуры
+      """;
+
+    // when
+    var ctx = TestUtils.getDocumentContext(code);
+
+    // then — дерево символов строится, переменные метода на месте
+    assertThat(ctx.getSymbolTree().getVariables())
+      .extracting(VariableSymbol::getName)
+      .contains("Локальная");
+  }
+
 }

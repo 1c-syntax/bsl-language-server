@@ -2283,3 +2283,23 @@ signature help, hover).
 - **Проверка.** `*MethodSymbolComputer*`, `*MethodSymbol*`, `*DocumentSymbolProviderTest`,
   `*EventHandler*` (23 класса, 139 тестов); `context`, `hover`, `*Async*`, `*CompilerDirective*`,
   `*Annotation*` (79 классов, 429 тестов) — зелёные; `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 135. `VariableSymbolComputer` — переменная цикла и висячий комментарий
+
+Источник — сканирование после раунда 128 (пункт 8).
+
+- **Дублирование.** Три перегрузки `createDescription` для присваивания, `Для` и `Для Каждого`
+  различались только токеном, за которым ищется висячий комментарий. `visitForStatement` и
+  `visitForEachStatement` повторяли друг друга; проверку отсутствующего имени имела только вторая.
+  Цикл `Для` без имени счётчика проверен тестом: восстановление разбора имя всё равно даёт,
+  дефекта нет.
+- **Сделано.** `createTrailingDescription(токен)` и `addLoopVariable(имя)` с общей проверкой.
+  Перегрузка для `Перем` (`createDescription(ParserRuleContext)`) — другое правило: комментарии над
+  объявлением и в его строке. Она осталась, и вызов для присваивания теперь явно идёт в новую
+  функцию, а не в неё. −54/+26 строк.
+- **Тесты.** `VariableSymbolTest.loopWithoutVariableDoesNotBreakSymbolTree` зелёный и до правки, и
+  после. Описания из висячих комментариев у присваиваний и обоих видов циклов (с комментарием и без)
+  закреплены `testVariableSymbolDescription`: 12 переменных с описанием, 11 без.
+- **Проверка.** `*VariableSymbol*`, `*TrailingComment*`, `*SymbolTree*`, hover переменных,
+  `*HoverProviderTest`, `*ReferenceIndexFillerTest`, `*UnusedLocalVariable*` (20 классов, 118 тестов),
+  `javadoc`, `spotlessCheck` зелёные.
