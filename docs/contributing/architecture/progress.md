@@ -3261,3 +3261,6 @@ UI у сервера нет; «дизайн-система» — это markdown
 - **Проверка.** 16 тестовых классов (236 тестов; 4 HBK-теста `FormTableCurrentDataHbkTest` пропущены
   без `BSL_LANGUAGE_SERVER_RUN_HBK_TESTS`, их код только компилируется), `CanonicalImplementationsTest`
   (40), `spotlessCheck` — зелёные.
+
+**Контрольная точка.** Полный `./gradlew check javadoc` на `5810ee40` (раунд 184) — зелёный:
+876 классов, 6128 тестов, 0 падений.
