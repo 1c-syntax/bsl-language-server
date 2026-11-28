@@ -165,8 +165,9 @@ class ServerContextProviderLifecycleTest {
     }
   }
 
-  @Test
-  void opensAnUntitledDocumentWhenThePrimaryRetiresDuringSelection(@TempDir Path root) {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void opensAnUntitledDocumentWhenThePrimaryRetiresDuringSelection(boolean sameUri, @TempDir Path root) {
     var retired = mock(ServerContext.class);
     var remaining = mock(ServerContext.class);
     var beans = new StaticListableBeanFactory();
@@ -178,10 +179,15 @@ class ServerContextProviderLifecycleTest {
     var formerPrimary = new WorkspaceFolder(retiredUri.toString(), "retired");
     provider.addWorkspace(formerPrimary);
     beans.addBean("serverContext", remaining);
-    provider.addWorkspace(remainingUri);
+    if (!sameUri) {
+      provider.addWorkspace(remainingUri);
+    }
 
     doAnswer(invocation -> {
       provider.removeWorkspace(formerPrimary);
+      if (sameUri) {
+        provider.addWorkspace(formerPrimary);
+      }
       return true;
     }).when(retired).isBackgroundWorkStopped();
     doAnswer(invocation -> invocation.<Supplier<Boolean>>getArgument(0).get())

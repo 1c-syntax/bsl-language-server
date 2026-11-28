@@ -30,6 +30,7 @@ import com.github._1c_syntax.bsl.languageserver.events.WorkspaceAddedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceBeanScope;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.utils.Absolute;
+import com.google.common.base.Equivalence;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.jspecify.annotations.Nullable;
@@ -332,13 +333,15 @@ public class ServerContextProvider {
   public void runDocumentOpen(URI documentUri, Predicate<ServerContext> open) {
     while (true) {
       var primaryUri = primaryWorkspaceUri.get();
+      var primary = primaryUri == null ? null : contexts.get(primaryUri);
       var context = Optional.ofNullable(documentIndex.get(documentUri))
         .filter(indexed -> !indexed.isBackgroundWorkStopped())
         .or(() -> findWorkspaceForDocument(documentUri, true))
-        .or(() -> Optional.ofNullable(primaryUri).map(contexts::get)
-          .filter(primary -> !primary.isBackgroundWorkStopped()));
+        .or(() -> Optional.ofNullable(primary).filter(fallback -> !fallback.isBackgroundWorkStopped()));
       if (context.isEmpty()) {
-        if (Objects.equals(primaryUri, primaryWorkspaceUri.get())) {
+        var currentPrimaryUri = primaryWorkspaceUri.get();
+        var currentPrimary = currentPrimaryUri == null ? null : contexts.get(currentPrimaryUri);
+        if (Objects.equals(primaryUri, currentPrimaryUri) && Equivalence.identity().equivalent(primary, currentPrimary)) {
           return;
         }
         continue;
