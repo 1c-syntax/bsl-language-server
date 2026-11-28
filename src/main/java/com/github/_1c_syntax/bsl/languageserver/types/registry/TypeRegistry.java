@@ -82,9 +82,8 @@ import java.util.function.UnaryOperator;
  * Реестр известных типов.
  * <p>
  * Заменяет старый {@code KnownTypes}. Источники типов — реализации
- * {@link TypePackProvider} (специализация {@link PlatformTypesProvider} для
- * платформенных типов, динамические добавления через {@link #registerUserType}
- * для пользовательских/конфигурационных). Один тип может расширяться
+ * {@link PlatformTypesProvider} для платформенных типов, динамические добавления через
+ * {@link #registerUserType} для пользовательских/конфигурационных. Один тип может расширяться
  * несколькими источниками членов ({@link MemberSource}).
  */
 @Component
@@ -116,7 +115,7 @@ public class TypeRegistry {
   /**
    * Индекс метаданных членов (read-only свойства + версионные члены) для
    * дешёвых pre-filter'ов диагностик. Workspace-scoped Spring-компонент;
-   * заполняется при регистрации {@link TypePackProvider.TypeDecl} провайдерами
+   * заполняется при регистрации {@link TypeDecl} провайдерами
    * платформенных типов (bsl-context / JSON-fallback); конфигурационные MD-типы
    * сюда не попадают (у них нет accessMode/версий).
    */
@@ -260,7 +259,7 @@ public class TypeRegistry {
   /**
    * «Страничные» метаданные типов в разрезе языка: доступность, версии
    * появления/устаревания, «Замечание», «Пример», «См. также». Заполняются из
-   * {@link TypePackProvider.TypeDecl#metadata()}, первая регистрация выигрывает.
+   * {@link TypeDecl#metadata()}, первая регистрация выигрывает.
    */
   private final Map<FileType, Map<TypeRef, PlatformMetadata>> typeMetadata = perFileType();
   /** Конструкторы типов в разрезе языка (повторные регистрации конкатенируются). */
@@ -276,7 +275,7 @@ public class TypeRegistry {
   private final CollectionTraitsIndex collectionTraits = new CollectionTraitsIndex();
   /**
    * Тип ↔ имена generic-плейсхолдеров (без угловых скобок). Заполняется
-   * платформенным провайдером из {@link TypePackProvider.TypeDecl#typeParameters()}.
+   * платформенным провайдером из {@link TypeDecl#typeParameters()}.
    * Источник истины — {@code Context.typeParameters()} в bsl-context.
    */
   private final Map<TypeRef, List<String>> typeParameters = new ConcurrentHashMap<>();
@@ -322,7 +321,7 @@ public class TypeRegistry {
   /**
    * Двуязычные описания типов (ru + en) в разрезе языка — параллельный индекс к
    * {@link #descriptions}, который продолжает хранить scoped primary-форму
-   * для legacy-логики. Заполняется из {@link TypePackProvider.TypeDecl#description()},
+   * для legacy-логики. Заполняется из {@link TypeDecl#description()},
    * первая регистрация выигрывает.
    */
   private final Map<FileType, Map<TypeRef, BilingualString>> typeDescriptionsBilingual = perFileType();
@@ -1547,7 +1546,7 @@ public class TypeRegistry {
 
   /**
    * Явно задать двуязычное отображаемое имя типа. Нужно конфигурационным
-   * типам, которые регистрируются императивно (без {@link TypePackProvider.TypeDecl}
+   * типам, которые регистрируются императивно (без {@link TypeDecl}
    * с готовым bilingual-именем): иначе {@link #displayName(TypeRef, Language)}
    * для них в EN отдаёт ru-написание qualifiedName.
    */
@@ -1721,7 +1720,7 @@ public class TypeRegistry {
     collectionTraits.remove(ref);
   }
 
-  private void registerPack(TypePackProvider.TypeDecl decl, FileType fileType) {
+  private void registerPack(TypeDecl decl, FileType fileType) {
     var ref = intern(decl.kind(), decl.qualifiedName());
     types.put(ref, hydrate(ref));
     if (decl.isEnum()) {
@@ -1744,7 +1743,7 @@ public class TypeRegistry {
    * находиться в aliasIndex, чтобы lookup по любому написанию резолвился
    * в один TypeRef.
    */
-  private void registerPackAliases(TypePackProvider.TypeDecl decl, TypeRef ref) {
+  private void registerPackAliases(TypeDecl decl, TypeRef ref) {
     addAlias(decl.qualifiedName(), ref);
     if (decl.name().isEmpty()) {
       return;
@@ -1765,7 +1764,7 @@ public class TypeRegistry {
    * TypeDecl.description раскрываем через primary для legacy-индекса;
    * en-сторону отдаёт displayDescription(ref, lang).
    */
-  private void registerPackDescriptions(TypePackProvider.TypeDecl decl, TypeRef ref, FileType fileType) {
+  private void registerPackDescriptions(TypeDecl decl, TypeRef ref, FileType fileType) {
     if (decl.description() == null || decl.description().isEmpty()) {
       return;
     }
@@ -1774,12 +1773,12 @@ public class TypeRegistry {
   }
 
   /** Страничные метаданные пака: доступность, версии, замечание, примеры, «См. также». */
-  private void registerPackMetadata(TypePackProvider.TypeDecl decl, TypeRef ref, FileType fileType) {
+  private void registerPackMetadata(TypeDecl decl, TypeRef ref, FileType fileType) {
     registerTypeMetadata(ref, decl.metadata(), fileType);
   }
 
   /** Вызываемое пака: конструкторы, члены, exposedAsGlobal-публикация. */
-  private void registerPackCallables(TypePackProvider.TypeDecl decl, TypeRef ref, FileType fileType) {
+  private void registerPackCallables(TypeDecl decl, TypeRef ref, FileType fileType) {
     if (decl.constructors() != null && !decl.constructors().isEmpty()) {
       registerConstructors(ref, decl.constructors(), fileType);
     }
@@ -1793,7 +1792,7 @@ public class TypeRegistry {
    * Generic-параметры пака: имена плейсхолдеров в qualifiedName типа. Дженерик заносится и в
    * {@link #genericsByFamily} — под всеми своими написаниями.
    */
-  private void registerPackTypeParameters(TypePackProvider.TypeDecl decl, TypeRef ref) {
+  private void registerPackTypeParameters(TypeDecl decl, TypeRef ref) {
     if (decl.typeParameters().isEmpty()) {
       return;
     }
@@ -1814,7 +1813,7 @@ public class TypeRegistry {
 
   /**
    * Возвращает имя типа для отображения в указанной локали LS. Если в
-   * реестре есть двуязычное имя ({@link TypePackProvider.TypeDecl#name()}),
+   * реестре есть двуязычное имя ({@link TypeDecl#name()}),
    * выбирает ru или en по {@code language}; иначе — {@code ref.qualifiedName()}.
    */
   public String displayName(TypeRef ref, Language language) {
@@ -1872,7 +1871,7 @@ public class TypeRegistry {
    * Пометить пользовательский тип (OneScript-класс) как коллекцию, обходимую
    * через {@code Для Каждого} — или снять признак. Это императивный аналог
    * регистрации пака для USER-типов, у которых нет
-   * {@link TypePackProvider.TypeDecl}: источник истины — аннотация
+   * {@link TypeDecl}: источник истины — аннотация
    * {@code &Обходимое} на {@code ПриСозданииОбъекта} (см.
    * {@code OScriptIterable#isIterable}).
    * <p>
@@ -1899,7 +1898,7 @@ public class TypeRegistry {
    * текстовыми описаниями.
    * <p>
    * {@link #registerSpecialization(TypeRef, TypeRef, Map, FileType)} переносит только
-   * members — коллекционные свойства приходят из {@link TypePackProvider.TypeDecl} и
+   * members — коллекционные свойства приходят из {@link TypeDecl} и
    * специализации не достаются. Без явного копирования специализация коллекции
    * (например, {@code ВсеЭлементыФормы.<форма>}) переставала бы обходиться
    * {@code Для Каждого} и индексироваться.
@@ -2017,7 +2016,7 @@ public class TypeRegistry {
   /**
    * Имена generic-плейсхолдеров типа (без угловых скобок), в порядке
    * появления в qualifiedName. Для не-generic типов — пустой список.
-   * Источник — {@link TypePackProvider.TypeDecl#typeParameters()}
+   * Источник — {@link TypeDecl#typeParameters()}
    * (структурное представление из bsl-context).
    *
    * @param ref ссылка на тип

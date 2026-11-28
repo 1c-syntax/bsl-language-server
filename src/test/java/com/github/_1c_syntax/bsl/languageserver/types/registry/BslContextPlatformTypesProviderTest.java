@@ -141,7 +141,7 @@ class BslContextPlatformTypesProviderTest {
 
       var types = new BslContextPlatformTypesProvider(holderOf(provider)).getTypes();
 
-      assertThat(types).extracting(TypePackProvider.TypeDecl::qualifiedName)
+      assertThat(types).extracting(TypeDecl::qualifiedName)
         .containsExactlyInAnyOrder("Controls", "FormItems", "ГруппаФормы", "Форма");
       assertThat(types.stream().filter(type -> type.qualifiedName().equals("FormItems")).findFirst().orElseThrow())
         .satisfies(type -> {

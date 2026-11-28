@@ -43,7 +43,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * lowercased виде для регистронезависимого поиска; все lookup'ы — O(1)
  * (вызываются как pre-filter на каждом сайте обращения/присваивания).
  * <p>
- * Заполняется при регистрации {@link TypePackProvider.TypeDecl} провайдерами
+ * Заполняется при регистрации {@link TypeDecl} провайдерами
  * платформенных типов (bsl-context / JSON-fallback); конфигурационные MD-типы
  * сюда не попадают (у них нет accessMode/версий).
  */

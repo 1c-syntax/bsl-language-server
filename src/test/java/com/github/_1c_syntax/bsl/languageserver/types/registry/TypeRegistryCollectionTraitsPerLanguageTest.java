@@ -47,7 +47,7 @@ class TypeRegistryCollectionTraitsPerLanguageTest {
   @Test
   void collectionTraitsRegisteredForOneLanguageDoNotLeakToAnother() {
     // given: тип-коллекция-перечисление с описаниями, заявленный ТОЛЬКО для BSL
-    var decl = new TypePackProvider.TypeDecl(
+    var decl = new TypeDecl(
       TypeKind.PLATFORM,
       BilingualString.of("ТестоваяКоллекция"),
       List.of(),
@@ -84,7 +84,7 @@ class TypeRegistryCollectionTraitsPerLanguageTest {
     assertThat(registry.getIndexAccessDescription(REF, FileType.OS, Language.RU)).isEmpty();
   }
 
-  private static PlatformTypesProvider bslProviderOf(TypePackProvider.TypeDecl decl) {
+  private static PlatformTypesProvider bslProviderOf(TypeDecl decl) {
     return new PlatformTypesProvider() {
       @Override
       public FileType getFileType() {
@@ -92,7 +92,7 @@ class TypeRegistryCollectionTraitsPerLanguageTest {
       }
 
       @Override
-      public Collection<TypePackProvider.TypeDecl> getTypes() {
+      public Collection<TypeDecl> getTypes() {
         return List.of(decl);
       }
     };

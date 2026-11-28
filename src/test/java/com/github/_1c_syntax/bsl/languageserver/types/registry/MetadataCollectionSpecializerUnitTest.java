@@ -607,11 +607,11 @@ class MetadataCollectionSpecializerUnitTest {
     return mockProvider(List.of(mockType(typeName, properties)));
   }
 
-  private static TypeRegistry registryWithTypes(TypePackProvider.TypeDecl... decls) {
+  private static TypeRegistry registryWithTypes(TypeDecl... decls) {
     var types = List.of(decls);
     PlatformTypesProvider pack = new PlatformTypesProvider() {
       @Override
-      public List<TypePackProvider.TypeDecl> getTypes() {
+      public List<TypeDecl> getTypes() {
         return types;
       }
 
@@ -625,9 +625,9 @@ class MetadataCollectionSpecializerUnitTest {
     return registry;
   }
 
-  private static TypePackProvider.TypeDecl genericDecl(String name, List<String> parameters,
+  private static TypeDecl genericDecl(String name, List<String> parameters,
                                                        MemberDescriptor... members) {
-    return new TypePackProvider.TypeDecl(TypeKind.PLATFORM, BilingualString.of(name), List.of(members),
+    return new TypeDecl(TypeKind.PLATFORM, BilingualString.of(name), List.of(members),
       "", List.of(), List.of(), false, false, "", "", parameters, false);
   }
 

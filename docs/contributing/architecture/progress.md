@@ -2583,3 +2583,27 @@ code smell, ошибок и уязвимостей нет. Большинств�
 
 Проверка: `documenthighlight`, `cli`, `CanonicalImplementationsTest`, `javadoc`, `spotlessCheck`
 зелёные.
+
+## Раунд 148. `TypePackProvider` — слит с `PlatformTypesProvider`, `TypeDecl` — запись верхнего уровня
+
+Источник — находка 3 сканирования мелких модулей, отложенная в раунде 146.
+
+- **Прослойка.** У `TypePackProvider` был единственный подтип, `PlatformTypesProvider`, через
+  который работают все реализации. Сам он нигде не использовался как тип: ни `implements`, ни поля,
+  ни параметра, ни `List<TypePackProvider>`. Служил пространством имён для записи `TypeDecl`, а его
+  javadoc обещал провайдеры конфигурационных и пользовательских типов, которых нет: они
+  регистрируются в реестре иначе.
+- **Варианты.**
+  1. Перенести `TypeDecl` внутрь `PlatformTypesProvider` — переименование по 14 файлам без
+     упрощения.
+  2. Сделать `TypeDecl` записью верхнего уровня пакета `types.registry`, а `getTypes()` перенести в
+     `PlatformTypesProvider`.
+
+  Выбран второй: ссылки становятся короче (`TypeDecl` вместо `TypePackProvider.TypeDecl`), интерфейс
+  один.
+- **Сделано.** `TypeDecl.java` — та же запись, тот же компактный и вспомогательные конструкторы,
+  javadoc без несуществующих источников. `PlatformTypesProvider` объявляет `getTypes()` и
+  `getFileType()`. `TypePackProvider` удалён, ссылки в 4 основных и 8 тестовых файлах переведены, в
+  `TypeRegistry` исправлен javadoc об источниках типов.
+- **Проверка.** `types.registry` (весь пакет), `*TypeServiceTest`, `ArchitectureTest`,
+  `SourceImportsTest` (83 класса, 777 тестов), `javadoc`, `spotlessCheck` зелёные.
