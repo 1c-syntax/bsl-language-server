@@ -22,18 +22,18 @@
 package com.github._1c_syntax.bsl.languageserver.documenthighlight;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
-import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
+import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.eclipse.lsp4j.DocumentHighlight;
 import org.eclipse.lsp4j.DocumentHighlightParams;
-import org.eclipse.lsp4j.Range;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Поставщик подсветки для процедур и функций (Procedure/EndProcedure, Function/EndFunction).
@@ -43,6 +43,8 @@ import java.util.List;
  */
 @Component
 public class SubroutineDocumentHighlightSupplier extends AbstractASTDocumentHighlightSupplier {
+
+  private static final Set<Integer> METHOD_RULES = Set.of(BSLParser.RULE_procedure, BSLParser.RULE_function);
 
   @Override
   public List<DocumentHighlight> getDocumentHighlight(
@@ -58,18 +60,24 @@ public class SubroutineDocumentHighlightSupplier extends AbstractASTDocumentHigh
       return Collections.emptyList();
     }
 
-    // Метод ищется по найденному ключевому слову, а не по курсору: курсор может стоять сразу
-    // за последним токеном метода (за «КонецПроцедуры»), за концом его диапазона.
-    var position = Ranges.create(terminalNodeInfo.get().terminalNode()).getStart();
-    var symbolTree = documentContext.getSymbolTree();
-    for (var method : symbolTree.getMethods()) {
-      var methodRange = method.getRange();
-      if (Ranges.containsPosition(methodRange, position)) {
-        return highlightMethod(method, documentContext);
-      }
+    // Метод ищется от найденного ключевого слова, а не по курсору: курсор может стоять сразу
+    // за последним токеном метода (за «КонецПроцедуры»), за концом его диапазона. Подсвечивается
+    // только метод, у которого есть символ.
+    var parent = (ParserRuleContext) terminalNodeInfo.get().terminalNode().getParent();
+    if (documentContext.getSymbolTree().getEnclosingMethodSymbol(parent).isEmpty()) {
+      return Collections.emptyList();
     }
 
-    return Collections.emptyList();
+    List<DocumentHighlight> highlights = new ArrayList<>();
+    var method = Trees.getAncestorOrSelfByRuleIndex(parent, METHOD_RULES);
+    if (method instanceof BSLParser.FunctionContext function) {
+      addTokenHighlight(highlights, function.funcDeclaration().FUNCTION_KEYWORD());
+      addTokenHighlight(highlights, function.ENDFUNCTION_KEYWORD());
+    } else if (method instanceof BSLParser.ProcedureContext procedure) {
+      addTokenHighlight(highlights, procedure.procDeclaration().PROCEDURE_KEYWORD());
+      addTokenHighlight(highlights, procedure.ENDPROCEDURE_KEYWORD());
+    }
+    return highlights;
   }
 
   private boolean isSubroutineKeyword(int tokenType) {
@@ -77,54 +85,6 @@ public class SubroutineDocumentHighlightSupplier extends AbstractASTDocumentHigh
       || tokenType == BSLParser.ENDPROCEDURE_KEYWORD
       || tokenType == BSLParser.FUNCTION_KEYWORD
       || tokenType == BSLParser.ENDFUNCTION_KEYWORD;
-  }
-
-  private List<DocumentHighlight> highlightMethod(MethodSymbol method, DocumentContext documentContext) {
-    List<DocumentHighlight> highlights = new ArrayList<>();
-
-    // Получаем Range из AST для ключевых слов
-    var ast = documentContext.getAst();
-
-    // Ищем контекст метода в AST по всем subs (включая вложенные)
-    findAndHighlightMethod(ast.subs(), method, highlights);
-
-    return highlights;
-  }
-
-  private void findAndHighlightMethod(BSLParser.SubsContext subs, MethodSymbol method, List<DocumentHighlight> highlights) {
-    if (subs == null) {
-      return;
-    }
-
-    var methodSubNameRange = method.getSubNameRange();
-    for (var sub : subs.sub()) {
-      // Сравниваем по имени метода (subName), а не по всему Range
-      Range subNameRange;
-      if (sub.procedure() != null) {
-        subNameRange = Ranges.create(sub.procedure().procDeclaration().subName());
-      } else if (sub.function() != null) {
-        subNameRange = Ranges.create(sub.function().funcDeclaration().subName());
-      } else {
-        continue;
-      }
-
-      if (subNameRange.equals(methodSubNameRange)) {
-        if (method.isFunction()) {
-          var function = sub.function();
-          if (function != null) {
-            addTokenHighlight(highlights, function.funcDeclaration().FUNCTION_KEYWORD());
-            addTokenHighlight(highlights, function.ENDFUNCTION_KEYWORD());
-          }
-        } else {
-          var procedure = sub.procedure();
-          if (procedure != null) {
-            addTokenHighlight(highlights, procedure.procDeclaration().PROCEDURE_KEYWORD());
-            addTokenHighlight(highlights, procedure.ENDPROCEDURE_KEYWORD());
-          }
-        }
-        return;
-      }
-    }
   }
 }
 
