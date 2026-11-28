@@ -2322,3 +2322,19 @@ signature help, hover).
 - **Отклонено.** Общая база трёх событий рабочей области — см. бэклог.
 - **Проверка.** `*BSLWorkspaceService*`, `*BSLTextDocumentService*`, `FileUrisTest`, `ArchitectureTest`,
   `CanonicalImplementationsTest`, `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 137. Очистка документа — блокировку берёт `tryClearDocument`
+
+Источник — сканирование после раунда 128 (пункт 9).
+
+- **Дублирование.** `ServerContext.tryClearDocument` сам берёт блокировку записи документа и под
+  ней перепроверяет, не открыли ли документ. `McpDocumentReader.clearDocumentQuietly` и
+  `MethodReturnTypeIndexer.release` оборачивали вызов в ту же блокировку ещё раз. Блокировка
+  реентерабельная (`ReentrantReadWriteLock` из `getDocumentLock`), поэтому внешний захват ничего
+  не давал. Зато он внушал, что за блокировку очистки отвечает вызывающий.
+- **Сделано.** Оба места зовут `tryClearDocument` напрямую. Обёртка `clearDocumentQuietly` удалена,
+  её пояснение про безвредное окно перенесено к вызову. −23/+8 строк.
+- **Тесты.** Чистая переделка под существующими тестами `mcp`, `MethodReturnTypeIndexer*` и
+  `ServerContextTest`.
+- **Проверка.** `mcp`, `*MethodReturnTypeIndexer*`, `*ServerContextTest` (21 класс, 256 тестов),
+  `javadoc`, `spotlessCheck` зелёные.

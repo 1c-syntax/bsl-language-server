@@ -1629,15 +1629,9 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
      * @param loaded          разобран ли он разбором впереди: иначе отпускать его не этому.
      */
     private void release(DocumentContext documentContext, boolean loaded) {
-      if (!loaded) {
-        return;
-      }
-      var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
-      lock.lock();
-      try {
+      if (loaded) {
+        // Блокировку записи документа tryClearDocument берёт сам.
         serverContext.tryClearDocument(documentContext);
-      } finally {
-        lock.unlock();
       }
     }
   }
