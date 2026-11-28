@@ -25,7 +25,6 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.VariableKind;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Change;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Changes;
-import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.FlowInputs;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -99,6 +98,11 @@ record FlowVariables(List<VariableSymbol> visibleVariables, List<VariableSymbol>
 
   FlowVariables forVariables(Set<VariableSymbol> selected) {
     return select(selected::contains);
+  }
+
+  /** Есть ли среди исходных видимых переменных объявления модуля, включая пропущенные в раскладке. */
+  boolean hasVisibleModuleVariables() {
+    return visibleVariables.stream().anyMatch(variable -> variable.getKind() == VariableKind.MODULE);
   }
 
   private FlowVariables select(Predicate<VariableSymbol> needed) {

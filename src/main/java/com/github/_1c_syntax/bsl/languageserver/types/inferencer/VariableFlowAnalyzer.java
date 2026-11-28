@@ -25,6 +25,7 @@ import com.github._1c_syntax.bsl.languageserver.configuration.events.LanguageSer
 import com.github._1c_syntax.bsl.languageserver.cfg.CfgBuildOptions;
 import com.github._1c_syntax.bsl.languageserver.cfg.PreprocessorFlow;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
+import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraphIndex;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
@@ -58,15 +59,13 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -131,6 +130,8 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
   private record ModeIndependentFacts(Facts facts, long generation) {
   }
 
+  record SettledCell(TypeSet types, boolean independentlyPrepared) {}
+
   /**
    * Окружения по документу, режиму и телу. Создаются только для запрошенных режимов,
    * удаляются при очистке документа; результаты без ограничения режима хранятся в {@code factsByUri}.
@@ -141,7 +142,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * Ячейки переменных модуля по режимам и версии дерева символов. Смена дерева
    * обесценивает запись целиком, даже если символ переменной сравнивается равным прежнему.
    */
-  private final SourceBoundRecords<SymbolTree, Map<ExecutionContext, Map<VariableSymbol, TypeSet>>>
+  private final SourceBoundRecords<SymbolTree, Map<ExecutionContext, Map<VariableSymbol, SettledCell>>>
     contextualCellsByUri = new SourceBoundRecords<>();
   /**
    * Ячейки переменных, видимых другим телам.
@@ -150,7 +151,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * сдвинулось. Поэтому ячейки привязаны к дереву символов документа, по которому
    * посчитаны: после правки документа прежние не отдаются.
    */
-  private final SourceBoundRecords<SymbolTree, Map<VariableSymbol, TypeSet>> cellsByUri = new SourceBoundRecords<>();
+  private final SourceBoundRecords<SymbolTree, Map<VariableSymbol, SettledCell>> cellsByUri = new SourceBoundRecords<>();
 
   /**
    * Места изменения переменной, уже спрошенные у вызывающего.
@@ -212,6 +213,8 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     private final Runnable cellsChanged;
     private final Runnable cellRead;
+    /** Проекция локального результата живёт только в запросе и не заменяет общие facts тела. */
+    private @Nullable Map<ReturnedLocalFlow.Key, @Nullable Facts> independentReturnFacts;
 
     /** Создать сессию без внешних результатов, зависящих от её приближений. */
     public FlowSession() {
@@ -230,8 +233,13 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     }
 
     FlowSession(Runnable cellsChanged, Runnable cellRead) {
-      this.cellsChanged = cellsChanged;
       this.cellRead = cellRead;
+      this.cellsChanged = () -> {
+        if (independentReturnFacts != null) {
+          independentReturnFacts.clear();
+        }
+        cellsChanged.run();
+      };
     }
 
     /** Вход мог быть прочитан через готовое окружение без вызова cellOf в текущем вычислении. */
@@ -250,15 +258,29 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       incompleteCellInputs.addAll(variables);
     }
 
-    private void publishCells(Map<VariableSymbol, TypeSet> settled, FlowInputs inputs,
+    private void publishCells(Map<VariableSymbol, SettledCell> settled, FlowInputs inputs,
                               @Nullable BooleanSupplier complete) {
       if (cellsIncomplete || inputs.sawMissing().getAsBoolean() || (complete != null && !complete.getAsBoolean())) {
         markIncompleteCellInputs(growingCells);
         return;
       }
       if (inputs.cacheable()) {
-        growingCells.forEach(variable -> settled.putIfAbsent(variable, cells.get(variable)));
+        growingCells.forEach(variable ->
+          settled.putIfAbsent(variable, new SettledCell(cells.get(variable), inputs.preparingCells())));
       }
+    }
+
+    private boolean preparePendingCells(FlowInputs inputs, List<VariableSymbol> pending,
+                                        Map<VariableSymbol, SettledCell> settled) {
+      var prepare = inputs.prepareCells();
+      if (prepare == null || inputs.cacheable() || computing()) {
+        return false;
+      }
+      prepare.accept(pending);
+      if (pending.removeIf(variable -> settled.containsKey(variable) && cellsDone.remove(variable))) {
+        cellsChanged.run();
+      }
+      return pending.isEmpty();
     }
 
     private void finishCellComputation(boolean outerComputing, List<VariableSymbol> pending, boolean finished) {
@@ -282,6 +304,53 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
       cellsChanged.run();
       return true;
+    }
+
+    boolean hasDeferredCellTypes() {
+      Set<TypeSet> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+      return growingCells.stream().anyMatch(variable -> hasDeferredType(cells.get(variable), seen));
+    }
+
+    private static boolean hasDeferredType(@Nullable TypeSet types, Set<TypeSet> seen) {
+      if (types == null) {
+        return true;
+      }
+      if (!seen.add(types)) {
+        return false;
+      }
+      return !types.lazyFields().isEmpty() || !types.lazyElements().isEmpty()
+        || types.elementTypes().values().stream().anyMatch(value -> hasDeferredType(value, seen))
+        || types.describedTypes().values().stream().anyMatch(value -> hasDeferredType(value, seen))
+        || types.localFields().values().stream().flatMap(fields -> fields.values().stream())
+          .anyMatch(field -> hasDeferredType(field.types(), seen));
+    }
+
+    boolean hasIndependentFacts(ReturnedLocalFlow.Key key) {
+      return independentReturnFacts != null && independentReturnFacts.containsKey(key);
+    }
+
+    @Nullable Facts independentFacts(ReturnedLocalFlow.Key key) {
+      return independentReturnFacts == null ? null : independentReturnFacts.get(key);
+    }
+
+    void rememberIndependentFacts(ReturnedLocalFlow.Key key, @Nullable Facts facts, FlowInputs inputs,
+                                  BooleanSupplier complete) {
+      if (cellsComputing || cellsIncomplete || inputs.sawMissing().getAsBoolean() || !complete.getAsBoolean()) {
+        return;
+      }
+      if (independentReturnFacts == null) {
+        independentReturnFacts = new HashMap<>();
+      }
+      independentReturnFacts.put(key, facts);
+    }
+
+    Facts computeBodyFacts(BSLParser.CodeBlockContext body, VariableFlowPass pass) {
+      active.put(body, pass);
+      try {
+        return pass.computeFacts();
+      } finally {
+        active.remove(body);
+      }
     }
 
     /**
@@ -331,8 +400,6 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       return Set.copyOf(active.keySet());
     }
   }
-
-
 
   /**
    * Изменение типа одной переменной одним оператором.
@@ -466,75 +533,6 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
   }
 
   /**
-   * Исходные данные расчёта по телу.
-   *
-   * @param session             расчёты, идущие прямо сейчас в рамках этого вывода типов.
-   * @param activeBodyRead      уведомление о проверке текущего окружения тела, включая
-   *                            проверку при отсутствии активного расчёта.
-   * @param cacheable           можно ли запоминать результат: вложенный расчёт мог быть
-   *                            усечён защитой от циклов, такой результат переиспользовать нельзя.
-   * @param executionContext    режим для выбора кеша; {@code null} использует общий результат
-   *                            по всем возможным контекстам модуля и метода.
-   * @param compilationContexts возможные режимы каждого тела с учётом выбранного контекста,
-   *                            модуля, директивы и ветки объявления метода. Пустое множество
-   *                            исключает тело; пустой Optional отключает модель контекстов 1С.
-   * @param sawMissing          видел ли вывод типов значения, которых ещё нет: пока рабочая
-   *                            область наполняется, так бывает с функциями модулей, до которых
-   *                            очередь не дошла. Посчитанное на них неполно и в кэши, живущие
-   *                            дольше вывода, не попадает: следующий расчёт взял бы оттуда
-   *                            неполное значение, не узнав, что оно неполное.
-   * @param variables           переменные тела, за типами которых следит расчёт. Зависят
-   *                            только от самого тела: окружение считается на всё тело разом
-   *                            и переиспользуется всеми запросами, поэтому набор переменных
-   *                            не может зависеть от того, про какую из них спросили первой.
-   * @param readModuleVariables чтения переменных модуля; при отсутствии сведений все видимые
-   *                            переменные консервативно считаются входами расчёта.
-   * @param sharedWithOtherBodies видна ли переменная другим телам модуля: тогда её тип
-   *                            задаёт не только это тело, и любой вызов мог его сменить.
-   * @param declaredFact        что о переменной объявлено помимо кода: типы параметра,
-   *                            типизирующий комментарий и прочее, известное до первого
-   *                            присваивания. У переменной, видимой другим телам, это лишь
-   *                            начальное приближение её ячейки.
-   * @param definitionPositions позиции всех присваиваний переменной в документе;
-   *                            учитываются только попавшие в это тело.
-   * @param mutationPositions   позиции операторов, меняющих тип переменной на месте.
-   * @param assigned            колбэк, отдающий присваиваемые типы по позиции.
-   * @param mutations           колбэк, применяющий изменение оператора-мутатора.
-   * @param narrowing           колбэк, сужающий тип по охраняющему условию ветки.
-   * @param noteIncompleteCellInput отметить, что результат опирается на неполный вход ячейки.
-   *     <p>
-   *     Переменные и места изменений отдаются поставщиками, а не значениями: за ними стоит
-   *     обход индекса ссылок и разбор документирующих комментариев. При готовом ответе в
-   *     кэше ничего этого не нужно, а тип спрашивают на каждое обращение к переменной.
-   */
-  public record FlowInputs(
-    FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
-    @Nullable ExecutionContext executionContext,
-    Function<CodeBlockContext, Optional<Set<ExecutionContext>>> compilationContexts,
-    BooleanSupplier sawMissing,
-    Function<CodeBlockContext, Collection<VariableSymbol>> variables,
-    @Nullable Function<CodeBlockContext, Set<VariableSymbol>> readModuleVariables,
-    Predicate<VariableSymbol> sharedWithOtherBodies, Function<VariableSymbol, TypeSet> declaredFact,
-    Function<VariableSymbol, Collection<Position>> definitionPositions,
-    Function<VariableSymbol, Collection<Position>> mutationPositions,
-    AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing, Runnable noteIncompleteCellInput
-  ) {
-    /** Входы без отдельного списка чтений сохраняют консервативный расчёт всех видимых переменных. */
-    public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
-      @Nullable ExecutionContext executionContext,
-      Function<CodeBlockContext, Optional<Set<ExecutionContext>>> compilationContexts, BooleanSupplier sawMissing,
-      Function<CodeBlockContext, Collection<VariableSymbol>> variables,
-      Predicate<VariableSymbol> sharedWithOtherBodies, Function<VariableSymbol, TypeSet> declaredFact,
-      Function<VariableSymbol, Collection<Position>> definitionPositions,
-      Function<VariableSymbol, Collection<Position>> mutationPositions,
-      AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing) {
-      this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables, null,
-        sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned, mutations, narrowing,
-        () -> {});
-    }
-  }
-
-  /**
    * Тип переменной в точке использования, когда узел использования уже под рукой —
    * например в разборе выражения. Тело и оператор находятся подъёмом по дереву от узла.
    *
@@ -556,6 +554,19 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
   }
 
   /**
+   * @param document документ текущего дерева.
+   * @param use узел использования в операторе возврата.
+   * @param variable символ возвращаемой локальной переменной.
+   * @param inputs входы прохода и сессия вывода типов.
+   * @param complete проверка полноты результата перед сохранением.
+   * @return тип из сокращённого окружения или {@code null}, если нужен полный проход.
+   */
+  @Nullable TypeSet independentReturnTypeAt(DocumentContext document, ParserRuleContext use,
+                                           VariableSymbol variable, FlowInputs inputs, BooleanSupplier complete) {
+    return ReturnedLocalFlow.typeAt(this, document, use, variable, inputs, complete);
+  }
+
+  /**
    * Внешний запрос выражения: независимые запросы могут дождаться опубликованных фактов.
    * Активные тела, круги по ячейкам и незапоминаемые расчёты используют обычный путь.
    *
@@ -573,12 +584,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
   private @Nullable TypeSet typeAt(DocumentContext documentContext, ParserRuleContext use,
                                    VariableSymbol variable, FlowInputs inputs, @Nullable BooleanSupplier sharedRoot) {
-    var body = enclosingBody(use);
+    var body = FlowLayout.enclosingBody(use);
     if (body == null) {
       return null;
     }
     var layout = layoutOf(documentContext, body);
-    var useStatement = enclosingStatement(use, layout);
+    var useStatement = layout.enclosingStatement(use);
     if (useStatement == null) {
       return null;
     }
@@ -650,7 +661,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     }
     // Тела у объявления нет либо переменная в нём не живёт — так стоит `Перем` уровня
     // модуля. Значение такой переменной оставляют тела, и оно как раз в её ячейке.
-    ensureCellsFor(documentContext, List.of(variable), inputs);
+    ensureCellsFor(documentContext, List.of(variable), inputs, null);
     return cellOf(documentContext, variable, inputs, true);
   }
 
@@ -672,14 +683,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     var session = inputs.session();
     session.noteCellInput();
     var settled = cellsOf(documentContext, inputs.executionContext()).get(variable);
-    if (settled != null) {
-      return settled;
-    }
-    // Предыдущий проход мог оставить неполный вход для следующего расчёта.
-    if (read && session.hasIncompleteCellInputs(variable)) {
+    // Готовая обычная ячейка не подтверждает независимость от других документов.
+    if (read && (settled == null ? session.hasIncompleteCellInputs(variable)
+      : (inputs.preparingCells() && !settled.independentlyPrepared()))) {
       inputs.noteIncompleteCellInput().run();
     }
-    var current = session.cells.get(variable);
+    var current = settled == null ? session.cells.get(variable) : settled.types();
     return current == null ? inputs.declaredFact().apply(variable) : current;
   }
 
@@ -690,7 +699,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * @param context режим компиляции или {@code null} для общего хранилища.
    * @return изменяемая потокобезопасная карта, создаваемая при первом обращении.
    */
-  private Map<VariableSymbol, TypeSet> cellsOf(DocumentContext documentContext, @Nullable ExecutionContext context) {
+  private Map<VariableSymbol, SettledCell> cellsOf(DocumentContext documentContext, @Nullable ExecutionContext context) {
     if (context == null) {
       return cellsByUri.get(documentContext.getUri(), documentContext.getSymbolTreeNoLock(),
         tree -> new ConcurrentHashMap<>());
@@ -724,7 +733,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       shared.removeIf(variable -> variable.getKind() == VariableKind.MODULE
         && !inputs.session().cellsDone.contains(variable) && !read.contains(variable));
     }
-    ensureCellsFor(documentContext, shared, inputs);
+    ensureCellsFor(documentContext, shared, inputs, null);
   }
 
   /**
@@ -734,10 +743,6 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * @param shared          переменные, видимые другим телам.
    * @param inputs          исходные данные расчёта.
    */
-  private void ensureCellsFor(DocumentContext documentContext, List<VariableSymbol> shared, FlowInputs inputs) {
-    ensureCellsFor(documentContext, shared, inputs, null);
-  }
-
   void ensureCellsFor(DocumentContext documentContext, List<VariableSymbol> shared, FlowInputs inputs,
                               @Nullable BooleanSupplier complete) {
     var session = inputs.session();
@@ -752,7 +757,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         pending.add(variable);
       }
     }
-    if (pending.isEmpty()) {
+    if (pending.isEmpty() || session.preparePendingCells(inputs, pending, settled)) {
       return;
     }
     // Признак возвращается к прежнему значению, а не гасится: круги по одной переменной
@@ -1040,6 +1045,17 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     return computeAndPublish(documentContext, body, layout, inputs, byBody, sharedRoot);
   }
 
+  @Nullable Facts cachedFacts(URI uri, BSLParser.CodeBlockContext body, FlowInputs inputs) {
+    if (!inputs.cacheable()) {
+      return null;
+    }
+    var context = inputs.executionContext();
+    var byBody = context == null
+      ? factsByUri.getOrDefault(uri, Map.of())
+      : contextualFactsByUri.getOrDefault(uri, Map.of()).getOrDefault(context, Map.of());
+    return byBody.get(body);
+  }
+
   /** Разные внешние тела одного модуля ждут общие ячейки до захвата собственного расчёта тела. */
   private void ensureRootCells(DocumentContext documentContext, BSLParser.CodeBlockContext body, FlowInputs inputs,
                                BooleanSupplier complete) {
@@ -1182,17 +1198,23 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     if (variables.variables().isEmpty()) {
       return new Facts(Map.of(), Map.of(), Map.of(), FlowEnvironment.EMPTY);
     }
-    var graph = controlFlowGraphIndex.graphOf(documentContext, body, CfgBuildOptions.defaults());
-    var compiled = inputs.compilationContexts().apply(body)
-      .map(contexts -> PreprocessorFlow.of(graph, contexts, documentContext.getFileType())).orElse(null);
-    var pass = new VariableFlowPass(this, documentContext, graph, layout, inputs, compiled, variables);
-    var active = inputs.session().active;
-    active.put(body, pass);
-    try {
-      return pass.computeFacts();
-    } finally {
-      active.remove(body);
-    }
+    return computeFacts(documentContext, body, layout, inputs, variables, flowGraph(documentContext, body, inputs));
+  }
+
+  Facts computeFacts(DocumentContext document, CodeBlockContext body, FlowLayout layout,
+                     FlowInputs inputs, FlowVariables variables, FlowGraph flow) {
+    var pass = new VariableFlowPass(this, document, flow.graph(), layout, inputs, flow.compiled(), variables);
+    return inputs.session().computeBodyFacts(body, pass);
+  }
+
+  record FlowGraph(ControlFlowGraph graph, @Nullable PreprocessorFlow compiled) { }
+
+  /** Подготовить один и тот же граф для полного прохода и его проекции. */
+  FlowGraph flowGraph(DocumentContext document, CodeBlockContext body, FlowInputs inputs) {
+    var indexedGraph = controlFlowGraphIndex.indexedGraphOf(document, body, CfgBuildOptions.defaults());
+    var compiled = inputs.compilationContexts().apply(body).map(indexedGraph::compiledFlow).orElse(null);
+
+    return new FlowGraph(indexedGraph.graph(), compiled);
   }
 
   /** Структура переменных тела для текущего дерева символов, общая для всех режимов расчёта. */
@@ -1213,36 +1235,6 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
 
 
-
-  /**
-   * Тело метода или код модуля, которому принадлежит узел, — единица, по которой строится
-   * граф потока управления. Это самый внешний блок кода над узлом: вложенные блоки
-   * ветвлений и циклов частями графа не являются.
-   */
-  private static BSLParser.@Nullable CodeBlockContext enclosingBody(ParserRuleContext node) {
-    ParserRuleContext current = node;
-    BSLParser.CodeBlockContext outermost = null;
-    while (current != null) {
-      if (current instanceof BSLParser.CodeBlockContext codeBlock) {
-        outermost = codeBlock;
-      }
-      current = current.getParent();
-    }
-    return outermost;
-  }
-
-  /** Ближайший оператор графа, внутри которого находится узел. */
-  @Nullable
-  private static ParserRuleContext enclosingStatement(ParserRuleContext node, FlowLayout layout) {
-    ParserRuleContext current = node;
-    while (current != null) {
-      if (layout.hasStatement(current)) {
-        return current;
-      }
-      current = current.getParent();
-    }
-    return null;
-  }
 
   /**
    * Тело метода или код модуля, накрывающие позицию. Поиск идёт по упорядоченным
