@@ -131,6 +131,10 @@ class CanonicalImplementationsTest {
         // ключи ресурсов, переводящие ключевое слово: свёрнутый текст, сигнатуры в hover
         Pattern.compile("\"(procedure|function|region|new)Keyword\"|_KEY = \"(procedure|function|export|val|var)\""),
         Set.of()),
+      new Case("AbstractRunTestsCodeLensSupplier.runnerCommand",
+        // формат аргумента команды клиента «вставить текст в терминал»
+        Pattern.compile("Map\\.of\\(\"text\", "),
+        Set.of("codelenses/AbstractRunTestsCodeLensSupplier.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

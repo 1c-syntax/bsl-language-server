@@ -210,8 +210,8 @@
      (до 30 с) вопреки контракту `ExecutorService` — это мягкий останов destroy-метода пулов
      рабочей области: без ожидания задачи пула переживали бы уничтожение её бинов.
   4. Линзы сложности — ишью #5035.
-  5. `TestRunnerAdapter` — ишью #5033; дубль сборки команды у `RunAllTests` и `AbstractTestMethod`
-     code lens — энтропия, к разбору.
+  5. `TestRunnerAdapter` — ишью #5033; ~~дубль сборки команды у `RunAllTests` и
+     `AbstractTestMethod` code lens~~ — закрыто, раунд 127.
   6. Однофайловые копии в `ReferenceIndexFiller` (обработка вызовов общего модуля/класса
      библиотеки, `visitForStatement`/`visitForEachStatement`) — низкая ценность.
   **Рассмотрено и отклонено:** определение аннотации в `AnnotationReferenceFinder` мимо

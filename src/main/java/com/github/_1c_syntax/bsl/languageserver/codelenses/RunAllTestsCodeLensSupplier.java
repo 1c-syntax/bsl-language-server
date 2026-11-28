@@ -29,14 +29,12 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.lsp4j.CodeLens;
-import org.eclipse.lsp4j.Command;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Поставщик линзы для запуска всех тестов в текущем файле.
@@ -100,21 +98,14 @@ public class RunAllTestsCodeLensSupplier
    */
   @Override
   public CodeLens resolve(DocumentContext documentContext, CodeLens unresolved, DefaultCodeLensData data) {
-    var path = Path.of(documentContext.getUri());
-
     var options = configuration.getCodeLensOptions().getTestRunnerAdapterOptions();
-    var executable = options.getExecutableForCurrentOS();
-    String runText = executable + " " + options.getRunAllTestsArguments();
-    runText = runText.formatted(path);
-
-    var command = new Command();
-    command.setTitle(resources.getResourceString(getClass(), "runAllTests"));
-    command.setTooltip(resources.getResourceString(getClass(), "tooltip"));
-    command.setCommand(COMMAND_ID);
-    command.setArguments(List.of(Map.of("text", runText)));
-
-    unresolved.setCommand(command);
-
+    unresolved.setCommand(runnerCommand(
+      COMMAND_ID,
+      resources.getResourceString(getClass(), "runAllTests"),
+      resources.getResourceString(getClass(), "tooltip"),
+      options.getRunAllTestsArguments(),
+      Path.of(documentContext.getUri())
+    ));
     return unresolved;
   }
 

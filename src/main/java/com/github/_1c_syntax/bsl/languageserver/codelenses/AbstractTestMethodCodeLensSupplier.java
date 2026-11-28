@@ -30,13 +30,11 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import org.eclipse.lsp4j.CodeLens;
-import org.eclipse.lsp4j.Command;
 
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -140,16 +138,13 @@ public abstract class AbstractTestMethodCodeLensSupplier<T extends CodeLensData 
   @Override
   public CodeLens resolve(DocumentContext documentContext, CodeLens unresolved, T data) {
     var options = configuration.getCodeLensOptions().getTestRunnerAdapterOptions();
-    var runText = (options.getExecutableForCurrentOS() + " " + commandArguments(options))
-      .formatted(Path.of(documentContext.getUri()), data.getTestId());
-
-    var command = new Command();
-    command.setTitle(resources.getResourceString(getClass(), titleKey()));
-    command.setTooltip(resources.getResourceString(getClass(), "tooltip"));
-    command.setCommand(commandId());
-    command.setArguments(List.of(Map.of("text", runText)));
-
-    unresolved.setCommand(command);
+    unresolved.setCommand(runnerCommand(
+      commandId(),
+      resources.getResourceString(getClass(), titleKey()),
+      resources.getResourceString(getClass(), "tooltip"),
+      commandArguments(options),
+      Path.of(documentContext.getUri()), data.getTestId()
+    ));
     return unresolved;
   }
 

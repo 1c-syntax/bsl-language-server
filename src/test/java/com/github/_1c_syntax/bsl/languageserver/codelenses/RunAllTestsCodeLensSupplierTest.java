@@ -23,6 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.codelenses;
 
 import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.codelenses.testrunner.TestRunnerAdapter;
+import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
@@ -38,7 +39,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -56,6 +59,9 @@ class RunAllTestsCodeLensSupplierTest {
 
   @Autowired
   private ClientCapabilitiesHolder clientCapabilitiesHolder;
+
+  @Autowired
+  private LanguageServerConfiguration configuration;
 
   @MockitoSpyBean
   private TestRunnerAdapter testRunnerAdapter;
@@ -108,8 +114,14 @@ class RunAllTestsCodeLensSupplierTest {
     var resolvedCodeLens = supplier.resolve(documentContext, codeLens, codeLensData);
 
     // then
-    assertThat(resolvedCodeLens.getCommand()).isNotNull();
-    assertThat(resolvedCodeLens.getCommand().getTooltip()).isNotBlank();
+    var command = resolvedCodeLens.getCommand();
+    var executable = configuration.getCodeLensOptions().getTestRunnerAdapterOptions().getExecutableForCurrentOS();
+    assertThat(command).isNotNull();
+    assertThat(command.getTitle()).isNotBlank();
+    assertThat(command.getTooltip()).isNotBlank();
+    assertThat(command.getCommand()).isEqualTo("language-1c-bsl.languageServer.runAllTests");
+    assertThat(command.getArguments())
+      .containsExactly(Map.of("text", executable + " -run " + Path.of(documentContext.getUri())));
   }
 
   private void initializeServer(String clientName) {

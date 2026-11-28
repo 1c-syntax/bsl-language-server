@@ -2099,3 +2099,23 @@ signature help, hover).
   проверял имя ключа ресурса (`[newKeyword]`) — теперь проверяет само ключевое слово.
 - **Проверка.** `hover`, `*HoverProvider*`, `*SelfMemberHoverTest`, `*SignatureHelp*`, `mcp`,
   `CanonicalImplementationsTest` (286 тестов) зелёные.
+
+## Контрольная точка после раунда 126
+
+Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 869 тестовых классов,
+6071 тест.
+
+## Раунд 127. Линзы раннера тестов — одна сборка команды клиента
+
+Источник — сканирование после раунда 118 (`codelenses/`, пункт 5).
+
+- **Дублирование.** `RunAllTestsCodeLensSupplier.resolve` и `AbstractTestMethodCodeLensSupplier.resolve`
+  каждый собирали командную строку раннера (исполняемый файл для ОС + шаблон аргументов) и команду
+  клиента с аргументом `{"text": …}` — формат, о котором договорено с клиентом, жил в двух местах.
+- **Сделано.** Общая база обеих линз `AbstractRunTestsCodeLensSupplier` получила
+  `runnerCommand(id, заголовок, подсказка, шаблон, значения…)`; обе копии удалены.
+- **Тесты.** Базовые тесты обеих линз проверяли только непустую подсказку — дополнены идентификатором
+  команды, заголовком и точным аргументом `text` (зелёные до правки).
+  `CanonicalImplementationsTest` (новый случай: `Map.of("text", ` вне базы) красный → зелёный.
+- **Проверка.** `codelenses`, `CanonicalImplementationsTest`, `ArchitectureTest` (13 классов, 96 тестов)
+  зелёные; `javadoc`, `spotlessCheck` зелёные.
