@@ -1008,13 +1008,7 @@ final class FormPlatformTypes {
 
   /** Имя MD-объекта, которому подчинена форма; для общей формы — пусто. */
   static String ownerName(Form form) {
-    return form instanceof ObjectForm objectForm ? shortName(objectForm.getOwner().getMdoRefRu()) : "";
-  }
-
-  /** {@code Документ.Документ1} → {@code Документ1}. */
-  static String shortName(String mdoRef) {
-    var dot = mdoRef.lastIndexOf('.');
-    return dot < 0 ? mdoRef : mdoRef.substring(dot + 1);
+    return form instanceof ObjectForm objectForm ? MdoPropertyAccessors.name(objectForm.getOwner()) : "";
   }
 
   /**

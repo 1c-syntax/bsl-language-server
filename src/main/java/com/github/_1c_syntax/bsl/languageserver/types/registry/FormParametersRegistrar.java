@@ -262,7 +262,7 @@ class FormParametersRegistrar {
   private static List<String> parameterOwnerNames(Form form, @Nullable MD owner) {
     if (owner instanceof DocumentJournal journal) {
       return journal.getRegisteredDocuments().stream()
-        .map(documentRef -> FormPlatformTypes.shortName(documentRef.getMdoRefRu()))
+        .map(MdoPropertyAccessors::name)
         .filter(name -> !name.isBlank())
         .toList();
     }
@@ -397,7 +397,7 @@ class FormParametersRegistrar {
       return List.of();
     }
     return catalog.getOwners().stream()
-      .map(ref -> FormPlatformTypes.shortName(ref.getMdoRefRu()))
+      .map(MdoPropertyAccessors::name)
       .filter(name -> !name.isBlank())
       .toList();
   }

@@ -191,6 +191,10 @@ class CanonicalImplementationsTest {
         // «модуль обычной формы» в диагностиках директив — отрицание канонического предиката
         Pattern.compile("getFormType\\(\\) != FormType\\.MANAGED"),
         Set.of()),
+      new Case("MdoPropertyAccessors.name (имя объекта метаданных по ссылке)",
+        // последний сегмент mdoRef — одно правило, а не разбор строки у каждого регистратора
+        Pattern.compile("[mM]doRef\\w*\\.lastIndexOf\\('\\.'\\)"),
+        Set.of("types/registry/MdoPropertyAccessors.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

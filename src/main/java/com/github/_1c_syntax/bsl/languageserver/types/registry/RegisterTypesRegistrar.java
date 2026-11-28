@@ -249,9 +249,7 @@ public class RegisterTypesRegistrar {
     if (chart.isEmpty()) {
       return;
     }
-    var mdoRef = chart.getMdoRefRu();
-    var dot = mdoRef.lastIndexOf('.');
-    var name = dot < 0 ? mdoRef : mdoRef.substring(dot + 1);
+    var name = MdoPropertyAccessors.name(chart);
     if (!name.isBlank()) {
       substitutions.put(placeholder, List.of(name));
     }

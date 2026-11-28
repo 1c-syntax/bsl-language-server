@@ -3264,3 +3264,24 @@ UI у сервера нет; «дизайн-система» — это markdown
 
 **Контрольная точка.** Полный `./gradlew check javadoc` на `5810ee40` (раунд 184) — зелёный:
 876 классов, 6128 тестов, 0 падений.
+
+## Раунд 185. Имя объекта метаданных по ссылке — `MdoPropertyAccessors.name`
+
+- **Скан** (совпадающие тела в main при пороге 70 символов). «Последний сегмент mdoRef»
+  (`Документ.Документ1` → `Документ1`) был написан трижды: `FormPlatformTypes.shortName` (его же
+  звал `FormParametersRegistrar`), приватная копия в `RecorderIndex` и строкой в
+  `RegisterTypesRegistrar.putChartName`. Все пять вызовов берут его у `MdoReference`, а своего
+  аксессора имени у `MdoReference` нет. `FormDataTypesRegistrar.shortName` режет путь к данным
+  формы — другое понятие, оставлен.
+- **Варианты.** Оставить общим `FormPlatformTypes.shortName` — привязало бы регистры и индекс
+  регистраторов к словарю форм. Новый класс-помощник — мелкий модуль. Выбрано: метод рядом с
+  прочими свойствами объекта метаданных, в `MdoPropertyAccessors`, принимает `MdoReference`.
+- **Сделано.** Сначала тест `MdoPropertyAccessorsTest` (красный на заглушке по поведению), затем
+  `MdoPropertyAccessors.name(MdoReference)`; пять вызовов переведены, обе копии удалены.
+- **Защита.** `CanonicalImplementationsTest`: `mdoRef….lastIndexOf('.')` в main — только у
+  владельца. Зубы: на `HEAD` шаблон находит все три файла с копиями.
+- **Проверка.** `MdoPropertyAccessorsTest` (2), `CanonicalImplementationsTest` (41), формы и регистры
+  (`FormTypesProvider` 41, `OrdinaryFormParameters` 15, `RegisterRecorderTypes` 12,
+  `RegisterTypesRegistrarHelpers` 8, `RegisterCommonLibraryExpansion` 9 и др.), `spotlessCheck` —
+  зелёные. HBK-тесты пропущены без синтакс-помощника; путь имени плана (`putChartName`) проходит
+  только HBK-тест — там подставлено то же выражение.
