@@ -55,6 +55,7 @@
 | Фильтр вида code action | канонический предикат | `code_action_kind_filter_is_read_only_by_canonical_predicate` |
 | Ключевые слова 1С на двух языках | `Keywords` | случай `Keywords` |
 | Позиции и диапазоны | `Positions`, `Ranges`, `Trees.findInnermostEnclosing` | случаи `getEnclosingMethodSymbol`, `findInnermostEnclosing` |
+| Блок кода 1С в markdown подсказок | `hover/BslCodeBlock.of` | случай `hover.BslCodeBlock.of` |
 | Локализованные строки | `Resources` | случай `Resources` (`ResourceBundle.getBundle`) |
 | Журнал | `@Slf4j` | случай `@Slf4j` |
 | «Файла документа больше нет» | `FileUris.isGone` | случай `FileUris.isGone` |

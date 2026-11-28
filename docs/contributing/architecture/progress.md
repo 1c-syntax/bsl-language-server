@@ -2968,3 +2968,24 @@ code smell, ошибок и уязвимостей нет. Большинств�
 Второго способа ни для одного вида нет. Единственная находка — устаревший javadoc
 `PathExclusionUtils.ExclusionFilters` («фильтры для `FileUtils.listFiles`»: обход давно идёт через
 `Files.walkFileTree`) — исправлен на описание контракта. `spotlessCheck`, `javadoc` зелёные.
+
+## Раунд 169. Представление (UI) — один блок кода 1С для markdown подсказок
+
+Источник — полный обзор области «UI и дизайн-система» (раунд 162 — короткая перепроверка). Своего
+UI у сервера нет; «дизайн-система» — это markdown, который он отдаёт клиенту в hover.
+
+- **Дублирование.** Огороженный блок кода с языком `bsl` писался руками в 12 местах шести классов
+  `hover/` (`DescriptionFormatter` — пять, `PlatformMemberHoverBuilder` — два,
+  `ConstructorHoverBuilder`, `KeywordSymbolMarkupContentBuilder`, `OScriptClassConstructorRenderer`,
+  `PlatformMetadataRenderer`): шаблонами форматирования, сцеплением строк, дописыванием в
+  `StringBuilder`, построчно через `StringJoiner`. Стандарт представления — одна запись.
+- **Сделано.** `hover/BslCodeBlock.of(code)`; во всех двенадцати местах сначала собирается текст
+  кода, затем он оборачивается. Вывод байт в байт прежний — его держат тесты hover, completion и
+  signature help, сравнивающие markdown.
+- **Сторож.** Случай `hover.BslCodeBlock.of` в `CanonicalImplementationsTest`: строковый литерал с
+  оградой ```` ```bsl ````, владелец — `BslCodeBlock`. Первый образец (кавычка сразу перед оградой)
+  пропускал `"\n\n```bsl\n"` в `PlatformMetadataRenderer` — обнаружено опросом исходников, образец
+  расширен до «литерал, содержащий ограду», место переведено. С пустым списком владельцев случай
+  красный ровно на `BslCodeBlock`. Строка в таблице понятий `map.md` добавлена.
+- **Проверка.** `architecture.*`, `hover.*`, `*Hover*`, `*SignatureHelp*`, `*Completion*` (58 классов,
+  644 теста), `spotlessCheck` зелёные.

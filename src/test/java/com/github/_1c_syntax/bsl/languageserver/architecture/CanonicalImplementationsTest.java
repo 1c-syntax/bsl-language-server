@@ -175,6 +175,10 @@ class CanonicalImplementationsTest {
         // аннотацию метаданных читает только DiagnosticInfo, остальные спрашивают его
         Pattern.compile("getAnnotation\\(DiagnosticMetadata\\.class\\)"),
         Set.of("diagnostics/info/DiagnosticInfo.java")),
+      new Case("hover.BslCodeBlock.of (блок кода 1С во всплывающей подсказке)",
+        // ограда блока кода с языком bsl: одно написание для всего markdown подсказок
+        Pattern.compile("\"[^\"\\n]*```bsl"),
+        Set.of("hover/BslCodeBlock.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

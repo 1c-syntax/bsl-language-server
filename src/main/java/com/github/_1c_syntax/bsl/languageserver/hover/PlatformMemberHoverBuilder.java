@@ -115,14 +115,13 @@ public class PlatformMemberHoverBuilder {
     }
     var lang = configuration.getLanguage();
     if (descriptor.kind() == MemberKind.METHOD) {
-      sb.append("```bsl\n");
-      sb.append(descriptor.displayName(lang)).append('(');
+      var signature = new StringBuilder(descriptor.displayName(lang)).append('(');
       if (chosen != null) {
-        sb.append(chosen.parameters().stream()
+        signature.append(chosen.parameters().stream()
           .map(p -> HoverParameters.name(p, lang))
           .collect(Collectors.joining(", ")));
       }
-      sb.append(')');
+      signature.append(')');
       // Возвращаемый тип: предпочтительно полный union из
       // descriptor.returnTypes() (HBK может декларировать несколько
       // типов в "Тип:" возврата метода). Fallback: chosen.returnType()
@@ -138,23 +137,22 @@ public class PlatformMemberHoverBuilder {
         }
       }
       if (!returnLabel.isEmpty()) {
-        sb.append(": ").append(returnLabel);
+        signature.append(": ").append(returnLabel);
       }
-      sb.append("\n```\n");
+      sb.append(BslCodeBlock.of(signature.toString())).append('\n');
     } else {
-      sb.append("```bsl\n");
-      sb.append(descriptor.displayName(lang));
+      var signature = new StringBuilder(descriptor.displayName(lang));
       // Для свойств тоже отображаем union, если у дескриптора несколько
       // типов (например, composite-реквизит "Строка | Число").
       var propertyLabel = renderTypeSet(descriptor.returnTypes(), lang);
       if (!propertyLabel.isEmpty()) {
-        sb.append(": ").append(propertyLabel);
+        signature.append(": ").append(propertyLabel);
       } else if (descriptor.returnType() != null
         && descriptor.returnType().qualifiedName() != null
         && !descriptor.returnType().qualifiedName().isEmpty()) {
-        sb.append(": ").append(typeRegistry.displayName(descriptor.returnType(), lang));
+        signature.append(": ").append(typeRegistry.displayName(descriptor.returnType(), lang));
       }
-      sb.append("\n```\n");
+      sb.append(BslCodeBlock.of(signature.toString())).append('\n');
       appendOpenStructureFields(sb, descriptor.returnTypes(), lang);
     }
     if (owner != null) {

@@ -219,7 +219,7 @@ public class DescriptionFormatter {
     return methodSymbol.getDescription()
       .map(MethodDescription::getExamples)
       .filter(example -> !example.isEmpty())
-      .map(codeBlock -> "**" + getResourceString(EXAMPLES_KEY) + ":**\n\n" + "```bsl\n" + codeBlock + "\n```")
+      .map(codeBlock -> "**" + getResourceString(EXAMPLES_KEY) + ":**\n\n" + BslCodeBlock.of(codeBlock))
       .orElseGet(String::new);
   }
 
@@ -227,7 +227,7 @@ public class DescriptionFormatter {
     return methodSymbol.getDescription()
       .map(MethodDescription::getCallOptions)
       .filter(callOption -> !callOption.isEmpty())
-      .map(codeBlock -> "**" + getResourceString(CALL_OPTIONS_KEY) + ":**\n\n" + "```bsl\n" + codeBlock + "\n```")
+      .map(codeBlock -> "**" + getResourceString(CALL_OPTIONS_KEY) + ":**\n\n" + BslCodeBlock.of(codeBlock))
       .orElseGet(String::new);
   }
 
@@ -279,7 +279,7 @@ public class DescriptionFormatter {
   }
 
   public String getSignature(MethodSymbol methodSymbol) {
-    var signatureTemplate = "```bsl\n%s %s(%s)%s%s\n```";
+    var signatureTemplate = "%s %s(%s)%s%s";
 
     var methodKind = keyword(methodSymbol.isFunction() ? Keywords.FUNCTION : Keywords.PROCEDURE);
     var methodName = methodSymbol.getName();
@@ -288,42 +288,42 @@ public class DescriptionFormatter {
     var returnedValueType = getReturnedValueTypeDescriptionPart(methodSymbol);
     var export = methodSymbol.isExport() ? (" " + keyword(Keywords.EXPORT)) : "";
 
-    return signatureTemplate.formatted(
+    return BslCodeBlock.of(signatureTemplate.formatted(
       methodKind,
       methodName,
       parameters,
       export,
       returnedValueType
-    );
+    ));
   }
 
   public String getSignature(AnnotationSymbol symbol, MethodSymbol methodSymbol) {
-    var signatureTemplate = "```bsl\n%s &%s(%s)\n```";
+    var signatureTemplate = "%s &%s(%s)";
 
     var annotationKind = getResourceString(ANNOTATION_KEY);
     var annotationName = symbol.getName();
 
     var parameters = getParametersSignatureDescription(methodSymbol);
 
-    return signatureTemplate.formatted(
+    return BslCodeBlock.of(signatureTemplate.formatted(
       annotationKind,
       annotationName,
       parameters
-    );
+    ));
   }
 
   public String getSignature(VariableSymbol symbol) {
-    var signatureTemplate = "```bsl\n%s %s%s\n```";
+    var signatureTemplate = "%s %s%s";
 
     var varKey = keyword(Keywords.VAR);
     var name = symbol.getName();
     var export = symbol.isExport() ? (" " + keyword(Keywords.EXPORT)) : "";
 
-    return signatureTemplate.formatted(
+    return BslCodeBlock.of(signatureTemplate.formatted(
       varKey,
       name,
       export
-    );
+    ));
   }
 
   public String getParametersSignatureDescription(MethodSymbol methodSymbol) {

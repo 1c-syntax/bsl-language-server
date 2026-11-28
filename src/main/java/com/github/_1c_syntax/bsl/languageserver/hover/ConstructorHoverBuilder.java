@@ -74,11 +74,14 @@ public class ConstructorHoverBuilder {
       localizedTypeName = typeName;
     }
     var newKeyword = Keywords.NEW.get(lang.getLanguageCode());
-    sb.append("```bsl\n").append(newKeyword).append(' ').append(localizedTypeName).append('(');
+    var signature = new StringBuilder().append(newKeyword).append(' ').append(localizedTypeName).append('(');
     if (chosen != null) {
-      sb.append(chosen.parameters().stream().map(p -> HoverParameters.name(p, lang)).collect(Collectors.joining(", ")));
+      signature.append(chosen.parameters().stream()
+        .map(p -> HoverParameters.name(p, lang))
+        .collect(Collectors.joining(", ")));
     }
-    sb.append(')').append("\n```\n");
+    signature.append(')');
+    sb.append(BslCodeBlock.of(signature.toString())).append('\n');
     sb.append("\n_").append(tr("constructorOf")).append("_ `").append(localizedTypeName).append('`');
     // Bilingual: всегда зовём typeService.getDescription(ref, lang, fileType) — он
     // отдаст ru или en по текущей LS-локали и вариант описания по языку файла

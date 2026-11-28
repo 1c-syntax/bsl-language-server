@@ -78,11 +78,9 @@ public class OScriptClassConstructorRenderer {
       .map(descriptionFormatter::getParametersSignatureDescription)
       .orElse("");
 
-    sb.add("```bsl");
     // Ключевое слово — на языке интерфейса, как у конструкторов платформенных типов
     var newKeyword = Keywords.NEW.get(configuration.getLanguage().getLanguageCode());
-    sb.add(newKeyword + " " + className + "(" + parameters + ")");
-    sb.add("```");
+    sb.add(BslCodeBlock.of(newKeyword + " " + className + "(" + parameters + ")"));
 
     var moduleSymbol = classDocument.getSymbolTree().getModule();
     var location = descriptionFormatter.getLocation(moduleSymbol);
