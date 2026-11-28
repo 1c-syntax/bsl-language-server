@@ -411,10 +411,7 @@ public final class SignatureHelpProvider {
       var types = i < declaredParamTypes.size()
         ? declaredParamTypes.get(i)
         : TypeSet.EMPTY;
-      var paramDescription = p.getDescription()
-        .map(SignatureHelpProvider::buildParameterDescription)
-        .orElse("");
-      params.add(new ParameterDescriptor(p.getName(), types, p.isOptional(), paramDescription));
+      params.add(ParameterDescriptor.of(p, types));
     }
     var description = method.getDescription()
       .map(d -> d.getDescription() == null ? "" : d.getDescription().trim())
@@ -558,31 +555,6 @@ public final class SignatureHelpProvider {
       }
       sb.append(typeService.displayName(ref, lang));
       first = false;
-    }
-    return sb.toString();
-  }
-
-  /**
-   * Извлекает текстовое описание параметра из его {@code ParameterDescription},
-   * склеивая описания каждой типизированной строки.
-   */
-  private static String buildParameterDescription(
-    com.github._1c_syntax.bsl.parser.description.ParameterDescription pd
-  ) {
-    var typeDescriptions = pd.types();
-    if (typeDescriptions == null || typeDescriptions.isEmpty()) {
-      return "";
-    }
-    var sb = new StringBuilder();
-    for (var td : typeDescriptions) {
-      var text = td.description();
-      if (text == null || text.isBlank()) {
-        continue;
-      }
-      if (sb.length() > 0) {
-        sb.append('\n');
-      }
-      sb.append(text.trim());
     }
     return sb.toString();
   }

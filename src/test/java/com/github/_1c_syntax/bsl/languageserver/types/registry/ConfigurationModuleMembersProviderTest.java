@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.registry;
 
+import com.github._1c_syntax.bsl.languageserver.configuration.Language;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
@@ -28,9 +29,12 @@ import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.utils.Absolute;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+
+import java.io.File;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.PATH_TO_METADATA;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +50,38 @@ class ConfigurationModuleMembersProviderTest extends AbstractServerContextAwareT
 
   @Autowired
   private ApplicationEventPublisher eventPublisher;
+
+  @Test
+  void commonModuleMethodParametersCarryTheirDocumentation() {
+    // given — экспортная функция общего модуля с описанием параметра в комментарии
+    initServerContext(PATH_TO_METADATA);
+    context.getConfiguration();
+    var file = new File(PATH_TO_METADATA, "CommonModules/ПервыйОбщийМодуль/Ext/Module.bsl");
+    var moduleDoc = TestUtils.getDocumentContext(Absolute.uri(file), """
+      // Удваивает число.
+      //
+      // Параметры:
+      //   Значение - Число - число для удвоения
+      //
+      Функция Удвоить(Значение) Экспорт
+          Возврат Значение * 2;
+      КонецФункции
+      """, context);
+    eventPublisher.publishEvent(new DocumentContextContentChangedEvent(moduleDoc));
+    var moduleType = globalScopeProvider.globalMember("ПервыйОбщийМодуль", FileType.BSL)
+      .flatMap(member -> member.returnTypes().refs().stream().findFirst())
+      .orElseThrow();
+
+    // when
+    var method = typeRegistry.getMembers(moduleType, FileType.BSL).stream()
+      .filter(member -> member.matches("Удвоить"))
+      .findFirst().orElseThrow();
+
+    // then — как у метода модуля OneScript и в signature help локального вызова:
+    // описание параметра из комментария видно и при вызове через «Модуль.Удвоить(»
+    assertThat(method.signatures().getFirst().parameters().getFirst().displayDescription(Language.RU))
+      .isEqualTo("число для удвоения");
+  }
 
   @Test
   void bslContentChangeInvalidatesOnlyEditedModuleType() {

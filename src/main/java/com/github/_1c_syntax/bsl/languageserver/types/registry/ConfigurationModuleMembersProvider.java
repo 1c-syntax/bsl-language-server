@@ -462,12 +462,7 @@ public class ConfigurationModuleMembersProvider {
 
   private MemberDescriptor toMethodMember(MethodSymbol method) {
     var params = method.getParameters().stream()
-      .map(p -> new ParameterDescriptor(
-        p.getName(),
-        describedTypeResolver.parameterTypes(p),
-        p.isOptional(),
-        ""
-      ))
+      .map(p -> ParameterDescriptor.of(p, describedTypeResolver.parameterTypes(p)))
       .toList();
     var description = method.getDescription()
       .map(d -> d.getDescription() == null ? "" : d.getDescription().trim())

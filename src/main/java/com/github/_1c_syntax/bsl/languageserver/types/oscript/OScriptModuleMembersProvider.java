@@ -386,11 +386,7 @@ public class OScriptModuleMembersProvider {
 
   private MemberDescriptor toMemberDescriptor(MethodSymbol method) {
     var params = method.getParameters().stream()
-      .map(def -> new ParameterDescriptor(
-        def.getName(),
-        describedTypeResolver.parameterTypes(def),
-        def.isOptional(),
-        def.getDescription().map(OScriptModuleMembersProvider::buildParameterDescription).orElse("")))
+      .map(def -> ParameterDescriptor.of(def, describedTypeResolver.parameterTypes(def)))
       .toList();
     TypeRef returnType = TypeRef.UNKNOWN;
     if (method.isFunction()) {
@@ -409,24 +405,5 @@ public class OScriptModuleMembersProvider {
     var signature = new SignatureDescriptor(params, returnType, purpose);
     return MemberDescriptor.method(method.getName(), purpose, List.of(signature))
       .withSourceSymbol(method);
-  }
-
-  private static String buildParameterDescription(com.github._1c_syntax.bsl.parser.description.ParameterDescription pd) {
-    var typeDescriptions = pd.types();
-    if (typeDescriptions == null || typeDescriptions.isEmpty()) {
-      return "";
-    }
-    var sb = new StringBuilder();
-    for (var td : typeDescriptions) {
-      var text = td.description();
-      if (text == null || text.isBlank()) {
-        continue;
-      }
-      if (sb.length() > 0) {
-        sb.append('\n');
-      }
-      sb.append(text.trim());
-    }
-    return sb.toString();
   }
 }
