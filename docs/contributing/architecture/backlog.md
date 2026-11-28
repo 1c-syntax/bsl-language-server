@@ -37,6 +37,13 @@
   (гипотеза). Унификация меняет поведение CLI.
 - **`LanguageServerConfiguration.update` с битым файлом не бросает** (ADR-0002): утвердить или
   вернуть исключение для явного `update`, оставив терпимость только загрузке при старте.
+- **Quick fix `MissingSpace` разбирает текст сообщения** (раунд 145). Сторону, где не хватает
+  пробела, `MissingSpaceDiagnostic.getQuickFixes` выясняет поиском «слева/left», «справа/right» в
+  локализованном сообщении диагностики. TODO ждал поддержки данных для quick fix, и она есть:
+  `DiagnosticAdditionalData` в `Diagnostic.data`, так уже делает `UselessTernaryOperatorDiagnostic`.
+  Перенос стороны в `data` меняет внешний формат: JSON-отчёт `analyze` сериализует `Diagnostic`
+  целиком, и у замечаний `MissingSpace` появится поле `data`, а отчёт читают внешние инструменты
+  (плагин SonarQube). Решение мейнтейнера.
 - **Псевдоним `DiagnosticProvider.SOURCE`** (раунд 141). Источник диагностик теперь определён в
   `DiagnosticComputer.SOURCE`, а `DiagnosticProvider.SOURCE` — публичная константа публичного
   класса, оставлена как синоним того же значения ради внешних пользователей библиотеки. Удалить её —

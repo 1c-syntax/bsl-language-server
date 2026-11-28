@@ -2502,3 +2502,23 @@ signature help, hover).
     персистентного кеша занят;
   - `McpEnqueueRetryingTransport` повторяет отказанную отправку с отступом (Reactor `Retry.backoff`,
     см. `mcp/CLAUDE.md`).
+
+## Раунд 145. Временные заплатки и слои совместимости — перепроверка
+
+Источник — свойство «канонической реализации»: убрать временные заплатки и бесполезные слои
+совместимости. Пометок `TODO/FIXME/HACK` в исходниках шесть (без плановых `TODO mdclasses#`),
+`@Deprecated` — одна.
+
+- **Уже в бэклоге как решения мейнтейнера.** Старый ключ `--srcDir` у `format` и `@Deprecated`-поле
+  `covlocData` JSON-отчёта.
+- **Обоснованная заплатка с условием удаления.** `McpEnqueueRetryingTransport` и
+  `McpStdioConfiguration.ConcurrentSendTransportProvider` — условие и способ проверки записаны в
+  самих TODO и в `mcp/CLAUDE.md`.
+- **Открытые вопросы, не заплатки.** `ExpressionTreeBuildingVisitor` (`WAIT` в дереве выражений).
+- **Устаревшая пометка — удалена.** `QuickFixSupplier` просил «как-то связать quick fix с кодом
+  диагностики», но связь уже есть: quick fix реализует сам класс диагностики (`QuickFixProvider`),
+  и `QuickFixSupplier` находит его по коду. Других реализаций `QuickFixProvider` нет.
+- **Заплатка, снятие которой меняет внешний формат — в бэклог.** `MissingSpaceDiagnostic` выясняет
+  сторону для quick fix разбором текста сообщения. Перенос в `Diagnostic.data` добавит поле в
+  JSON-отчёт `analyze`.
+- **Проверка.** `*QuickFix*`, `*CodeActionProvider*` зелёные.

@@ -53,10 +53,6 @@ public class QuickFixSupplier {
   private final DiagnosticInfos diagnosticInfos;
   private final DiagnosticObjectProvider diagnosticObjectProvider;
 
-  // TODO: Рефакторинг апи квик-фиксов.
-  // Нужно как-то связать, что квик-фикс исправляет диагностику с таким-то кодом.
-  // Возможно через аннотацию.
-
   /**
    * Быстрые исправления одной диагностики.
    *
