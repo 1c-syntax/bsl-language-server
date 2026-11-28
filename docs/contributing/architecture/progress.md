@@ -2607,3 +2607,8 @@ code smell, ошибок и уязвимостей нет. Большинств�
   `TypeRegistry` исправлен javadoc об источниках типов.
 - **Проверка.** `types.registry` (весь пакет), `*TypeServiceTest`, `ArchitectureTest`,
   `SourceImportsTest` (83 класса, 777 тестов), `javadoc`, `spotlessCheck` зелёные.
+
+## Контрольная точка после раунда 148
+
+Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 872 тестовых класса,
+6090 тестов. CI PR зелёный по раунд 147 включительно.
