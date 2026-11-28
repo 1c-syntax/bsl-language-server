@@ -2303,3 +2303,22 @@ signature help, hover).
 - **Проверка.** `*VariableSymbol*`, `*TrailingComment*`, `*SymbolTree*`, hover переменных,
   `*HoverProviderTest`, `*ReferenceIndexFillerTest`, `*UnusedLocalVariable*` (20 классов, 118 тестов),
   `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 136. LSP — «файла документа больше нет» в одном месте
+
+Источник — сканирование после раунда 128 (пункт 9).
+
+- **Дублирование.** «URI задаёт путь, а на диске по нему ничего нет» было записано дважды и по-разному.
+  `BSLTextDocumentService.isFileDeleted` сначала проверял схему `file` и ловил
+  `IllegalArgumentException`. `BSLWorkspaceService` сочетал `isGone(toFile(uri))`, а `toFile` ловил
+  ещё и `FileSystemNotFoundException`. Ответы совпадают: URI не из файловой системы — «не пропал».
+  Но правило для таких URI жило в двух местах.
+- **Сделано.** Пакетный `lsp/FileUris` с `toFile(uri)` и `isGone(uri)`; три приватных помощника
+  удалены, оба сервиса идут через него. −57/+5 строк в сервисах.
+- **Тесты.** Новый `FileUrisTest`: существующие файл и каталог не пропали, удалённый файл пропал,
+  `untitled:` пути не задаёт и не пропадает никогда. `CanonicalImplementationsTest` (новый случай:
+  `Files.notExists(` вне помощника) красный на старых сервисах → зелёный. Поведение сервисов —
+  под существующими `BSLWorkspaceServiceTest` и `BSLTextDocumentServiceTest`.
+- **Отклонено.** Общая база трёх событий рабочей области — см. бэклог.
+- **Проверка.** `*BSLWorkspaceService*`, `*BSLTextDocumentService*`, `FileUrisTest`, `ArchitectureTest`,
+  `CanonicalImplementationsTest`, `javadoc`, `spotlessCheck` зелёные.

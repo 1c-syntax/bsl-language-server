@@ -145,6 +145,10 @@ class CanonicalImplementationsTest {
       new Case("cli.ParallelFiles.forEach",
         Pattern.compile("new ProgressBarBuilder\\(\\)"),
         Set.of("cli/ParallelFiles.java")),
+      new Case("lsp.FileUris.isGone(uri)",
+        // «файла документа больше нет на диске» — одно правило для URI вне файловой системы
+        Pattern.compile("Files\\.notExists\\("),
+        Set.of("lsp/FileUris.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))
