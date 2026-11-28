@@ -67,30 +67,6 @@ final class CollectionReturnsSpecializer {
   }
 
   /**
-   * Отбирает члены обобщённой коллекции, тип возврата которых удалось уточнить,
-   * и возвращает их уточнённые копии. Члены, у которых уточнять нечего, в результат
-   * не попадают: он предназначен для регистрации override'ом поверх унаследованных.
-   *
-   * @param genericMembers члены обобщённого типа коллекции.
-   * @param genericRow     обобщённый тип строки.
-   * @param row            конкретный тип строки этой коллекции.
-   * @param unloadedRow    строка выгруженной таблицы значений с колонками;
-   *                       {@link TypeSet#EMPTY} — не уточнять {@code Выгрузить}.
-   * @return уточнённые члены; пустой список, если уточнять было нечего.
-   */
-  /**
-   * Регистрирует на коллекции уточнённые под её строку члены обобщённой коллекции.
-   * Члены читаются лениво — на момент регистрации обобщённая коллекция и колонки могут быть
-   * ещё не наполнены.
-   *
-   * @param typeRegistry      реестр, в котором регистрируется уточнение.
-   * @param collection        тип этой коллекции.
-   * @param genericCollection обобщённый тип коллекции — источник объявлений.
-   * @param genericRow        обобщённый тип строки, который заменяется.
-   * @param row               строка этой коллекции.
-   * @param columns           колонки — они же колонки выгруженной таблицы значений.
-   */
-  /**
    * Регистрирует типизированную коллекцию целиком: своя строка — типом элемента, обход и
    * индексатор — от обобщённой коллекции, её члены — уточнёнными под строку
    * ({@link #register}).
@@ -112,6 +88,18 @@ final class CollectionReturnsSpecializer {
     register(typeRegistry, collection, genericCollection, genericRow, row, columns);
   }
 
+  /**
+   * Регистрирует на коллекции уточнённые под её строку члены обобщённой коллекции.
+   * Члены читаются лениво — на момент регистрации обобщённая коллекция и колонки могут быть
+   * ещё не наполнены.
+   *
+   * @param typeRegistry      реестр, в котором регистрируется уточнение.
+   * @param collection        тип этой коллекции.
+   * @param genericCollection обобщённый тип коллекции — источник объявлений.
+   * @param genericRow        обобщённый тип строки, который заменяется.
+   * @param row               строка этой коллекции.
+   * @param columns           колонки — они же колонки выгруженной таблицы значений.
+   */
   static void register(TypeRegistry typeRegistry, TypeRef collection, TypeRef genericCollection,
                        TypeRef genericRow, TypeRef row, MemberSource columns) {
     var valueTableRow = typeRegistry.resolve(TableCollections.VALUE_TABLE_ROW).orElse(null);
@@ -120,6 +108,18 @@ final class CollectionReturnsSpecializer {
       unloadedRow(valueTableRow, columns)), FileType.BSL);
   }
 
+  /**
+   * Отбирает члены обобщённой коллекции, тип возврата которых удалось уточнить,
+   * и возвращает их уточнённые копии. Члены, у которых уточнять нечего, в результат
+   * не попадают: он предназначен для регистрации override'ом поверх унаследованных.
+   *
+   * @param genericMembers члены обобщённого типа коллекции.
+   * @param genericRow     обобщённый тип строки.
+   * @param row            конкретный тип строки этой коллекции.
+   * @param unloadedRow    строка выгруженной таблицы значений с колонками;
+   *                       {@link TypeSet#EMPTY} — не уточнять {@code Выгрузить}.
+   * @return уточнённые члены; пустой список, если уточнять было нечего.
+   */
   private static List<MemberDescriptor> specialize(Collection<MemberDescriptor> genericMembers,
                                                    TypeRef genericRow, TypeRef row, TypeSet unloadedRow) {
     var specialized = new ArrayList<MemberDescriptor>();

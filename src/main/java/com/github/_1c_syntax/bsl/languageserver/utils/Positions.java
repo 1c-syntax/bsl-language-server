@@ -91,12 +91,6 @@ public final class Positions {
   }
 
   /**
-   * Конечная позиция терминального узла.
-   *
-   * @param terminalNode терминальный узел; {@code null} трактуется как пустая позиция (0,0)
-   * @return позиция конца узла
-   */
-  /**
    * Сравнить начало токена с позицией, не создавая объектов, — для горячих путей.
    *
    * @param token    токен
@@ -108,6 +102,12 @@ public final class Positions {
     return byLine != 0 ? byLine : Integer.compare(token.getCharPositionInLine(), position.getCharacter());
   }
 
+  /**
+   * Конечная позиция терминального узла.
+   *
+   * @param terminalNode терминальный узел; {@code null} трактуется как пустая позиция (0,0)
+   * @return позиция конца узла
+   */
   public Position createEnd(@Nullable TerminalNode terminalNode) {
     return terminalNode == null ? create(0, 0) : createEnd(terminalNode.getSymbol());
   }

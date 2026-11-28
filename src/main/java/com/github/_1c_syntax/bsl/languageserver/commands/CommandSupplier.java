@@ -36,7 +36,6 @@ import java.util.Optional;
  *
  * @param <T> Конкретный тип для аргументов команды.
  */
-
 public interface CommandSupplier<T extends CommandArguments> {
 
   String COMMAND_SUPPLIER_SUFFIX = "CommandSupplier";

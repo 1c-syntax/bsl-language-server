@@ -3057,3 +3057,21 @@ UI у сервера нет; «дизайн-система» — это markdown
 - **Проверка.** `DiagnosticHelperTest` и тесты всех шести пользователей помощника
   (`MagicNumber`, `MagicDate`, `NestedConstructorsInStructureDeclaration`,
   `NumberOfValuesInStructureConstructor`, `ExtractStructureConstructorSupplier`) зелёные.
+
+## Раунд 174. Javadoc, оторванный от объявления
+
+- **Скан.** Девять javadoc-комментариев не стоят вплотную к объявлению: за ними идёт ещё один
+  javadoc либо пустая строка. Так остаётся описание, когда метод переносят, а комментарий
+  забывают: следующий javadoc его перекрывает, `-Xdoclint` его не проверяет — в одном из них
+  `{@link}` вёл на давно удалённый метод.
+  - Перенесены к своим методам: `CollectionReturnsSpecializer.specialize`/`register` (описания
+    съехали в раунде, где появился `registerCollection`), `Positions.createEnd(TerminalNode)`,
+    `CompletionProvider.applyCallableInsertText`, `SymbolTypeIndex.resolveSimple(String)`.
+  - Удалены три осиротевших описания в `FormTypesProvider`: члены уехали в
+    `FormParametersRegistrar`/`FormItemTypesRegistrar` вместе со своими копиями описаний.
+  - У `CommandSupplier` и `DiagnosticMetadataMapDeserializerTest` убрана пустая строка между
+    javadoc и объявлением.
+- **Защита.** `architecture/DocCommentPlacementTest` проходит по `src/main`, `src/test`, `src/jmh`
+  и падает на javadoc, за которым идёт пустая строка или другой javadoc. Красный до правки —
+  ровно на эти девять мест, ложных срабатываний нет (`package-info` с лицензией не задеты).
+- **Проверка.** Защита, `CompletionProviderTest` (117), `spotlessCheck`, `javadoc` — зелёные.

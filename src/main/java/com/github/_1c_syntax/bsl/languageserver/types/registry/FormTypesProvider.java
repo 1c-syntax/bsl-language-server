@@ -149,8 +149,6 @@ public class FormTypesProvider {
     "Форма, в модуле которой выполняется код. Устаревшее имя — используйте ЭтотОбъект.",
     "The form whose module executes the code. Obsolete name — use ThisObject instead.");
 
-  /** Свойства таблицы, тип которых зависит от вида отображаемых данных. */
-
   /** Первый параметр обработчика события элемента — сам элемент. */
   private static final BilingualString ELEMENT_PARAMETER = BilingualString.of("Элемент", "Item");
   private static final BilingualString ELEMENT_PARAMETER_DESCRIPTION = BilingualString.of(
@@ -182,8 +180,6 @@ public class FormTypesProvider {
    * узнать, назначена ли общая форма основной формой самой конфигурации.
    */
   private @Nullable CF configuration;
-
-  /** Тип на вид элемента формы: база + расширение вида (см. {@link #registerItemKindTypes}). */
 
   /**
    * RU-qualifiedName синтетического типа формы: {@code ФормаКлиентскогоПриложения.<mdoRef>}
@@ -360,13 +356,6 @@ public class FormTypesProvider {
     var formName = selfTypeQualifiedName(form);
     return FormKind.of(form.getFormType()) == FormKind.ORDINARY ? formName + MODULE_SUFFIX : formName;
   }
-
-  /**
-   * Подставляет имя объекта-владельца в generic-плейсхолдеры типов параметров.
-   * Плейсхолдер у параметра ровно один ({@code <Имя справочника>}), кроме таблиц
-   * внешних источников данных — там их два, и однозначной подстановки нет,
-   * поэтому такие типы остаются обобщёнными.
-   */
 
   /**
    * Свойства, указывающие на саму форму, её коллекцию элементов и коллекцию команд.

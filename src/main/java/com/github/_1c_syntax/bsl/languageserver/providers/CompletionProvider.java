@@ -1290,25 +1290,6 @@ public final class CompletionProvider {
   }
 
   /**
-   * Поведение по конвенции LSP-серверов (TypeScript LS, gopls, rust-analyzer, Pyright):
-   * <ul>
-   *   <li>Метод без параметров — вставляем готовые скобки «{@code Метод()}» и оставляем
-   *       курсор сразу после них: вводить нечего, а signatureHelp поднимать незачем.</li>
-   *   <li>Метод с параметрами и клиент поддерживает {@code completionItem.snippetSupport} —
-   *       вставляем «{@code Метод($0)}» как сниппет: курсор окажется между скобок,
-   *       и сразу даём {@code editor.action.triggerParameterHints}, чтобы клиент
-   *       поднял signatureHelp без дополнительного нажатия.</li>
-   *   <li>Метод с параметрами без {@code snippetSupport} — фолбэк «{@code Метод(}»: символ
-   *       {@code (} тоже trigger character для signatureHelp
-   *       ({@link com.github._1c_syntax.bsl.languageserver.lsp.BSLLanguageServer}),
-   *       но закрывающую скобку пользователь поставит сам.</li>
-   * </ul>
-   *
-   * @param hasParameters есть ли у вызываемого хотя бы один параметр. Когда данных о
-   *                      сигнатуре нет либо перегрузок несколько — передаётся {@code true},
-   *                      чтобы сохранить поведение с курсором между скобок.
-   */
-  /**
    * Строит completion-item платформенного класса в позиции после {@code Новый}.
    * Курсор оставляем между скобок, если у конструктора есть параметры либо
    * перегрузок несколько; для единственного беспараметрового конструктора —
@@ -1368,6 +1349,25 @@ public final class CompletionProvider {
     applyDetail(item, formatParameterList(constructors.get(0), scriptVariant), "");
   }
 
+  /**
+   * Поведение по конвенции LSP-серверов (TypeScript LS, gopls, rust-analyzer, Pyright):
+   * <ul>
+   *   <li>Метод без параметров — вставляем готовые скобки «{@code Метод()}» и оставляем
+   *       курсор сразу после них: вводить нечего, а signatureHelp поднимать незачем.</li>
+   *   <li>Метод с параметрами и клиент поддерживает {@code completionItem.snippetSupport} —
+   *       вставляем «{@code Метод($0)}» как сниппет: курсор окажется между скобок,
+   *       и сразу даём {@code editor.action.triggerParameterHints}, чтобы клиент
+   *       поднял signatureHelp без дополнительного нажатия.</li>
+   *   <li>Метод с параметрами без {@code snippetSupport} — фолбэк «{@code Метод(}»: символ
+   *       {@code (} тоже trigger character для signatureHelp
+   *       ({@link com.github._1c_syntax.bsl.languageserver.lsp.BSLLanguageServer}),
+   *       но закрывающую скобку пользователь поставит сам.</li>
+   * </ul>
+   *
+   * @param hasParameters есть ли у вызываемого хотя бы один параметр. Когда данных о
+   *                      сигнатуре нет либо перегрузок несколько — передаётся {@code true},
+   *                      чтобы сохранить поведение с курсором между скобок.
+   */
   private void applyCallableInsertText(CompletionItem item, String name, boolean hasParameters) {
     if (!hasParameters) {
       item.setInsertText(name + "()");
