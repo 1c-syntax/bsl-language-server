@@ -2429,3 +2429,31 @@ signature help, hover).
 
 Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 872 тестовых класса,
 6090 тестов. CI PR зелёный по раунд 141 включительно.
+
+## Раунд 142. Журнал, конфигурация и окружение, общее состояние — прямая перепроверка областей
+
+Источник — повторный обзор трёх областей, которые после раунда 94 проверялись только косвенно.
+
+- **Журнал и наблюдаемость.** Логгер заводится аннотацией `@Slf4j` (поле `LOGGER` из
+  `lombok.config`) в 72 классах. В двух — `DocumentChangeExecutor` и записи `DirContents` — он
+  создавался вручную через `LoggerFactory.getLogger`, без причины: Lombok поддерживает и записи.
+  Оба переведены на `@Slf4j`. Сторож — случай `CanonicalImplementationsTest`: `LoggerFactory.getLogger(`
+  в исходниках (ArchUnit ручной логгер от сгенерированного не отличит). Красный ровно на двух
+  классах → зелёный. Пустых `catch` нет. Вывод в `System.out/err` и `printStackTrace()` запрещён
+  `ArchitectureTest` (раунд 121).
+- **Конфигурация и окружение.** Прямых чтений окружения и системных свойств четыре, у каждого
+  свой единственный владелец:
+  - `OScriptLibraryRootResolver` — переменная `OSCRIPTLIB`, корень библиотек OneScript;
+  - `MainApplication` — системные свойства Spring до старта контекста: отладочные флаги и путь MCP;
+  - `LanguageServerConfiguration` — `user.home`, путь глобального файла конфигурации.
+
+  Файл конфигурации читает только `ConfigurationFiles` (ADR-0002, ArchUnit). Сводить нечего.
+- **Общее изменяемое состояние.** Нефинальных статических полей два, оба оправданы:
+  - `BuiltinQueryTables.cache` — лениво прочитанная неизменяемая копия ресурса classpath, одна на
+    процесс, под `synchronized`;
+  - `LanguageClientAwareAppender.INSTANCE` — мост от аппендера, созданного Logback вне Spring,
+    к бину; в списке разрешённых `ArchitectureTest`.
+
+  Остальное состояние живёт в трёх скоупах Spring — см. таблицу владения в `map.md`.
+- **Проверка.** `CanonicalImplementationsTest`, `*DocumentChangeExecutor*`, `*OScriptLibraryScanner*`,
+  `ArchitectureTest`, `SourceImportsTest` (55 тестов), `javadoc`, `spotlessCheck` зелёные.

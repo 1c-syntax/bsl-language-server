@@ -154,6 +154,10 @@ class CanonicalImplementationsTest {
         Pattern.compile("for \\(var \\w+ : [\\w.()]*getMethods\\(\\)\\) \\{\\s*(var \\w+ = [^;]*;\\s*)?"
           + "if \\(Ranges\\.containsPosition\\("),
         Set.of()),
+      new Case("@Slf4j (Lombok, поле LOGGER из lombok.config)",
+        // журнал заводится аннотацией; ArchUnit ручной логгер не отличит — Lombok порождает тот же вызов
+        Pattern.compile("LoggerFactory\\.getLogger\\("),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

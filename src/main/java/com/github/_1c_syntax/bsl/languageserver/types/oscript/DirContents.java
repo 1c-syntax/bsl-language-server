@@ -21,9 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.oscript;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -50,6 +49,7 @@ import java.util.Map;
  * @param osFiles   {@code .os}-файлы непосредственно в каталоге
  * @param libConfig путь к {@code lib.config}, если он есть в каталоге, иначе {@code null}
  */
+@Slf4j
 record DirContents(Map<String, Path> subdirs, List<Path> osFiles, @Nullable Path libConfig) {
 
   /** Имя файла-манифеста OneScript-библиотеки. */
@@ -59,8 +59,6 @@ record DirContents(Map<String, Path> subdirs, List<Path> osFiles, @Nullable Path
 
   /** Пустое содержимое (для отсутствующих/нечитаемых каталогов). */
   static final DirContents EMPTY = new DirContents(Map.of(), List.of(), null);
-
-  private static final Logger LOGGER = LoggerFactory.getLogger(DirContents.class);
 
   /**
    * Прочитать каталог за один листинг.
