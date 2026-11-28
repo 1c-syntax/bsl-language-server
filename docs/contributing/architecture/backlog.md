@@ -192,8 +192,9 @@
      destroy-колбэки не вызовутся. Нужна проверка гонки и порядок «снять регистрацию → снести».
   2. `EhCacheAdapter.put` отдаёт Ehcache `null` (тот бросает NPE), `get(key, loader)` может вызвать
      загрузчик дважды; единственный пользователь — кэш опечаток.
-  3. `ContextPropagatingExecutorService.shutdown` ждёт завершения (до 30 с) вопреки контракту
-     `ExecutorService`; это destroy-метод шести пулов рабочей области.
+  3. **Рассмотрено и отклонено:** `ContextPropagatingExecutorService.shutdown` ждёт завершения
+     (до 30 с) вопреки контракту `ExecutorService` — это мягкий останов destroy-метода пулов
+     рабочей области: без ожидания задачи пула переживали бы уничтожение её бинов.
   4. `AbstractMethodComplexityCodeLensSupplier.resolve` распаковывает сложность метода без
      умолчания — при одноимённых методах возможен NPE.
   5. `TestRunnerAdapter` запускает внешний процесс внутри `computeIfAbsent`; `RunAllTests` и
