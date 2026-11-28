@@ -63,6 +63,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -216,6 +218,25 @@ class ServerContextTest extends AbstractServerContextAwareTest {
       populating.get(30, TimeUnit.SECONDS);
     }
     verify(reporter).tick();
+  }
+
+  @Test
+  void populationActivityCountsTheSameEntriesItUsesToFindTheOldestFile(@TempDir Path root) {
+    var activeFiles = spy(new ConcurrentHashMap<URI, Long>());
+    var now = System.nanoTime();
+    activeFiles.put(root.resolve("Oldest.bsl").toUri(), now - TimeUnit.SECONDS.toNanos(2));
+    activeFiles.put(root.resolve("Latest.bsl").toUri(), now);
+    var observed = Set.copyOf(activeFiles.entrySet());
+    doAnswer(invocation -> {
+      activeFiles.clear();
+      return observed;
+    }).when(activeFiles).entrySet();
+
+    String description = ReflectionTestUtils.invokeMethod(ServerContext.class, "describeActiveFile",
+      activeFiles, root, "%s|%d|%d");
+
+    assertThat(description).startsWith("Oldest.bsl|").endsWith("|2");
+    assertThat(activeFiles.size()).isZero();
   }
 
   @Test
@@ -423,8 +444,33 @@ class ServerContextTest extends AbstractServerContextAwareTest {
   }
 
   @Test
-  void interruptedPopulationKeepsWorkersTrackedUntilTheyFinish() {
+  void interruptedPopulationKeepsWorkersTrackedUntilTheyFinish() throws Exception {
     initServerContext(PATH_TO_METADATA, false);
+    var executorField = "populateContextExecutor";
+    var originalExecutor = (ExecutorService) ReflectionTestUtils.getField(context, executorField);
+    var controlledExecutor = mock(ExecutorService.class);
+    var getEntered = new CountDownLatch(2);
+    doAnswer(invocation -> {
+      var submitted = originalExecutor.submit(invocation.<Runnable>getArgument(0));
+      var observed = mock(Future.class);
+      doAnswer(ignored -> {
+        getEntered.countDown();
+        return submitted.get();
+      }).when(observed).get();
+      return observed;
+    }).when(controlledExecutor).submit(ArgumentMatchers.any(Runnable.class));
+
+    ReflectionTestUtils.setField(context, executorField, controlledExecutor);
+    try {
+      assertInterruptedPopulationWaitsForWorker(getEntered);
+    } finally {
+      ReflectionTestUtils.setField(context, executorField, originalExecutor);
+    }
+  }
+
+  private void assertInterruptedPopulationWaitsForWorker(CountDownLatch getEntered) throws InterruptedException {
+    var backgroundWork = ReflectionTestUtils.getField(context, "backgroundWork");
+    var stopLock = (ReentrantReadWriteLock) ReflectionTestUtils.getField(backgroundWork, "lock");
     var file = new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE);
     var lock = (ReentrantReadWriteLock) context.getDocumentLock(Absolute.uri(file.toURI()));
     var failure = new AtomicReference<RuntimeException>();
@@ -444,10 +490,10 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     try {
       await().atMost(Duration.ofSeconds(10)).until(lock::hasQueuedThreads);
       population.interrupt();
+      assertThat(getEntered.await(10, TimeUnit.SECONDS)).isTrue();
       stopping = CompletableFuture.runAsync(context::stopBackgroundWork);
-      await().atMost(Duration.ofSeconds(10)).until(context::isBackgroundWorkStopped);
-      assertThat(stopping).failsWithin(200, TimeUnit.MILLISECONDS)
-        .withThrowableOfType(java.util.concurrent.TimeoutException.class);
+      await().atMost(Duration.ofSeconds(10)).until(stopLock::hasQueuedThreads);
+      assertThat(stopping).isNotDone();
     } finally {
       lock.writeLock().unlock();
       var stoppingToAwait = stopping;

@@ -47,6 +47,8 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DocumentChangeExecutorTest {
@@ -131,6 +133,40 @@ class DocumentChangeExecutorTest {
 
     assertThatThrownBy(() -> waiter.get(5, TimeUnit.SECONDS)).isInstanceOf(CancellationException.class);
     assertThat(executor.awaitLatest()).isCancelled();
+    assertThat(listenerCalls).hasValue(0);
+    verify(documentContext, never()).getContent();
+  }
+
+  @Test
+  void stoppedWorkspaceDoesNotAccumulateAQueuedDeltaOnPendingContent() throws Exception {
+    executor.shutdown();
+    assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+
+    var accumulating = new CompletableFuture<Void>();
+    var release = new CompletableFuture<Void>();
+    var appliedDeltas = new AtomicInteger();
+    executor = new DocumentChangeExecutor(documentContext, (base, changes) -> {
+      if (appliedDeltas.incrementAndGet() == 1) {
+        accumulating.complete(null);
+        release.join();
+      }
+      return apply(base, changes);
+    }, listener, "test");
+
+    CompletableFuture<Void> discarded;
+    executor.submit(1, List.of(new TextDocumentContentChangeEvent("first")));
+    try {
+      accumulating.get(5, TimeUnit.SECONDS);
+      executor.submit(2, List.of(new TextDocumentContentChangeEvent("discarded")));
+      discarded = executor.awaitLatest();
+      assertThat(discarded).isNotDone();
+      backgroundWork.requestStop();
+    } finally {
+      release.complete(null);
+    }
+
+    assertThatThrownBy(() -> discarded.get(5, TimeUnit.SECONDS)).isInstanceOf(CancellationException.class);
+    assertThat(appliedDeltas).hasValue(1);
     assertThat(listenerCalls).hasValue(0);
   }
 

@@ -238,21 +238,29 @@ public final class DocumentChangeExecutor {
       return;
     }
 
+    var context = documentContext.getServerContext();
     try {
-      var baseContent = pendingContent == null ? documentContext.getContent() : pendingContent;
-      pendingContent = changeApplier.apply(baseContent, task.contentChanges);
-      pendingVersion = task.version;
+      var admitted = context.runBackgroundWork(() -> {
+        var baseContent = pendingContent == null ? documentContext.getContent() : pendingContent;
+        pendingContent = changeApplier.apply(baseContent, task.contentChanges);
+        pendingVersion = task.version;
+      });
+      if (admitted) {
+        return;
+      }
+      changesCancelled = true;
     } catch (Exception e) {
       LOGGER.error("Error while accumulating document change task: {}", e.getMessage(), e);
-      pendingContent = null;
-      pendingVersion = -1;
-      if (documentContext.getServerContext().isBackgroundWorkStopped()) {
+      if (context.isBackgroundWorkStopped()) {
         changesCancelled = true;
       } else {
         latestAppliedVersion.accumulateAndGet(task.version, Math::max);
       }
-      completeWaiters();
     }
+
+    pendingContent = null;
+    pendingVersion = -1;
+    completeWaiters();
   }
 
   /**

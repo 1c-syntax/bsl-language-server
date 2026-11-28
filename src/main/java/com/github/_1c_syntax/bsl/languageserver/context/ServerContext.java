@@ -72,6 +72,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 
 /**
  * Контекст сервера - центральное хранилище информации о рабочей области.
@@ -427,15 +428,22 @@ public class ServerContext {
   }
 
   private static String describeActiveFile(Map<URI, Long> activeFiles, @Nullable Path root, String pattern) {
-    var oldest = activeFiles.entrySet().stream().min(Map.Entry.comparingByValue());
-    if (oldest.isEmpty()) {
+    Map.@Nullable Entry<URI, Long> oldest = null;
+    var activeCount = 0;
+    for (var active : activeFiles.entrySet()) {
+      activeCount++;
+      if (oldest == null || active.getValue() < oldest.getValue()) {
+        oldest = active;
+      }
+    }
+    if (oldest == null) {
       return "";
     }
-    var active = oldest.orElseThrow();
-    var path = Path.of(active.getKey());
+
+    var path = Path.of(oldest.getKey());
     var display = root != null && path.startsWith(root) ? root.relativize(path) : path;
-    var seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - active.getValue());
-    return pattern.formatted(display, seconds, activeFiles.size());
+    var seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - oldest.getValue());
+    return pattern.formatted(display, seconds, activeCount);
   }
 
   public Map<URI, DocumentContext> getDocuments() {
@@ -624,6 +632,18 @@ public class ServerContext {
    */
   public boolean runBackgroundWork(Runnable work) {
     return backgroundWork.run(work);
+  }
+
+  /**
+   * Выполнить работу с результатом под тем же допуском, который ждёт остановка области.
+   *
+   * @param work работа, получившая допуск.
+   * @param onStopped результат или исключение при отказе в допуске, вычисляются вне блокировки.
+   * @param <T> результат работы.
+   * @return результат работы либо результат отказа в допуске.
+   */
+  public <T extends @Nullable Object> T callBackgroundWork(Supplier<T> work, Supplier<T> onStopped) {
+    return backgroundWork.call(work, onStopped);
   }
 
   /** Запретить новую фоновую работу и сообщить об отмене уже запущенной. */

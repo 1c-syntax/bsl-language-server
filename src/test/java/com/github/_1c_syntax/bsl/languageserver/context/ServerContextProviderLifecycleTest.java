@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -183,13 +184,14 @@ class ServerContextProviderLifecycleTest {
       provider.removeWorkspace(formerPrimary);
       return true;
     }).when(retired).isBackgroundWorkStopped();
-    doAnswer(invocation -> {
-      invocation.getArgument(0, Runnable.class).run();
-      return true;
-    }).when(remaining).runBackgroundWork(any(Runnable.class));
+    doAnswer(invocation -> invocation.<Supplier<Boolean>>getArgument(0).get())
+      .when(remaining).callBackgroundWork(any(), any());
     var opened = new AtomicReference<ServerContext>();
     try {
-      provider.runDocumentOpen(URI.create("untitled:DuringPrimaryChange"), opened::set);
+      provider.runDocumentOpen(URI.create("untitled:DuringPrimaryChange"), target -> {
+        opened.set(target);
+        return true;
+      });
 
       assertThat(opened.get()).isSameAs(remaining);
     } finally {

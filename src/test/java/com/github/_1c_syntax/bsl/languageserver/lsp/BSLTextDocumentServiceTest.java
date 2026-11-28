@@ -112,6 +112,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.GenericApplicationListener;
 import org.springframework.context.event.SmartApplicationListener;
 import org.springframework.core.Ordered;
+import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.io.File;
@@ -131,6 +132,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -168,6 +170,8 @@ class BSLTextDocumentServiceTest {
 
   @Autowired
   private BSLTextDocumentService textDocumentService;
+  @MockitoSpyBean(name = "textDocumentServiceExecutor")
+  private AsyncTaskExecutor textRequestExecutor;
   @Autowired
   private BSLWorkspaceService workspaceService;
   @Autowired
@@ -350,6 +354,57 @@ class BSLTextDocumentServiceTest {
 
     assertThatThrownBy(() -> hover.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(CancellationException.class);
     assertThat(context.getDocuments()).isEmpty();
+  }
+
+  @Test
+  void didOpenRetriesInFallbackWhenWorkspaceStopsDuringLockWait() throws IOException {
+    var item = getTextDocumentItem();
+    var uri = Absolute.uri(item.getUri());
+    var retiring = serverContextProvider.getServerContext(uri).orElseThrow();
+    var folder = new WorkspaceFolder(retiring.getWorkspaceUri().toString(), "test-workspace");
+    var lock = (ReentrantReadWriteLock) retiring.getDocumentLock(uri);
+
+    CompletableFuture<Void> opening;
+    CompletableFuture<Void> removal;
+    lock.writeLock().lock();
+    try {
+      opening = CompletableFuture.runAsync(() -> textDocumentService.didOpen(new DidOpenTextDocumentParams(item)));
+      await().atMost(Duration.ofSeconds(10)).until(lock::hasQueuedThreads);
+
+      removal = CompletableFuture.runAsync(() -> serverContextProvider.removeWorkspaceKeepingFallback(folder));
+      await().atMost(Duration.ofSeconds(10)).until(retiring::isBackgroundWorkStopped);
+    } finally {
+      lock.writeLock().unlock();
+    }
+
+    assertThat(opening).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(removal).succeedsWithin(Duration.ofSeconds(10));
+    var opened = serverContextProvider.getDocumentUnsafe(item.getUri()).orElseThrow();
+    assertThat(opened.getServerContext().getWorkspaceUri()).isEqualTo(ServerContextProvider.DEFAULT_WORKSPACE_URI);
+    assertThat(opened.getVersion()).isEqualTo(item.getVersion());
+    assertThat(retiring.getDocuments()).isEmpty();
+  }
+
+  @Test
+  void aQueuedEditorRequestIsCancelledAfterWorkspaceRemoval() throws IOException {
+    var item = getTextDocumentItem();
+    textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+    var context = serverContextProvider.getDocumentUnsafe(item.getUri()).orElseThrow().getServerContext();
+    var folder = new WorkspaceFolder(context.getWorkspaceUri().toString(), "test-workspace");
+
+    var queued = new CompletableFuture<Runnable>();
+    doAnswer(invocation -> {
+      queued.complete(invocation.getArgument(0, Runnable.class));
+      return null;
+    }).when(textRequestExecutor).execute(any(Runnable.class));
+    var hover = textDocumentService.hover(new HoverParams(getTextDocumentIdentifier(), new Position(0, 0)));
+    assertThat(queued).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(hover).isNotDone();
+
+    serverContextProvider.removeWorkspace(folder);
+    queued.join().run();
+
+    assertThatThrownBy(() -> hover.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(CancellationException.class);
   }
 
   /**

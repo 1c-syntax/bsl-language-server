@@ -48,7 +48,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Провайдер контекстов сервера для мульти-workspace окружения.
@@ -327,9 +327,9 @@ public class ServerContextProvider {
    * Открыть документ в работающей области и удержать её до завершения открытия.
    *
    * @param documentUri нормализованный URI документа
-   * @param open действие открытия в выбранном контексте
+   * @param open открытие в выбранном контексте, возвращает false для повторного выбора
    */
-  public void runDocumentOpen(URI documentUri, Consumer<ServerContext> open) {
+  public void runDocumentOpen(URI documentUri, Predicate<ServerContext> open) {
     while (true) {
       var primaryUri = primaryWorkspaceUri.get();
       var context = Optional.ofNullable(documentIndex.get(documentUri))
@@ -345,7 +345,7 @@ public class ServerContextProvider {
       }
 
       var target = context.get();
-      if (target.runBackgroundWork(() -> open.accept(target))) {
+      if (target.callBackgroundWork(() -> open.test(target), () -> false)) {
         return;
       }
     }

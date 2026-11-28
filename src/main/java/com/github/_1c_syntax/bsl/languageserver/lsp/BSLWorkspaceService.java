@@ -316,35 +316,27 @@ public class BSLWorkspaceService implements WorkspaceService {
   }
 
   /**
-   * Перечитывает документ с диска и освобождает его вторичные данные под верхнеуровневым
-   * локом документа — как в остальных писателях (didOpen, {@code DocumentChangeExecutor},
-   * MCP): перестроение и синхронная переиндексация ссылок по событию rebuild не должны
-   * пересекаться с конкурентными читателями/писателями этого документа.
-   *
-   * @param context         контекст сервера
-   * @param documentContext контекст документа
-   */
-  private static void rebuildAndClearUnderLock(ServerContext context, DocumentContext documentContext) {
-    var lock = context.getDocumentLock(documentContext.getUri());
-    lock.writeLock().lock();
-    try {
-      context.rebuildDocument(documentContext);
-      context.tryClearDocument(documentContext);
-    } finally {
-      lock.writeLock().unlock();
-    }
-  }
-
-  /**
-   * Перечитывает документ с диска, а если файла к этому времени уже нет — убирает документ из
-   * контекста, как при удалении файла. Удаление идёт вне лока документа: оно снимает и сам лок.
+   * Перечитывает документ под блокировкой, если обработка уведомлений ещё не остановлена.
+   * Если файл пропал, удаляет документ после освобождения блокировки: удаление снимает и сам лок.
    *
    * @param context         контекст сервера
    * @param uri             URI документа
    * @param documentContext контекст документа
    */
   private static void rebuildOrRemove(ServerContext context, URI uri, DocumentContext documentContext) {
-    rebuildAndClearUnderLock(context, documentContext);
+    var lock = context.getDocumentLock(documentContext.getUri());
+    lock.writeLock().lock();
+    try {
+      if (context.isBackgroundWorkStopped()) {
+        return;
+      }
+
+      context.rebuildDocument(documentContext);
+      context.tryClearDocument(documentContext);
+    } finally {
+      lock.writeLock().unlock();
+    }
+
     if (isGone(toFile(uri))) {
       removeDocument(context, uri, documentContext);
     }

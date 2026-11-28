@@ -21,8 +21,12 @@
  */
 package com.github._1c_syntax.bsl.languageserver.context;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Допуск фоновой работы, её остановка и состояние очистки одной рабочей области.
@@ -41,20 +45,30 @@ final class WorkspaceBackgroundWork {
   }
 
   boolean run(Runnable work) {
+    return withAdmission(work, runnable -> {
+      runnable.run();
+      return true;
+    }, () -> false);
+  }
+
+  <T extends @Nullable Object> T call(Supplier<T> work, Supplier<T> onStopped) {
+    return withAdmission(work, Supplier::get, onStopped);
+  }
+
+  private <W, T extends @Nullable Object> T withAdmission(W work, Function<W, T> execute, Supplier<T> onStopped) {
     // Блокировку на запись берёт только остановка. Пока она идёт, новый вызов не допускается.
     if (stopped || !lock.readLock().tryLock()) {
-      return false;
+      return onStopped.get();
     }
 
     try {
-      if (stopped) {
-        return false;
+      if (!stopped) {
+        return execute.apply(work);
       }
-      work.run();
-      return true;
     } finally {
       lock.readLock().unlock();
     }
+    return onStopped.get();
   }
 
   void requestStop() {

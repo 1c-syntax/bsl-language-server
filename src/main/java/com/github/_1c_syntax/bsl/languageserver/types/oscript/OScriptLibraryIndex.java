@@ -122,7 +122,7 @@ public class OScriptLibraryIndex {
       return;
     }
     try {
-      reindex(serverContext);
+      serverContext.runBackgroundWork(() -> reindex(serverContext));
     } catch (RuntimeException e) {
       LOGGER.warn("OScript library indexing failed for workspace {}", workspaceUri, e);
     }

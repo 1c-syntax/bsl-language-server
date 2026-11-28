@@ -152,6 +152,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -730,6 +731,10 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
       var lock = serverContext.getDocumentLock(uri).writeLock();
       lock.lock();
       try {
+        if (serverContext.isBackgroundWorkStopped()) {
+          return false;
+        }
+
         WorkspaceContextHolder.run(serverContext.getWorkspaceUri(), () -> {
           var documentContext = serverContext.addDocument(uri);
           documentExecutors.computeIfAbsent(new DocumentKey(serverContext, uri), key ->
@@ -747,6 +752,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
             validate(documentContext);
           }
         });
+        return true;
       } finally {
         lock.unlock();
       }
@@ -1147,7 +1153,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     return withFreshDocumentContextInternal(documentContext, supplier);
   }
 
-  private <T> CompletableFuture<T> withFreshDocumentContextInternal(
+  private <T extends @Nullable Object> CompletableFuture<T> withFreshDocumentContextInternal(
     DocumentContext documentContext,
     Supplier<T> supplier
   ) {
@@ -1165,21 +1171,32 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
         taskExecutor,
         cancelChecker -> {
           cancelChecker.checkCanceled();
-          var lock = serverContext.getDocumentLock(documentContext.getUri());
-          lock.readLock().lock();
-          try (var workspaceContext = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
-            return supplier.get();
-          } catch (DocumentContentUnavailableException e) {
-            // Посреди вычисления текст не пропадёт: didClose освобождает его под блокировкой
-            // записи. Но запрос мог начаться уже после закрытия документа, а ему нужен текст.
-            // Запросам, которым текст не нужен (иерархии по закрытым файлам), это не мешает.
-            throw toResponseError(serverContext, documentContext, e);
-          } finally {
-            lock.readLock().unlock();
-          }
+          return serverContext.callBackgroundWork(
+            () -> readInWorkspace(serverContext, documentContext, supplier),
+            () -> {
+              throw new CancellationException("Workspace has been stopped");
+            }
+          );
         }
       )
     );
+  }
+
+  private static <T extends @Nullable Object> T readInWorkspace(ServerContext serverContext,
+                                                               DocumentContext documentContext,
+                                                               Supplier<T> supplier) {
+    var lock = serverContext.getDocumentLock(documentContext.getUri()).readLock();
+    lock.lock();
+    try (var workspaceContext = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
+      return supplier.get();
+    } catch (DocumentContentUnavailableException e) {
+      // Посреди вычисления текст не пропадёт: didClose освобождает его под блокировкой
+      // записи. Но запрос мог начаться уже после закрытия документа, а ему нужен текст.
+      // Запросам, которым текст не нужен (иерархии по закрытым файлам), это не мешает.
+      throw toResponseError(serverContext, documentContext, e);
+    } finally {
+      lock.unlock();
+    }
   }
 
   /**

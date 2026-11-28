@@ -75,6 +75,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -334,6 +335,36 @@ class BSLWorkspaceServiceTest {
 
     // then
     assertThat(ctx.getDocument(uri)).isNull();
+  }
+
+  @Test
+  void stoppedWorkspaceSkipsChangedFileThatWasWaitingForDocumentLock() throws IOException {
+    var file = createTestFile("test_changed_while_stopping.bsl");
+    var uri = Absolute.uri(file.toURI());
+    var context = workspaceServerContext();
+    var document = context.addDocument(uri);
+    context.rebuildDocument(document);
+    context.tryClearDocument(document);
+    var lock = (ReentrantReadWriteLock) context.getDocumentLock(uri);
+    CompletableFuture<Void> stopping = null;
+
+    lock.writeLock().lock();
+    try {
+      workspaceService.didChangeWatchedFiles(new DidChangeWatchedFilesParams(List.of(
+        new FileEvent(uri.toString(), FileChangeType.Changed)
+      )));
+      await().atMost(Duration.ofSeconds(10)).until(lock::hasQueuedThreads);
+      FileUtils.delete(file);
+      stopping = CompletableFuture.runAsync(context::stopBackgroundWork);
+      await().atMost(Duration.ofSeconds(10)).until(context::isBackgroundWorkStopped);
+    } finally {
+      lock.writeLock().unlock();
+      if (stopping != null) {
+        assertThat(stopping).succeedsWithin(Duration.ofSeconds(10));
+      }
+    }
+
+    assertThat(context.getDocument(uri)).isSameAs(document);
   }
 
   /** Открытым документом владеет клиент: пропажа файла при изменении его не выгружает. */
