@@ -271,7 +271,7 @@ public class SymbolTypeIndex {
    * @return объединённый тип; пустой набор, если оба источника пусты.
    */
   public TypeSet getReturnTypes(MethodSymbol method, TypeSet inferred) {
-    return combine(getDeclaredReturnTypes(method), inferred);
+    return ReturnTypeCombiner.combine(getDeclaredReturnTypes(method), inferred);
   }
 
   /**
@@ -303,7 +303,7 @@ public class SymbolTypeIndex {
 
     /** @return точный тип из этих источников по правилам объединения индекса. */
     public TypeSet types() {
-      return combine(declared, inferred);
+      return ReturnTypeCombiner.combine(declared, inferred);
     }
   }
 
@@ -347,40 +347,9 @@ public class SymbolTypeIndex {
     if (remembered != null && remembered.declared() == declared && remembered.inferred() == inferred) {
       return remembered.value();
     }
-    var value = combine(declared, inferred);
+    var value = ReturnTypeCombiner.combine(declared, inferred);
     combinedReturnTypes.put(method, new CombinedReturnTypes(declared, inferred, value));
     return value;
-  }
-
-  /**
-   * Соединяет объявленное описанием значение с выведенным по телу.
-   * <p>
-   * За описанием остаётся состав элементов: у {@code Массив из Число} из комментария он
-   * точнее собранного по телу, — поэтому названный в описании тип вычитается из
-   * выведенного. Но вычитание уносит ссылку со всеми её декорациями, включая поля, а их
-   * описание перечисляет редко: у функции с описанием «Структура» состав ключей, собранный
-   * из {@code Вставить}, пропадал целиком. Поля возвращаются — и жадные, и ленивые.
-   *
-   * @param declared объявленное в описании метода.
-   * @param inferred выведенное по телу.
-   * @return значение метода.
-   */
-  private static TypeSet combine(TypeSet declared, TypeSet inferred) {
-    var extra = inferred;
-    for (var ref : declared.refs()) {
-      extra = extra.without(ref);
-    }
-    var result = declared.union(extra);
-    for (var ref : declared.refs()) {
-      // Карта берётся сырой. getLocalFields склеил бы её с ленивыми полями, а склейка их
-      // форсирует: у рекурсивных и `см.`-типов источник ведёт обратно сюда же, и разворот
-      // пошёл бы вглубь на ровном месте.
-      var eager = inferred.localFields().get(ref);
-      if (eager != null && !eager.isEmpty()) {
-        result = result.withFields(ref, eager);
-      }
-    }
-    return result;
   }
 
   /**
