@@ -5,7 +5,7 @@
 
 Syntax Assistant prohibits calls to &AtServer form methods from certain client event handlers. Such calls pass control and the form context to the server.
 
-The diagnostic reports direct, unqualified calls to local form methods when compilation contexts confirm a client-to-server transition. It identifies events from handler bindings in managed form metadata.
+The diagnostic identifies events from handler bindings in managed form metadata. It reports direct calls to local form methods when compilation contexts confirm a client-to-server transition. For a call through `ThisObject` or its synonym `ThisForm`, type resolution must identify the current form's platform property and an exported method of the same module. Calls through variables and chained receivers fall outside this check.
 
 | Event owner | Checked events |
 | --- | --- |
@@ -28,11 +28,11 @@ The managed form's metadata binds BeforeWrite to CheckBeforeWrite.
 ```bsl
 &AtClient
 Procedure CheckBeforeWrite(Cancel, WriteParameters)
-    UpdateAttributesAtServer(); // Prohibited contextual server call.
+    ThisObject.UpdateAttributesAtServer(); // Prohibited contextual server call.
 EndProcedure
 
 &AtServer
-Procedure UpdateAttributesAtServer()
+Procedure UpdateAttributesAtServer() Export
     // Work with form attributes.
 EndProcedure
 ```
@@ -44,4 +44,6 @@ If the logic only needs explicit parameters and can run outside the form context
 * 1C:Enterprise 8.3.27.1786 and 8.5.1.1423 Syntax Assistant, the event entries listed above.
 * [1C:Enterprise Developer Guide, Syntax Assistant and form module sections](https://1c-dn.com/library/tutorials/1c_enterprise_developer_guide_8_3_27/)
 * [Server call checking in event handlers (Russian)](https://its.1c.ru/db/pubv8devui/content/282/hdoc)
+* [Requirements for exported server methods in forms (Russian)](https://its.1c.ru/db/content/metod8dev/src/developers/platform/metod/i8105293.htm)
+* [GitHub #46](https://github.com/artbear/stat-analyse-bsl-sonar/issues/46)
 * [GitHub #545](https://github.com/1c-syntax/bsl-language-server/issues/545), [#3473](https://github.com/1c-syntax/bsl-language-server/issues/3473), [#3852](https://github.com/1c-syntax/bsl-language-server/issues/3852)

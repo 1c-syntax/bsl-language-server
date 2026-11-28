@@ -29,9 +29,13 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticS
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
+import com.github._1c_syntax.bsl.languageserver.types.DereferenceLocator;
+import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
 import com.github._1c_syntax.bsl.languageserver.types.model.Availability;
+import com.github._1c_syntax.bsl.languageserver.types.registry.FormTypesProvider;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
+import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.TerminalSymbolNode;
 import com.github._1c_syntax.bsl.mdo.Form;
 import com.github._1c_syntax.bsl.mdo.storage.form.FormElementType;
 import com.github._1c_syntax.bsl.mdo.storage.form.FormEventHandler;
@@ -41,6 +45,8 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.CaseInsensitivePattern;
 import lombok.RequiredArgsConstructor;
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.tree.TerminalNode;
 import org.eclipse.lsp4j.Diagnostic;
 import org.jspecify.annotations.Nullable;
 
@@ -106,6 +112,7 @@ public class ServerCallsInFormEventsDiagnostic extends AbstractListenerDiagnosti
   }
 
   private final CompilationContextResolver compilationContextResolver;
+  private final TypeService typeService;
   private Map<String, RestrictedEvent> eventsByHandler = Map.of();
   private boolean legacyEvent;
   private @Nullable RestrictedEvent boundEvent;
@@ -157,11 +164,42 @@ public class ServerCallsInFormEventsDiagnostic extends AbstractListenerDiagnosti
       });
   }
 
+  @Override
+  public void enterMethodCall(BSLParser.MethodCallContext ctx) {
+    var event = boundEvent;
+    var name = ctx.methodName() == null ? null : ctx.methodName().IDENTIFIER();
+    if (event == null || name == null || !hasUniqueDeclaration(name.getText())) {
+      return;
+    }
+    var dereference = DereferenceLocator.locate(name);
+    if (dereference == null || !(dereference.getLeft() instanceof TerminalSymbolNode left)
+      || !(left.getRepresentingAst() instanceof TerminalNode receiver)) {
+      return;
+    }
+    var receivers = typeService.accessTargetsAt(documentContext, receiver, null);
+    if (receivers.size() != 1 || !FormTypesProvider.isCurrentFormProperty(receivers.getFirst().descriptor())) {
+      return;
+    }
+    var owner = receivers.getFirst().owner();
+    var targets = typeService.accessTargetsAt(documentContext, name, null);
+    if (owner == null || targets.size() != 1 || !owner.equals(targets.getFirst().owner())) {
+      return;
+    }
+    if (targets.getFirst().descriptor().getSourceSymbol().orElse(null) instanceof MethodSymbol method
+      && method.getOwner().getUri().equals(documentContext.getUri())
+      && method.getCompilerDirectiveKind().orElse(null) == CompilerDirectiveKind.AT_SERVER
+      && isServerTransition(ctx, method, event)) {
+      var qualifiedName = receiver.getText() + "." + name.getText();
+      var message = info.getResourceString("qualifiedContextServerCallMessage", event.name(), qualifiedName);
+      diagnosticStorage.addDiagnostic(Ranges.create(receiver.getSymbol(), ctx.getStop()), message);
+    }
+  }
+
   private boolean hasUniqueDeclaration(String methodName) {
     return compilationContextResolver.declarations(documentContext).getOrDefault(methodName, List.of()).size() == 1;
   }
 
-  private boolean isServerTransition(BSLParser.GlobalMethodCallContext call, MethodSymbol method, RestrictedEvent event) {
+  private boolean isServerTransition(ParserRuleContext call, MethodSymbol method, RestrictedEvent event) {
     var caller = compilationContextResolver.contextAt(documentContext, Ranges.create(call).getStart());
     var declaration = compilationContextResolver.declarationContexts(method);
     if (caller.isEmpty() || declaration.isEmpty()) {

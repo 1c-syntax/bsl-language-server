@@ -83,6 +83,30 @@ class ServerCallsInFormEventsDiagnosticTest extends AbstractDiagnosticTest<Serve
     assertThat(diagnostics, true).hasRange(29, 4, 29, 26);
   }
 
+  @Test
+  void checksQualifiedCallsOnlyForTheCurrentForm() throws IOException {
+    initServerContext(METADATA.toRealPath());
+    var text = getText("ServerCallsInFormEventsDiagnosticQualified");
+    var document = TestUtils.getDocumentContext(FORM_MODULE.toRealPath().toUri(), text, context);
+
+    var diagnostics = getDiagnostics(document);
+
+    assertThat(diagnostics).hasSize(4);
+    assertThat(diagnostics, true)
+      .hasMessageOnRange(
+        "Событие BeforeWrite запрещает контекстный серверный вызов метода текущей формы \"ЭтотОбъект.Вставить\".",
+        2, 4, 2, 34)
+      .hasMessageOnRange(
+        "Событие BeforeWrite запрещает контекстный серверный вызов метода текущей формы \"ThisObject.Прочитать\".",
+        3, 16, 3, 38)
+      .hasMessageOnRange(
+        "Событие BeforeWrite запрещает контекстный серверный вызов метода текущей формы \"ЭтаФорма.Вставить\".",
+        4, 4, 4, 32)
+      .hasMessageOnRange(
+        "Событие BeforeWrite запрещает контекстный серверный вызов метода текущей формы \"ThisForm.Прочитать\".",
+        5, 16, 5, 36);
+  }
+
   /**
    * Основной тест с использованием фикстуры.
    * Проверяет обнаружение всех нарушений в тестовом файле.
