@@ -2373,3 +2373,18 @@ signature help, hover).
   `getEnclosingMethodSymbol` не нарушен.
 - **Проверка.** `documenthighlight`, `*DocumentHighlightProvider*`, `CanonicalImplementationsTest`
   (104 теста), `javadoc`, `spotlessCheck` зелёные.
+
+## Контрольная точка после раунда 139
+
+Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 871 тестовый класс, 6088 тестов.
+
+## Раунд 140. Сторож поиска метода по позиции перебором
+
+Источник — перепроверка после раунда 139: других переборов «метод, чей диапазон содержит позицию»
+в исходниках нет. Прочие циклы по `getMethods()` регистрируют или индексируют все методы.
+
+- **Сделано.** `CanonicalImplementationsTest` — случай `SymbolTree.getMethodSymbolAtPosition /
+  getEnclosingMethodSymbol`: цикл по `getMethods()`, первым делом проверяющий
+  `Ranges.containsPosition`. Образец проверен на прежней версии `SubroutineDocumentHighlightSupplier`
+  (`git show HEAD~1:…`) — совпадает, на текущих исходниках совпадений нет.
+- **Проверка.** `CanonicalImplementationsTest` зелёный.

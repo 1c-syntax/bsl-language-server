@@ -149,6 +149,11 @@ class CanonicalImplementationsTest {
         // «файла документа больше нет на диске» — одно правило для URI вне файловой системы
         Pattern.compile("Files\\.notExists\\("),
         Set.of("lsp/FileUris.java")),
+      new Case("SymbolTree.getMethodSymbolAtPosition / getEnclosingMethodSymbol",
+        // перебор всех методов с проверкой «диапазон содержит позицию»
+        Pattern.compile("for \\(var \\w+ : [\\w.()]*getMethods\\(\\)\\) \\{\\s*(var \\w+ = [^;]*;\\s*)?"
+          + "if \\(Ranges\\.containsPosition\\("),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))
