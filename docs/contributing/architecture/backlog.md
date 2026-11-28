@@ -231,7 +231,8 @@
      документа» у `AnalyzeCommand` от `AnalyzeProjectOnStart` — не расхождение: в CLI нет
      конкурентных писателей, каждый файл обрабатывает один поток, а блокировка в LSP защищает от
      `didOpen` и прочих.
-  6. `MethodSymbolComputer`: три цепочки строителей символа метода с одинаковыми 11 полями.
+  6. ~~`MethodSymbolComputer`: три цепочки строителей символа метода с одинаковыми 11 полями~~ —
+     закрыто, раунд 134.
   7. `SubroutineDocumentHighlightSupplier` ищет метод по позиции и заново находит `sub` в AST мимо
      `SymbolTree`/`Trees` (замена меняет поведение на `sub` с ошибкой в ключевом слове).
   8. `VariableSymbolComputer`: три копии `createDescription`; `getVariableScope` повторяет
