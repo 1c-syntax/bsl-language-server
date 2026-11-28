@@ -27,7 +27,6 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -151,12 +150,7 @@ class PeremTypeCommentInferenceTest extends AbstractServerContextAwareTest {
   }
 
   private TypeSet inferAtMarker(DocumentContext documentContext, String marker, int offsetInMarker) {
-    var content = documentContext.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(documentContext, new Position(line, charInLine + 1));
+    var position = TestUtils.positionOf(documentContext, marker, offsetInMarker + 1);
+    return typeService.expressionTypesAt(documentContext, position);
   }
 }
