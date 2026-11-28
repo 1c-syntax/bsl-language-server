@@ -112,6 +112,8 @@ final class FlowLayout {
   private final Lazy<Set<ParserRuleContext>> callStatements = new Lazy<>(this::findCallStatements);
 
   /** Достижимость для быстрых чтений BSL в пределах версии графа. */
+  // Ключ — множество режимов, а его порядок на доступность вершины не влияет.
+  @SuppressWarnings("java:S6411")
   private final Lazy<Map<Set<ExecutionContext>, Set<CfgVertex>>> bslReachability = new Lazy<>(ConcurrentHashMap::new);
 
   private FlowLayout(
@@ -196,6 +198,10 @@ final class FlowLayout {
     var cached = byContexts.get(contexts);
     return cached != null ? cached : byContexts.computeIfAbsent(Set.copyOf(contexts),
       active -> PreprocessorFlow.of(graph, active).vertices());
+  }
+
+  ControlFlowGraph graph() {
+    return graph;
   }
 
   /**

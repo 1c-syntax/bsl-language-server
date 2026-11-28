@@ -21,10 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
-import com.github._1c_syntax.bsl.languageserver.cfg.ForeachLoopVertex;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
-import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.VariableKind;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.ReturnedLocalFlow.Key;
@@ -40,8 +38,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
@@ -49,7 +45,7 @@ import java.util.function.BooleanSupplier;
 /** Узкие проекции при чтении получателя и их кеш по документу. */
 final class ReceiverReadFlow {
   /** Тип объявленного параметра проверяется отдельно от неизменного графа. */
-  private record LocalReadFacts(@Nullable TypeSet declared, @Nullable Facts facts) {
+  record LocalReadFacts(@Nullable TypeSet declared, @Nullable Facts facts) {
     boolean matches(@Nullable TypeSet current) {
       if (current == null) {
         return declared == null;
@@ -59,38 +55,27 @@ final class ReceiverReadFlow {
     }
   }
 
-  private record LoopSlice(LocalReadFacts read, Optional<Set<ExecutionContext>> contexts) {
-  }
-
-  private static final class LoopRead {
-    private final ForeachLoopVertex loop;
-    private volatile @Nullable LoopSlice facts;
-
-    private LoopRead(ForeachLoopVertex loop) {
-      this.loop = loop;
-    }
-  }
-
   private final VariableFlowAnalyzer analyzer;
   private final ReturnedLocalFlow projections;
+  private final ReceiverLoopReads loopReads;
   /** Окружения независимого локального значения по AST и точному режиму компиляции. */
+  @SuppressWarnings("java:S6411")
   private final Map<URI, Map<Key, LocalReadFacts>> localReadFactsByUri = new ConcurrentHashMap<>();
-  /** Один срез заголовка на параметр, тело и режим. Другие позиции используют факты тела. */
-  private final Map<URI, Map<Key, LoopRead>> loopReadsByUri = new ConcurrentHashMap<>();
 
   ReceiverReadFlow(VariableFlowAnalyzer analyzer, ReturnedLocalFlow projections) {
     this.analyzer = analyzer;
     this.projections = projections;
+    this.loopReads = new ReceiverLoopReads(projections);
   }
 
   void clear(URI uri) {
     localReadFactsByUri.remove(uri);
-    loopReadsByUri.remove(uri);
+    loopReads.clear(uri);
   }
 
   void clear() {
     localReadFactsByUri.clear();
-    loopReadsByUri.clear();
+    loopReads.clear();
   }
 
   static boolean ordinaryRead(FlowLayout layout, ParserRuleContext statement, @Nullable ParserRuleContext use,
@@ -143,44 +128,12 @@ final class ReceiverReadFlow {
 
   @Nullable Facts projectedReadFacts(DocumentContext document, BSLParser.CodeBlockContext body, FlowLayout layout,
     FlowInputs inputs, BooleanSupplier complete, VariableSymbol variable, @Nullable ParserRuleContext readAt) {
-    var vertex = readAt == null ? null : layout.vertexOf(readAt);
-    var whole = independentReadFacts(document, body, layout, inputs, complete, variable,
-      vertex instanceof ForeachLoopVertex);
-    if (whole != null || !(vertex instanceof ForeachLoopVertex loop)) {
+    var loop = ReceiverLoopReads.loopOf(readAt == null ? null : layout.vertexOf(readAt));
+    var whole = independentReadFacts(document, body, layout, inputs, complete, variable, loop != null);
+    if (whole != null || loop == null) {
       return whole;
     }
-    return readLoopProjection(document, body, layout, inputs, complete, variable, loop);
-  }
-
-  private @Nullable Facts readLoopProjection(DocumentContext document, BSLParser.CodeBlockContext body,
-    FlowLayout layout, FlowInputs inputs, BooleanSupplier complete, VariableSymbol variable, ForeachLoopVertex loop) {
-    if (!isBslParameter(document, variable) || inputs.externalDeclaration().test(variable)
-      || inputs.sawMissing().getAsBoolean()) {
-      return null;
-    }
-    var key = new Key(body, variable, inputs.executionContext());
-    var byParameter = loopReadsByUri.computeIfAbsent(document.getUri(), ignored -> new ConcurrentHashMap<>());
-    var slot = byParameter.computeIfAbsent(key, ignored -> new LoopRead(loop));
-    // Не пересчитываем префикс для каждого соседнего цикла: их обслуживает обычный кеш тела.
-    if (slot.loop != loop) {
-      return null;
-    }
-    var declared = inputs.declaredFact().apply(variable);
-    if (inputs.sawMissing().getAsBoolean() || hasDeferredTypes(declared)) {
-      return null;
-    }
-    var contexts = inputs.compilationContexts().apply(body).map(Set::copyOf);
-    var cached = slot.facts;
-    if (cached != null && cached.contexts().equals(contexts) && cached.read().matches(declared)
-      && complete.getAsBoolean() && !inputs.sawMissing().getAsBoolean()) {
-      return cached.read().facts();
-    }
-
-    var result = projections.readParameterBeforeLoop(document, layout, key, loop, inputs, contexts, declared);
-    if (result != null && complete.getAsBoolean() && !inputs.sawMissing().getAsBoolean()) {
-      slot.facts = new LoopSlice(new LocalReadFacts(declared, result), contexts);
-    }
-    return result;
+    return loopReads.read(document, body, layout, inputs, complete, variable, loop);
   }
 
   private @Nullable Facts independentReadFacts(DocumentContext document, BSLParser.CodeBlockContext body,
@@ -198,12 +151,14 @@ final class ReceiverReadFlow {
     return readLocalProjection(document, layout, inputs, complete, key, byLocal, parameter);
   }
 
+  @SuppressWarnings({"java:S6411", "java:S1941"})
   private @Nullable Facts readLocalProjection(DocumentContext document, FlowLayout layout, FlowInputs inputs,
     BooleanSupplier complete, Key key, Map<Key, LocalReadFacts> byLocal, boolean parameter) {
     var existing = byLocal.get(key);
     if (existing != null && existing.facts() == null) {
       return null;
     }
+    // Чтение объявленного типа может отметить неполные входы для следующей проверки.
     var declared = parameter ? inputs.declaredFact().apply(key.variable()) : null;
     if (parameter && inputs.sawMissing().getAsBoolean()) {
       return null;
@@ -217,6 +172,7 @@ final class ReceiverReadFlow {
     return computeIndependentRead(document, layout, inputs, complete, key, byLocal, declared);
   }
 
+  @SuppressWarnings("java:S6411")
   private @Nullable Facts computeIndependentRead(DocumentContext document, FlowLayout layout, FlowInputs inputs,
     BooleanSupplier complete, Key key, Map<Key, LocalReadFacts> byLocal, @Nullable TypeSet declared) {
     var facts = projections.readFacts(document, layout, key, inputs);
@@ -226,11 +182,11 @@ final class ReceiverReadFlow {
     return facts;
   }
 
-  private static boolean hasDeferredTypes(TypeSet declared) {
+  static boolean hasDeferredTypes(TypeSet declared) {
     return FlowSession.hasDeferredType(declared, Collections.newSetFromMap(new IdentityHashMap<>()));
   }
 
-  private static boolean isBslParameter(DocumentContext document, VariableSymbol variable) {
+  static boolean isBslParameter(DocumentContext document, VariableSymbol variable) {
     return document.getFileType() == FileType.BSL && variable.getKind() == VariableKind.PARAMETER;
   }
 

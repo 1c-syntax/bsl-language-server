@@ -21,25 +21,18 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
-import com.github._1c_syntax.bsl.languageserver.cfg.CfgEdge;
 import com.github._1c_syntax.bsl.languageserver.cfg.CfgVertex;
-import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.cfg.PreprocessorFlow;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.VariableKind;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Facts;
-import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.FlowGraph;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayDeque;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -94,7 +87,7 @@ final class ReturnedLocalFlow {
     }
     inputs.activeBodyRead().accept(body);
     var key = new Key(body, variable, inputs.executionContext());
-    return typeBefore(factsForReturn(document, layout, key, inputs, complete), statement, variable);
+    return FlowFactReads.typeBefore(factsForReturn(document, layout, key, inputs, complete), statement, variable);
   }
 
   private @Nullable Facts factsForReturn(DocumentContext document, FlowLayout layout, Key key,
@@ -105,27 +98,25 @@ final class ReturnedLocalFlow {
       session.noteCellInput();
       return cached == null ? session.independentFacts(key) : cached;
     }
-    var graph = analyzer.flowGraph(document, key.body(), inputs);
-    var projection = plan(document, layout, key, inputs, graph, true);
+    var projection = plan(document, layout, key, inputs, true);
     return project(projection, key, inputs, complete);
   }
 
   @Nullable Facts readFacts(DocumentContext document, FlowLayout layout, Key key, FlowInputs inputs) {
-    var graph = analyzer.flowGraph(document, key.body(), inputs);
-    var projection = plan(document, layout, key, inputs, graph, false);
+    var projection = plan(document, layout, key, inputs, false);
     return projection == null ? null : inputs.session().computeBodyFacts(key.body(), projection.pass());
   }
 
   /** Посчитать вход параметра в заголовок обхода по вершинам, от которых он зависит. */
   @Nullable Facts readParameterBeforeLoop(DocumentContext document, FlowLayout layout,
-    Key key, CfgVertex loop, FlowInputs inputs, Optional<Set<ExecutionContext>> contexts, TypeSet declared) {
+    Key key, CfgVertex loop, FlowInputs inputs, @Nullable Set<ExecutionContext> contexts, TypeSet declared) {
     var body = key.body();
-    var graph = analyzer.graphOf(document, body);
-    var compiled = contexts.map(active -> PreprocessorFlow.of(graph, active, document.getFileType())).orElse(null);
+    var graph = layout.graph();
+    var compiled = contexts == null ? null : PreprocessorFlow.of(graph, contexts, document.getFileType());
     if (compiled != null && !compiled.vertices().contains(loop)) {
       return null;
     }
-    var beforeLoop = predecessorsOf(graph, loop, compiled);
+    var beforeLoop = FlowLoopPredecessors.of(layout, loop, compiled);
     var variables = analyzer.variablesOf(document, body, layout, inputs);
     if (!beforeLoop.vertices().contains(graph.getEntryPoint())
       || !supportsParameter(document, key, inputs, variables, beforeLoop.vertices(),
@@ -138,33 +129,11 @@ final class ReturnedLocalFlow {
     return inputs.session().computeBodyFacts(body, pass);
   }
 
-  /** Все входящие переходы, по которым значение может попасть в выбранную вершину. */
-  private static PreprocessorFlow predecessorsOf(ControlFlowGraph graph, CfgVertex vertex,
-                                                 @Nullable PreprocessorFlow compiled) {
-    Set<CfgVertex> vertices = Collections.newSetFromMap(new IdentityHashMap<>());
-    Set<CfgEdge> edges = Collections.newSetFromMap(new IdentityHashMap<>());
-    var pending = new ArrayDeque<CfgVertex>();
-    vertices.add(vertex);
-    pending.add(vertex);
-    while (!pending.isEmpty()) {
-      for (var edge : graph.incomingEdgesOf(pending.removeFirst())) {
-        if (compiled != null && !compiled.edges().contains(edge)) {
-          continue;
-        }
-        edges.add(edge);
-        var source = graph.getEdgeSource(edge);
-        if (vertices.add(source)) {
-          pending.addLast(source);
-        }
-      }
-    }
-    return new PreprocessorFlow(vertices, edges);
-  }
-
   private @Nullable Projection plan(
     DocumentContext document, FlowLayout layout,
-    Key key, FlowInputs inputs, FlowGraph flow, boolean returning
+    Key key, FlowInputs inputs, boolean returning
   ) {
+    var flow = analyzer.flowGraph(document, key.body(), inputs);
     var body = key.body();
     var variables = analyzer.variablesOf(document, body, layout, inputs);
     var graph = flow.graph();
@@ -199,7 +168,7 @@ final class ReturnedLocalFlow {
       && variables.changesByStatement().entrySet().stream().filter(entry -> reachable.test(entry.getKey()))
         .flatMap(entry -> entry.getValue().stream()).noneMatch(change -> change.variable() == variable)
       && IndependentReturnedStructure.closedConditions(variable, vertices, inputs)
-      && !IndependentReturnedStructure.escapes(document, key.body(), variable, reachable, directEscapeOnly);
+      && !FlowArgumentUses.escapes(document, key.body(), variable, reachable, directEscapeOnly);
   }
 
   private static @Nullable Facts project(@Nullable Projection projection, Key key,
@@ -223,8 +192,4 @@ final class ReturnedLocalFlow {
     return statement == null || vertices.contains(layout.vertexOf(statement));
   }
 
-  private static @Nullable TypeSet typeBefore(@Nullable Facts facts, ParserRuleContext statement,
-                                             VariableSymbol variable) {
-    return facts == null ? null : facts.typeBefore(statement, variable);
-  }
 }

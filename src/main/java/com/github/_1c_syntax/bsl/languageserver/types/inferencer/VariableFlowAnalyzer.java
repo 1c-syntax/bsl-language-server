@@ -26,7 +26,6 @@ import com.github._1c_syntax.bsl.languageserver.cfg.CfgBuildOptions;
 import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.cfg.PreprocessorFlow;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
-import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraphIndex;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
@@ -437,48 +436,6 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     @Nullable
     Integer indexOf(VariableSymbol variable) {
       return indexes.get(variable);
-    }
-
-    @Nullable TypeSet typeBefore(ParserRuleContext statement, VariableSymbol variable) {
-      var index = indexOf(variable);
-      return index == null ? null : beforeStatement.getOrDefault(statement, FlowEnvironment.EMPTY).get(index);
-    }
-
-    @Nullable TypeSet typeAt(FlowLayout layout, ParserRuleContext statement, @Nullable ParserRuleContext node,
-      Position usePosition, boolean atDefinition, VariableSymbol variable, FlowInputs inputs) {
-      var before = typeBefore(statement, variable);
-      if (before == null) {
-        return null;
-      }
-      var change = changeOf(statement, variable);
-      var inclusive = node == null
-        ? atDefinition
-        : (change != null && change.definition() && Ranges.containsPosition(node, change.position()));
-      if (!inclusive || change == null) {
-        return narrowedInsideCondition(layout, statement, usePosition, variable, before, inputs);
-      }
-      return change.definition()
-        ? inputs.assigned().at(variable, statement, change.position())
-        : inputs.mutations().apply(variable, change.position(), before);
-    }
-
-    private static TypeSet narrowedInsideCondition(FlowLayout layout, ParserRuleContext statement,
-      Position position, VariableSymbol variable, TypeSet before, FlowInputs inputs) {
-      if (!(statement instanceof BSLParser.ExpressionContext condition) || !layout.isCondition(statement)) {
-        return before;
-      }
-      return inputs.narrowing().narrowBefore(variable, condition, position, before);
-    }
-
-    /** Изменение типа переменной в этом операторе; {@code null}, если его тут нет. */
-    @Nullable
-    Change changeOf(ParserRuleContext statement, VariableSymbol variable) {
-      for (var change : changesByStatement.getOrDefault(statement, List.of())) {
-        if (change.variable() == variable) {
-          return change;
-        }
-      }
-      return null;
     }
   }
 
@@ -959,14 +916,10 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     if (cached != null) {
       return cached;
     }
-    var graph = graphOf(documentContext, body);
+    var graph = controlFlowGraphIndex.graphOf(documentContext, body, CfgBuildOptions.defaults());
     var layout = FlowLayout.of(graph, body);
     var previous = byBody.putIfAbsent(body, layout);
     return previous == null ? layout : previous;
-  }
-
-  ControlFlowGraph graphOf(DocumentContext document, CodeBlockContext body) {
-    return controlFlowGraphIndex.graphOf(document, body, CfgBuildOptions.defaults());
   }
 
   /** Общая часть обоих входов: проверки применимости и чтение окружения. */
@@ -997,7 +950,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
     }
     var facts = factsOf(documentContext, body, layout, inputs, sharedRoot, read, useStatement);
-    return facts.typeAt(layout, useStatement, useNode, usePosition, atDefinition, variable, inputs);
+    return FlowFactReads.typeAt(facts, layout, useStatement, useNode, usePosition, atDefinition, variable, inputs);
   }
 
   /**
@@ -1042,6 +995,8 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     return computeAndPublish(documentContext, body, layout, inputs, byBody, sharedRoot);
   }
 
+  // Факты принадлежат конкретному узлу дерева и режиму.
+  @SuppressWarnings("java:S6411")
   private @Nullable Map<BSLParser.CodeBlockContext, Facts> bodyFactsCache(DocumentContext documentContext,
                                                                        FlowInputs inputs) {
     if (!inputs.cacheable()) {

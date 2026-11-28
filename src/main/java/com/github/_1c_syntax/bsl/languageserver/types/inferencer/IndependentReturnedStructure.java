@@ -32,7 +32,6 @@ import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionN
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.jspecify.annotations.Nullable;
 
@@ -87,7 +86,7 @@ final class IndependentReturnedStructure {
     return variables.indexes().containsKey(variable)
       && closedChanges(document, variable, variables, reachable.statements(), returning && !inputs.session().cellsComputing())
       && closedConditions(variable, reachable.vertices(), inputs)
-      && !escapes(document, body, variable, reachable.statements());
+      && !FlowArgumentUses.escapes(document, body, variable, reachable.statements(), false);
   }
 
   /**
@@ -232,36 +231,6 @@ final class IndependentReturnedStructure {
       }
     }
     return true;
-  }
-
-  static boolean escapes(DocumentContext document, BSLParser.CodeBlockContext body, VariableSymbol variable,
-                         Predicate<ParserRuleContext> reachable) {
-    return escapes(document, body, variable, reachable, false);
-  }
-
-  /** Проверить передачу параметра целиком или любого обращения, начинающегося с него. */
-  static boolean escapes(DocumentContext document, BSLParser.CodeBlockContext body, VariableSymbol variable,
-                         Predicate<ParserRuleContext> reachable, boolean directOnly) {
-    for (var node : Trees.<ParserRuleContext>findAllRuleNodes(body, BSLParser.RULE_callParam)) {
-      if (!reachable.test(node)) {
-        continue;
-      }
-      for (var identifier : Trees.findAllTokenNodes(node, BSLParser.IDENTIFIER)) {
-        if (isArgumentUse(identifier, variable.getName(), directOnly)
-          && document.getSymbolTreeNoLock().getVariableSymbolInScope(body, identifier.getText()).orElse(null) == variable) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  private static boolean isArgumentUse(ParseTree identifier, String name, boolean directOnly) {
-    if (!(identifier.getParent() instanceof BSLParser.ComplexIdentifierContext complex)
-      || complex.IDENTIFIER() != identifier || !identifier.getText().equalsIgnoreCase(name)) {
-      return false;
-    }
-    return !directOnly || complex.modifier().isEmpty();
   }
 
   private static boolean supportedInsert(BSLParser.CallStatementContext call, String variableName) {
