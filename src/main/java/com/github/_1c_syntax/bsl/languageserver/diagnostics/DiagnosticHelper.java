@@ -52,7 +52,17 @@ public final class DiagnosticHelper {
    * @return true, если узел представляет тип Структура/Structure
    */
   public static boolean isStructureType(ParseTree tnc) {
-    return "Структура".equalsIgnoreCase(tnc.getText()) || "Structure".equalsIgnoreCase(tnc.getText());
+    return isStructureType(tnc.getText());
+  }
+
+  /**
+   * Проверить, является ли имя именем типа "Структура" на любом из языков, без учёта регистра.
+   *
+   * @param typeName Имя типа
+   * @return true, если это Структура/Structure
+   */
+  public static boolean isStructureType(String typeName) {
+    return "Структура".equalsIgnoreCase(typeName) || "Structure".equalsIgnoreCase(typeName);
   }
 
   /**
@@ -62,7 +72,18 @@ public final class DiagnosticHelper {
    * @return true, если узел представляет тип ФиксированнаяСтруктура/FixedStructure
    */
   public static boolean isFixedStructureType(ParseTree tnc) {
-    return "ФиксированнаяСтруктура".equalsIgnoreCase(tnc.getText()) || "FixedStructure".equalsIgnoreCase(tnc.getText());
+    return isFixedStructureType(tnc.getText());
+  }
+
+  /**
+   * Проверить, является ли имя именем типа "ФиксированнаяСтруктура" на любом из языков, без учёта
+   * регистра.
+   *
+   * @param typeName Имя типа
+   * @return true, если это ФиксированнаяСтруктура/FixedStructure
+   */
+  public static boolean isFixedStructureType(String typeName) {
+    return "ФиксированнаяСтруктура".equalsIgnoreCase(typeName) || "FixedStructure".equalsIgnoreCase(typeName);
   }
 
   /**

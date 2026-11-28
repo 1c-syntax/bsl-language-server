@@ -3043,3 +3043,17 @@ UI у сервера нет; «дизайн-система» — это markdown
   тип реестра).
 - **Проверка.** Весь пакет `types.*` (307 классов, 2497 тестов), `architecture.*`,
   `spotlessCheck` зелёные.
+
+## Раунд 173. Диагностики — двуязычная проверка имени «Структура»/«ФиксированнаяСтруктура» в одном месте
+
+- **Поправка к раунду 172.** Там проверки `ФиксированнаяСтруктура` в диагностиках названы «не
+  дублем» — это неверно. `DiagnosticHelper.isStructureType`/`isFixedStructureType` уже держали
+  правило «имя типа на любом языке, без учёта регистра» для узла дерева разбора, а
+  `AbstractMagicValueDiagnostic.determineVariableType` повторял его для строки.
+- **Сделано.** У `DiagnosticHelper` — перегрузки `isStructureType(String)` и
+  `isFixedStructureType(String)`; версии для узла делегируют им; `AbstractMagicValueDiagnostic`
+  переведён. Проверка `Соответствие`/`Map` осталась на месте — второго её написания нет.
+  `DiagnosticHelperTest` — оба языка, регистр, отрицательный случай.
+- **Проверка.** `DiagnosticHelperTest` и тесты всех шести пользователей помощника
+  (`MagicNumber`, `MagicDate`, `NestedConstructorsInStructureDeclaration`,
+  `NumberOfValuesInStructureConstructor`, `ExtractStructureConstructorSupplier`) зелёные.
