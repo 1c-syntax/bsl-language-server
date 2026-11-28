@@ -2046,3 +2046,22 @@ signature help, hover).
 - **Проверка.** `*SignatureHelp*`, `hover`, `*Hover*`, `*CompletionProvider*`, `completion`,
   `types.model`, `mcp`, `CanonicalImplementationsTest`, `ArchitectureTest` (74 класса, 802 теста),
   `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 124. Член типа и метод модуля по имени — только канонические поиски
+
+Источник — сканирование после раунда 118 (пункт 5) и дыра в стороже раунда 108.
+
+- **Дублирование.** Цикл «вид совпал и `matches(имя)`» поверх `getMembers` оставался в трёх местах:
+  `CatalogOwnerTypesRegistrar` (свойство `Владелец`), `FormTypesProvider.eventOn`,
+  `SignatureHelpProvider.resolveAccessCall`. Сторож раунда 108 их не видел: образец ждал вид
+  параметром (`== kind`), а здесь константа перечисления (`== MemberKind.METHOD`). Там же
+  `SignatureHelpProvider` искал локальный метод линейным перебором `getMethods()` мимо
+  `SymbolTree.getMethodSymbol(имя)`.
+- **Сделано.** Регистраторы — `TypeRegistry.findMember`; провайдер — новый делегат фасада
+  `TypeService.findMember` (им же теперь пользуется `findSelfMember`); локальный метод —
+  `SymbolTree.getMethodSymbol(имя)`. Копии удалены.
+- **Тесты.** `CanonicalImplementationsTest` (случай `TypeRegistry.findMember`, образец расширен на
+  квалифицированный вид) красный на трёх файлах → зелёный.
+- **Проверка.** `*SignatureHelp*`, `types.registry`, `*FormTypes*`, `*CatalogOwner*`, `*EventHandler*`,
+  `CanonicalImplementationsTest`, `ArchitectureTest` (98 классов, 900 тестов), `javadoc`,
+  `spotlessCheck` зелёные.
