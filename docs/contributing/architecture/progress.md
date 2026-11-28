@@ -2999,3 +2999,28 @@ UI у сервера нет; «дизайн-система» — это markdown
   разных ключей ресурсов, и это не дубль: по-русски «Устарела.» согласуется с процедурой и
   функцией исходника, «Устарело.» — с членом платформенного типа (свойство). Свести их в одну
   строку — склеить разный смысл ради единообразия.
+
+## Раунд 171. Конфигурация — одно написание свойств пути к файлам конфигурации
+
+Источник — новый вид поиска: длинные строковые литералы, повторяющиеся в трёх и более файлах
+основного кода (после раунда 169 стало видно, что прежние поиски пропускают дубли этого вида).
+
+- **Дублирование.** Выражения-подстановки Spring `${app.configuration.path:…}` и
+  `${app.globalConfiguration.path:${user.home}/…}` — имя свойства и его умолчание — были написаны
+  в трёх классах (`GlobalLanguageServerConfiguration`, `LanguageServerConfiguration`,
+  `LanguageServerConfigurationFactory`), по шесть аннотаций `@Value`. Правка имени свойства или
+  умолчания требовала трёх согласованных правок.
+- **Сделано.** Константы `ConfigurationFiles.CONFIGURATION_PATH_PLACEHOLDER` и
+  `GLOBAL_CONFIGURATION_PATH_PLACEHOLDER` (рядом с `DEFAULT_FILE_NAME` — у владельца поиска файла
+  конфигурации); все шесть `@Value` ссылаются на них. Выражения прежние до символа — поведение не
+  меняется (умолчания из `application.properties` по-прежнему первичны).
+- **Сторож.** Случай в `CanonicalImplementationsTest`: `${app.configuration.path` /
+  `${app.globalConfiguration.path` в исходниках, владелец — `ConfigurationFiles`. ArchUnit его не
+  увидел бы: javac встраивает строковые константы в аннотации. С пустым списком владельцев случай
+  красный ровно на `ConfigurationFiles`.
+- **Прочее из того же поиска — не дубли.** Ссылки на библиотеки OneScript (`extends`,
+  `annotations`) — в javadoc; `"bsl-language-server"` — три разных понятия (имя приложения CLI,
+  имя инструмента в отчёте JUnit, источник диагностик); `"--configuration"` — опции команд CLI
+  (вынос в миксин — отложен, раунд 138).
+- **Проверка.** `configuration.*`, `architecture.*`, `ServerContextProviderTest`,
+  `BSLLanguageServerTest` (23 класса, 163 теста), `spotlessCheck` зелёные.

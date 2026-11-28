@@ -46,10 +46,10 @@ import java.nio.file.Path;
 @RequiredArgsConstructor
 public class LanguageServerConfigurationFactory {
 
-  @Value("${app.configuration.path:" + ConfigurationFiles.DEFAULT_FILE_NAME + "}")
+  @Value(ConfigurationFiles.CONFIGURATION_PATH_PLACEHOLDER)
   private String defaultConfigFileName;
 
-  @Value("${app.globalConfiguration.path:${user.home}/" + ConfigurationFiles.DEFAULT_FILE_NAME + "}")
+  @Value(ConfigurationFiles.GLOBAL_CONFIGURATION_PATH_PLACEHOLDER)
   private String globalConfigPath;
 
   private final ObjectProvider<LanguageServerConfiguration> configurationProvider;

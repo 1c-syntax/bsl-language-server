@@ -149,13 +149,13 @@ public class LanguageServerConfiguration {
   private File configurationFile;
 
   @JsonIgnore
-  @Value("${app.configuration.path:" + ConfigurationFiles.DEFAULT_FILE_NAME + "}")
+  @Value(ConfigurationFiles.CONFIGURATION_PATH_PLACEHOLDER)
   @Getter(AccessLevel.NONE)
   @Setter(value = AccessLevel.NONE)
   private String defaultConfigFileName = ConfigurationFiles.DEFAULT_FILE_NAME;
 
   @JsonIgnore
-  @Value("${app.globalConfiguration.path:${user.home}/" + ConfigurationFiles.DEFAULT_FILE_NAME + "}")
+  @Value(ConfigurationFiles.GLOBAL_CONFIGURATION_PATH_PLACEHOLDER)
   @Getter(AccessLevel.NONE)
   @Setter(value = AccessLevel.NONE)
   private String globalConfigPath = System.getProperty("user.home") + "/" + ConfigurationFiles.DEFAULT_FILE_NAME;

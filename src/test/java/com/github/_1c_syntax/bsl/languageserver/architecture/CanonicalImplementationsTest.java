@@ -179,6 +179,10 @@ class CanonicalImplementationsTest {
         // ограда блока кода с языком bsl: одно написание для всего markdown подсказок
         Pattern.compile("\"[^\"\\n]*```bsl"),
         Set.of("hover/BslCodeBlock.java")),
+      new Case("ConfigurationFiles.*_PATH_PLACEHOLDER",
+        // свойство пути к файлу конфигурации и его умолчание — одно написание
+        Pattern.compile("\\$\\{app\\.(globalC|c)onfiguration\\.path"),
+        Set.of("configuration/ConfigurationFiles.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

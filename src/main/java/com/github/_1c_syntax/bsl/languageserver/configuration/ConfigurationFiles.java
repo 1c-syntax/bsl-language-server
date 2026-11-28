@@ -52,6 +52,21 @@ public class ConfigurationFiles {
    */
   public static final String DEFAULT_FILE_NAME = ".bsl-language-server.json";
 
+  /**
+   * Выражение-подстановка Spring для пути к файлу конфигурации рабочей области: свойство
+   * {@code app.configuration.path}, по умолчанию — {@link #DEFAULT_FILE_NAME}.
+   */
+  public static final String CONFIGURATION_PATH_PLACEHOLDER =
+    "${app.configuration.path:" + DEFAULT_FILE_NAME + "}";
+
+  /**
+   * Выражение-подстановка Spring для пути к глобальному файлу конфигурации: свойство
+   * {@code app.globalConfiguration.path}, по умолчанию — {@link #DEFAULT_FILE_NAME} в домашнем
+   * каталоге пользователя.
+   */
+  public static final String GLOBAL_CONFIGURATION_PATH_PLACEHOLDER =
+    "${app.globalConfiguration.path:${user.home}/" + DEFAULT_FILE_NAME + "}";
+
   private static final JsonMapper MAPPER = JsonMapper.builder()
     .enable(ACCEPT_CASE_INSENSITIVE_ENUMS)
     .build();
