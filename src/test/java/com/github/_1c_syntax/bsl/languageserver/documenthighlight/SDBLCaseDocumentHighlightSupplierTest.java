@@ -198,11 +198,13 @@ class SDBLCaseDocumentHighlightSupplierTest {
   }
   @Test
   void caseNestedInOperandHighlightsItselfNotTheEnclosingCase() {
-    // given — вложенный ВЫБОР стоит операндом внешнего: «ВЫБОР <выражение> КОГДА …»
+    // given — вложенный ВЫБОР стоит операндом внешнего: «ВЫБОР <выражение> КОГДА …».
+    // Операнд в скобках: без них «ВЫБОР ВЫБОР КОГДА …» разбирается не так — у внешнего ВЫБОР
+    // не остаётся ни веток, ни КОНЕЦ
     var text = """
       Процедура Тест()
         Текст = "ВЫБРАТЬ
-        |  ВЫБОР ВЫБОР КОГДА Т.Код = 1 ТОГДА 1 ИНАЧЕ 2 КОНЕЦ
+        |  ВЫБОР (ВЫБОР КОГДА Т.Код = 1 ТОГДА 1 ИНАЧЕ 2 КОНЕЦ)
         |    КОГДА 1 ТОГДА ""а""
         |  КОНЕЦ КАК Поле
         |ИЗ
@@ -212,18 +214,19 @@ class SDBLCaseDocumentHighlightSupplierTest {
     var documentContext = TestUtils.getDocumentContext(text);
     var innerCaseLine = 2;
     var line = text.lines().toList().get(innerCaseLine);
-    var innerCaseChar = line.indexOf("ВЫБОР", line.indexOf("ВЫБОР") + 1) + 1;
+    var innerCaseStart = line.indexOf("ВЫБОР", line.indexOf("ВЫБОР") + 1);
     var params = new DocumentHighlightParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
-    params.setPosition(new Position(innerCaseLine, innerCaseChar));
+    params.setPosition(new Position(innerCaseLine, innerCaseStart + 1));
 
     // when
     var highlights = supplier.getDocumentHighlight(params, documentContext, Optional.empty());
 
-    // then — все ключевые слова внутреннего ВЫБОР на одной строке, внешнего — нет
+    // then — ВЫБОР, КОГДА, ТОГДА, ИНАЧЕ, КОНЕЦ внутреннего выражения, все на его строке
     assertThat(highlights)
-      .isNotEmpty()
-      .allSatisfy(highlight -> assertThat(highlight.getRange().getStart().getLine()).isEqualTo(innerCaseLine));
+      .hasSize(5)
+      .allSatisfy(highlight -> assertThat(highlight.getRange().getStart().getLine()).isEqualTo(innerCaseLine))
+      .anySatisfy(highlight -> assertThat(highlight.getRange().getStart().getCharacter()).isEqualTo(innerCaseStart));
   }
 
   private void assertHighlightRange(List<DocumentHighlight> highlights,

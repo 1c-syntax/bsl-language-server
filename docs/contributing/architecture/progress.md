@@ -2145,3 +2145,24 @@ signature help, hover).
   кроме `SourceDefinedSymbolDeclarationReferenceFinderTest.bareAssignmentDeclaringPositionOfShadowedDynamicVariableIsFiltered`:
   он падает в этом наборе и без правки (на базовом коммите — так же), проходит в одиночку и
   в полном `check`. Зависимость от порядка тестов, к раунду не относится — ишью #5043.
+
+## Раунд 129. Подсветка запроса — охватывающий узел через `Trees.findInnermostEnclosing`
+
+Источник — сканирование `documenthighlight/` и др. после раунда 128 (пункт 1).
+
+- **Дублирование и расхождение.** `SDBLCaseDocumentHighlightSupplier` и `SDBLJoinDocumentHighlightSupplier`
+  искали охватывающий узел вручную — перебором `Trees.findAllRuleNodes` с `Ranges.containsPosition`,
+  мимо `Trees.findInnermostEnclosing`. Раунд 79 оставил это как «не расходящееся по результату», и
+  это было неверно. `findAllRuleNodes` отдаёт внешний узел раньше вложенного, а ручной спуск у
+  `ВЫБОР` смотрел только в ветки и `ИНАЧЕ`, но не в операнд (`ВЫБОР <выражение> КОГДА`). Щелчок по
+  вложенному `ВЫБОР` в операнде подсвечивал внешний. Сторож раунда 79 этого не ловил: фикстура без
+  скобок разбирается bsl-parser так, что у внешнего `ВЫБОР` нет ни веток, ни `КОНЕЦ`, и его
+  единственное ключевое слово оказывалось на той же строке, что проверял тест.
+- **Сделано.** Оба поставщика — `Trees.findInnermostEnclosing`; ручной поиск (три метода) удалён.
+- **Тесты.** `caseNestedInOperandHighlightsItselfNotTheEnclosingCase` — операнд в скобках (разбирается
+  верно), проверяются ровно пять ключевых слов вложенного выражения и его `ВЫБОР`. На старом коде он
+  красный: подсвечено 4 слова внешнего, начиная с его `ВЫБОР`. На новом — зелёный.
+  `CanonicalImplementationsTest` (новый случай: перебор узлов с `instanceof` и `Ranges.containsPosition`)
+  был красным на обоих поставщиках, теперь зелёный.
+- **Проверка.** `documenthighlight`, `*DocumentHighlightProvider*`, `CanonicalImplementationsTest`
+  (14 классов, 101 тест) зелёные.

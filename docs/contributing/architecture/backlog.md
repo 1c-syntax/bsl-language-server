@@ -216,6 +216,34 @@
      библиотеки, `visitForStatement`/`visitForEachStatement`)~~ — закрыто, раунд 128.
   7. `SourceDefinedSymbolDeclarationReferenceFinderTest` падает в части наборов тестов (зависимость
      от порядка) — ишью #5043.
+
+- **Сканирование `formatting/`, `documenthighlight/`, `binding/`, `databind/`, `lsp/`, `cli/`,
+  `events/`, `index/`, `context/` (после раунда 128).** В `formatting/` (кроме уже отклонённых таблиц
+  ключевых слов), `binding/`, `databind/`, `index/` существенного нет. К разбору (по убыванию ценности):
+  1. ~~Ручной поиск охватывающего узла в подсветке запроса~~ — закрыто, раунд 129.
+  2. Каркас двух вычислителей сложности (`CyclomaticComplexityComputer`, `CognitiveComplexityComputer`):
+     состояние, `init`/`compute`, вход/выход из метода и блоков модуля, распознавание рекурсии,
+     выбор списка вторичных мест — ~70 строк общих.
+  3. Опции возможностей сервера в `BSLLanguageServer`: ~14 фабрик вида «создать, выключить
+     `workDoneProgress`, вернуть» — один помощник поверх `WorkDoneProgressOptions`. Содержимое
+     возможностей тестами не закреплено — сначала снимок.
+  4. Общие опции picocli-команд (`-h`, `-c`, `--mcp`/`--mcp-path`) в пяти командах — `@Mixin`.
+  5. «Запустить на пуле и дождаться» (`submit(...).get()` с переупаковкой исключений) — `ServerContext`,
+     `AnalyzeProjectOnStart`, `AnalyzeCommand`, `FormatCommand`; строитель индикатора прогресса — в двух
+     командах. Расхождение копий: `AnalyzeCommand.getFileInfoFromFile` пересобирает документ, считает
+     диагностики и очищает его без блокировки записи документа, а `AnalyzeProjectOnStart` — под ней.
+  6. `MethodSymbolComputer`: три цепочки строителей символа метода с одинаковыми 11 полями.
+  7. `SubroutineDocumentHighlightSupplier` ищет метод по позиции и заново находит `sub` в AST мимо
+     `SymbolTree`/`Trees` (замена меняет поведение на `sub` с ошибкой в ключевом слове).
+  8. `VariableSymbolComputer`: три копии `createDescription`; `getVariableScope` повторяет
+     `SymbolDeclarationRanges.methodName`.
+  9. Мелкие: проверка аннотации `&ИзменениеИКонтроль` (три места), три одинаковых события рабочей
+     области, «файла больше нет» в двух LSP-сервисах, `ServerContextProvider.addWorkspace` и
+     `registerDefaultWorkspace`, повторная блокировка вокруг `tryClearDocument`.
+  Наблюдение без ишью: `ВЫБОР ВЫБОР КОГДА … КОНЕЦ КОГДА …` (операнд без скобок) bsl-parser разбирает
+  так, что у внешнего `ВЫБОР` нет ни веток, ни `КОНЕЦ`, а у вложенного появляется операнд-`ВЫБОР`
+  без самого ключевого слова. Грамматика — в bsl-parser; допустима ли такая запись в языке
+  запросов — решение мейнтейнера.
   **Рассмотрено и отклонено:** определение аннотации в `AnnotationReferenceFinder` мимо
   `OScriptMetaAnnotationResolver` — `references/` ниже `types/` (инференсер зависит от
   `ReferenceResolver`), обращение вверх дало бы цикл; расхождение — только у `&Аннотация` с

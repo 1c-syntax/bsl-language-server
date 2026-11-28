@@ -135,6 +135,10 @@ class CanonicalImplementationsTest {
         // формат аргумента команды клиента «вставить текст в терминал»
         Pattern.compile("Map\\.of\\(\"text\", "),
         Set.of("codelenses/AbstractRunTestsCodeLensSupplier.java")),
+      new Case("Trees.findInnermostEnclosing(tree, position, type)",
+        // перебор всех узлов правила с проверкой «содержит позицию» — ручной поиск охватывающего
+        Pattern.compile("for \\(var \\w+ : \\w+\\) \\{\\s*if \\(\\w+ instanceof [\\w.]+ \\w+\\s*&& Ranges\\.containsPosition\\("),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))
