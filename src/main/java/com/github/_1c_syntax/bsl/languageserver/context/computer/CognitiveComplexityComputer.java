@@ -22,28 +22,15 @@
 package com.github._1c_syntax.bsl.languageserver.context.computer;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.parser.BSLParser;
-import com.github._1c_syntax.bsl.parser.BSLParserBaseListener;
-import com.github._1c_syntax.utils.StringInterner;
-import jakarta.annotation.PostConstruct;
-import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
-import lombok.Setter;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
-import org.antlr.v4.runtime.tree.ParseTreeWalker;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -61,109 +48,24 @@ import static org.springframework.beans.factory.config.BeanDefinition.SCOPE_PROT
  */
 @Component
 @Scope(SCOPE_PROTOTYPE)
-@RequiredArgsConstructor
-public class CognitiveComplexityComputer
-  extends BSLParserBaseListener
-  implements Computer<ComplexityData> {
+public class CognitiveComplexityComputer extends AbstractComplexityComputer {
 
-  private final DocumentContext documentContext;
-
-  @Setter(onMethod_ ={@Autowired}, value = AccessLevel.PACKAGE)
-  private StringInterner stringInterner;
-
-  private int fileComplexity;
-  private int fileCodeBlockComplexity;
-  private List<ComplexitySecondaryLocation> fileBlockComplexitySecondaryLocations;
-
-  private Map<MethodSymbol, Integer> methodsComplexity;
-  private Map<MethodSymbol, List<ComplexitySecondaryLocation>> methodsComplexitySecondaryLocations;
-
-  private MethodSymbol currentMethod;
-  private int complexity;
   private int nestedLevel;
-  private Set<ParserRuleContext> ignoredContexts;
+  private final Set<ParserRuleContext> ignoredContexts = new HashSet<>();
 
-  @PostConstruct
-  public void init() {
-    fileComplexity = 0;
-    fileCodeBlockComplexity = 0;
-    fileBlockComplexitySecondaryLocations = new ArrayList<>();
-    resetMethodComplexityCounters();
-    methodsComplexity = new HashMap<>();
-    methodsComplexitySecondaryLocations = new HashMap<>();
-    ignoredContexts = new HashSet<>();
+  public CognitiveComplexityComputer(DocumentContext documentContext) {
+    super(documentContext);
   }
 
   @Override
-  public ComplexityData compute() {
-    fileComplexity = 0;
-    fileCodeBlockComplexity = 0;
-    resetMethodComplexityCounters();
-    methodsComplexity.clear();
+  protected void resetBlockCounters() {
+    super.resetBlockCounters();
+    nestedLevel = 0;
+  }
+
+  @Override
+  protected void onBlockExit() {
     ignoredContexts.clear();
-
-    var walker = new ParseTreeWalker();
-    walker.walk(this, documentContext.getAst());
-
-    return new ComplexityData(
-      fileComplexity,
-      fileCodeBlockComplexity,
-      fileBlockComplexitySecondaryLocations,
-      methodsComplexity,
-      methodsComplexitySecondaryLocations
-    );
-  }
-
-  @Override
-  public void enterSub(BSLParser.SubContext ctx) {
-    Optional<MethodSymbol> methodSymbol = documentContext.getSymbolTree().getMethodSymbol(ctx);
-    if (methodSymbol.isEmpty()) {
-      return;
-    }
-
-    resetMethodComplexityCounters();
-    currentMethod = methodSymbol.get();
-
-    super.enterSub(ctx);
-  }
-
-  @Override
-  public void exitSub(BSLParser.SubContext ctx) {
-    incrementFileComplexity();
-    if (currentMethod != null) {
-      methodsComplexity.put(currentMethod, complexity);
-    }
-    currentMethod = null;
-    ignoredContexts.clear();
-    super.exitSub(ctx);
-  }
-
-  @Override
-  public void enterFileCodeBlockBeforeSub(BSLParser.FileCodeBlockBeforeSubContext ctx) {
-    resetMethodComplexityCounters();
-    super.enterFileCodeBlockBeforeSub(ctx);
-  }
-
-  @Override
-  public void exitFileCodeBlockBeforeSub(BSLParser.FileCodeBlockBeforeSubContext ctx) {
-    incrementFileComplexity();
-    incrementFileCodeBlockComplexity();
-    ignoredContexts.clear();
-    super.exitFileCodeBlockBeforeSub(ctx);
-  }
-
-  @Override
-  public void enterFileCodeBlock(BSLParser.FileCodeBlockContext ctx) {
-    resetMethodComplexityCounters();
-    super.enterFileCodeBlock(ctx);
-  }
-
-  @Override
-  public void exitFileCodeBlock(BSLParser.FileCodeBlockContext ctx) {
-    incrementFileComplexity();
-    incrementFileCodeBlockComplexity();
-    ignoredContexts.clear();
-    super.exitFileCodeBlock(ctx);
   }
 
   @Override
@@ -263,25 +165,6 @@ public class CognitiveComplexityComputer
   }
 
   @Override
-  public void enterGotoStatement(BSLParser.GotoStatementContext ctx) {
-    fundamentalIncrement(ctx.GOTO_KEYWORD().getSymbol());
-    super.enterGotoStatement(ctx);
-  }
-
-  @Override
-  public void enterGlobalMethodCall(BSLParser.GlobalMethodCallContext ctx) {
-    var methodNameContext = ctx.methodName();
-    if (methodNameContext != null && currentMethod != null) {
-      String calledMethodName = methodNameContext.getText();
-      if (currentMethod.getName().equalsIgnoreCase(calledMethodName)) {
-        fundamentalIncrement(methodNameContext.IDENTIFIER().getSymbol());
-      }
-    }
-
-    super.enterGlobalMethodCall(ctx);
-  }
-
-  @Override
   public void enterExpression(BSLParser.ExpressionContext ctx) {
 
     if (ignoredContexts.contains(ctx)) {
@@ -299,7 +182,7 @@ public class CognitiveComplexityComputer
       if (lastOperationType.get() != currentOperationType) {
         lastOperationType.set(currentOperationType);
         if (currentOperationType != emptyTokenType) {
-          fundamentalIncrement(token);
+          increment(token);
         }
       }
     });
@@ -307,58 +190,13 @@ public class CognitiveComplexityComputer
     super.enterExpression(ctx);
   }
 
-  private void resetMethodComplexityCounters() {
-    complexity = 0;
-    nestedLevel = 0;
-  }
-
-  private void incrementFileComplexity() {
-    fileComplexity += complexity;
-  }
-
-  private void incrementFileCodeBlockComplexity() {
-    fileCodeBlockComplexity += complexity;
-  }
-
   private void structuralIncrement(Token token) {
-    complexity += 1 + nestedLevel;
-    addSecondaryLocation(token, 1 + nestedLevel, nestedLevel);
+    increment(Ranges.create(token), 1 + nestedLevel, nestedLevel);
     nestedLevel++;
-  }
-
-  private void fundamentalIncrement(Token token) {
-    complexity++;
-    addSecondaryLocation(token);
   }
 
   private void hybridIncrement(Token token) {
-    complexity++;
+    increment(token);
     nestedLevel++;
-    addSecondaryLocation(token);
-  }
-
-  private void addSecondaryLocation(Token token) {
-    addSecondaryLocation(token, 1, 0);
-  }
-
-  private void addSecondaryLocation(Token token, int increment, int nested) {
-    String message;
-    if (nested > 0) {
-      message = "+%d (nesting = %d)".formatted(increment, nested);
-    } else {
-      message = "+%d".formatted(increment);
-    }
-    var secondaryLocation = new ComplexitySecondaryLocation(Ranges.create(token), stringInterner.intern(message));
-    List<ComplexitySecondaryLocation> locations;
-    if (currentMethod != null) {
-      locations = methodsComplexitySecondaryLocations.computeIfAbsent(
-        currentMethod,
-        (MethodSymbol methodSymbol) -> new ArrayList<>()
-      );
-    } else {
-      locations = fileBlockComplexitySecondaryLocations;
-    }
-
-    locations.add(secondaryLocation);
   }
 }

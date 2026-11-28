@@ -546,8 +546,7 @@ class ArchitectureTest {
     ROOT_PACKAGE + ".codelenses.RunAllTestsCodeLensSupplier",
     ROOT_PACKAGE + ".codelenses.RunTestCodeLensSupplier",
     ROOT_PACKAGE + ".context.DocumentContext",
-    ROOT_PACKAGE + ".context.computer.CognitiveComplexityComputer",
-    ROOT_PACKAGE + ".context.computer.CyclomaticComplexityComputer",
+    ROOT_PACKAGE + ".context.computer.AbstractComplexityComputer",
     ROOT_PACKAGE + ".diagnostics.AbstractMetadataDiagnostic",
     ROOT_PACKAGE + ".infrastructure.LanguageClientAwareAppender",
     ROOT_PACKAGE + ".reporters.ReportersAggregator"
