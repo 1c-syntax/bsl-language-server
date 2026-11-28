@@ -61,8 +61,6 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class VariableSymbolMarkupContentBuilder implements MarkupContentBuilder {
 
-  private static final String VARIABLE_KEY = "var";
-  private static final String EXPORT_KEY = "export";
   private static final String TYPE_KEY = "type";
 
   private final LanguageServerConfiguration configuration;

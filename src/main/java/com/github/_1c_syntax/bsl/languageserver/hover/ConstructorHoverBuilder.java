@@ -29,6 +29,7 @@ import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
+import com.github._1c_syntax.bsl.languageserver.utils.Keywords;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.MarkupContent;
 import org.eclipse.lsp4j.MarkupKind;
@@ -72,7 +73,8 @@ public class ConstructorHoverBuilder {
     if (localizedTypeName.isBlank()) {
       localizedTypeName = typeName;
     }
-    sb.append("```bsl\n").append(tr("newKeyword")).append(' ').append(localizedTypeName).append('(');
+    var newKeyword = Keywords.NEW.get(lang.getLanguageCode());
+    sb.append("```bsl\n").append(newKeyword).append(' ').append(localizedTypeName).append('(');
     if (chosen != null) {
       sb.append(chosen.parameters().stream().map(p -> HoverParameters.name(p, lang)).collect(Collectors.joining(", ")));
     }
@@ -113,7 +115,7 @@ public class ConstructorHoverBuilder {
     if (ctors.size() > 1) {
       sb.append("\n\n**").append(tr("allConstructorVariants")).append("**\n");
       for (var sig : ctors) {
-        sb.append("- `").append(tr("newKeyword")).append(' ').append(localizedTypeName).append('(')
+        sb.append("- `").append(newKeyword).append(' ').append(localizedTypeName).append('(')
           .append(sig.parameters().stream().map(p -> HoverParameters.name(p, lang)).collect(Collectors.joining(", ")))
           .append(")`");
         var sigDesc = sig.displayDescription(lang);

@@ -2080,3 +2080,22 @@ signature help, hover).
   методов) — без изменений, зелёные.
 - **Проверка.** `*Folding*`, `folding`, `*Resources*`, `CanonicalImplementationsTest`, `ArchitectureTest`
   (81 тест), `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 126. Hover — ключевые слова из `Keywords`, а не из своих `.properties`
+
+Источник — продолжение сканирования ресурсов после раунда 125.
+
+- **Дублирование.** `DescriptionFormatter` брал `Процедура`, `Функция`, `Экспорт`, `Знач`, `Перем` для
+  сигнатур, а `ConstructorHoverBuilder` — `Новый`, из своих `.properties`: копии `Keywords`. Соседний
+  `OScriptClassConstructorRenderer` то же `Новый` уже брал из `Keywords.NEW`. У
+  `VariableSymbolMarkupContentBuilder` остались мёртвые константы ключей `var`/`export` без самих
+  ключей в его ресурсах.
+- **Сделано.** Ключевые слова — `Keywords.*.get(код языка интерфейса)`: язык прежний, вывод hover не
+  меняется. Семь ключей удалены из четырёх `.properties`, мёртвые константы — из
+  `VariableSymbolMarkupContentBuilder`. Ключи `server`/`SERVER` в ресурсах hover и диагностик —
+  подписи доступности и контекста, а не ключевые слова; оставлены.
+- **Тесты.** `CanonicalImplementationsTest` (случай «Keywords» расширен: `newKeyword` и константы
+  `*_KEY = "procedure|function|export|val|var"`) красный → зелёный. `ConstructorHoverBuilderTest`
+  проверял имя ключа ресурса (`[newKeyword]`) — теперь проверяет само ключевое слово.
+- **Проверка.** `hover`, `*HoverProvider*`, `*SelfMemberHoverTest`, `*SignatureHelp*`, `mcp`,
+  `CanonicalImplementationsTest` (286 тестов) зелёные.

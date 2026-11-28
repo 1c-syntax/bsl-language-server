@@ -128,7 +128,8 @@ class CanonicalImplementationsTest {
         Pattern.compile("\\.refs\\(\\)\\.stream\\(\\)[^;]*joining\\(\" \\| \"\\)"),
         Set.of("types/model/TypeSet.java")),
       new Case("Keywords (двуязычные ключевые слова)",
-        Pattern.compile("\"(procedure|function|region)Keyword\""),
+        // ключи ресурсов, переводящие ключевое слово: свёрнутый текст, сигнатуры в hover
+        Pattern.compile("\"(procedure|function|region|new)Keyword\"|_KEY = \"(procedure|function|export|val|var)\""),
         Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
