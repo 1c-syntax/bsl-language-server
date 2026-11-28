@@ -272,7 +272,7 @@ class CompletionContextFilteringTest extends AbstractServerContextAwareTest {
     var document = TestUtils.getDocumentContext(ROOT.resolve("CommonForms/Тест/Ext/Form/Module.bsl").toUri(),
       SERVER_CALLER.replace("|", ""), context);
     var tree = document.getSymbolTree();
-    var position = position(SERVER_CALLER);
+    var position = TestUtils.positionOf(SERVER_CALLER, "|", 0);
     var configuration = context.getLanguageServerConfiguration();
     var file = temporary.resolve("completion.json");
     assertThat(complete(document, position)).extracting(CompletionItem::getLabel).doesNotContain("ClientMethod");
@@ -326,7 +326,7 @@ class CompletionContextFilteringTest extends AbstractServerContextAwareTest {
         .withMetadata(metadata(Set.of(Availability.WEB_CLIENT)))
     ), FileType.BSL);
 
-    var items = complete(document, position(source));
+    var items = complete(document, TestUtils.positionOf(source, "|", 0));
 
     assertThat(items).filteredOn(item -> item.getLabel().equals("Открыть")).singleElement()
       .satisfies(item -> assertThat(item.getInsertText()).isEqualTo("Открыть()"));
@@ -337,18 +337,13 @@ class CompletionContextFilteringTest extends AbstractServerContextAwareTest {
   }
 
   private List<CompletionItem> complete(URI uri, String source) {
-    return complete(TestUtils.getDocumentContext(uri, source.replace("|", ""), context), position(source));
+    return complete(TestUtils.getDocumentContext(uri, source.replace("|", ""), context),
+      TestUtils.positionOf(source, "|", 0));
   }
 
   private List<CompletionItem> complete(DocumentContext document, Position position) {
     return provider.getCompletion(document,
       new CompletionParams(new TextDocumentIdentifier(document.getUri().toString()), position)).getItems();
-  }
-
-  private static Position position(String source) {
-    var before = source.substring(0, source.indexOf('|'));
-    return new Position((int) before.chars().filter(value -> value == '\n').count(),
-      before.length() - before.lastIndexOf('\n') - 1);
   }
 
   private static PlatformMetadata metadata(Set<Availability> availability) {

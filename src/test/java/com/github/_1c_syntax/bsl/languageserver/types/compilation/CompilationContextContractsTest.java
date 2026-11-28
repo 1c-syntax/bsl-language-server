@@ -41,7 +41,6 @@ import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.mdo.CommonModule;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.types.ModuleType;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -186,20 +185,20 @@ class CompilationContextContractsTest extends AbstractServerContextAwareTest {
       """;
     var document = form(source);
     var node = Trees.findAllRuleNodes(document.getAst(), BSLParser.RULE_assignment).iterator().next();
-    assertThat(resolver.contextAt(document, at(source, "ServerValue")).orElseThrow().contexts())
+    assertThat(resolver.contextAt(document, TestUtils.positionOf(source, "ServerValue", 0)).orElseThrow().contexts())
       .contains(ExecutionContext.SERVER).doesNotContain(ExecutionContext.THIN_CLIENT);
-    assertThat(resolver.contextAt(document, at(source, "WebValue")).orElseThrow().contexts())
+    assertThat(resolver.contextAt(document, TestUtils.positionOf(source, "WebValue", 0)).orElseThrow().contexts())
       .containsExactly(ExecutionContext.WEB_CLIENT);
-    assertThat(resolver.contextAt(document, at(source, "ClientValue")).orElseThrow().contexts())
+    assertThat(resolver.contextAt(document, TestUtils.positionOf(source, "ClientValue", 0)).orElseThrow().contexts())
       .contains(ExecutionContext.THIN_CLIENT).doesNotContain(ExecutionContext.SERVER, ExecutionContext.WEB_CLIENT);
     assertThat(resolver.possibleContexts(document, node).orElseThrow())
       .contains(ExecutionContext.SERVER, ExecutionContext.THIN_CLIENT);
-    assertThat(resolver.narrowedContextsAt(document, node, at(source, "ServerValue")).orElseThrow())
+    assertThat(resolver.narrowedContextsAt(document, node, TestUtils.positionOf(source, "ServerValue", 0)).orElseThrow())
       .contains(ExecutionContext.SERVER).doesNotContain(ExecutionContext.THIN_CLIENT);
-    assertThat(resolver.narrowedContextsAt(document, node, at(source, "Outside"))).isEmpty();
-    assertThat(resolver.contextAt(document, at(source, "#If Server"))).isEmpty();
+    assertThat(resolver.narrowedContextsAt(document, node, TestUtils.positionOf(source, "Outside", 0))).isEmpty();
+    assertThat(resolver.contextAt(document, TestUtils.positionOf(source, "#If Server", 0))).isEmpty();
     context.rebuildDocument(document, source.replace("WebClient", "ThinClient"), 1);
-    assertThat(resolver.contextAt(document, at(source, "WebValue")).orElseThrow().contexts())
+    assertThat(resolver.contextAt(document, TestUtils.positionOf(source, "WebValue", 0)).orElseThrow().contexts())
       .containsExactly(ExecutionContext.THIN_CLIENT);
   }
 
@@ -208,15 +207,15 @@ class CompilationContextContractsTest extends AbstractServerContextAwareTest {
     var source = "&AtClient\nProcedure P()\n#If Windows Then\nValue = 1;\n#EndIf\nEndProcedure";
     var document = form(source);
     var node = Trees.findAllRuleNodes(document.getAst(), BSLParser.RULE_assignment).iterator().next();
-    assertThat(resolver.contextAt(document, at(source, "Value"))).isEmpty();
-    assertThat(resolver.narrowedContextsAt(document, node, at(source, "Value"))).isEmpty();
+    assertThat(resolver.contextAt(document, TestUtils.positionOf(source, "Value", 0))).isEmpty();
+    assertThat(resolver.narrowedContextsAt(document, node, TestUtils.positionOf(source, "Value", 0))).isEmpty();
     var osSource = source.replace("&AtClient\n", "");
     var os = TestUtils.getDocumentContext(URI.create("file:///model.os"), osSource, context);
-    assertThat(resolver.contextAt(os, at(osSource, "Value")).orElseThrow().contexts())
+    assertThat(resolver.contextAt(os, TestUtils.positionOf(osSource, "Value", 0)).orElseThrow().contexts())
       .containsExactlyInAnyOrder(ExecutionContext.OSCRIPT_WINDOWS, ExecutionContext.OSCRIPT_WINDOWS_MONO);
     assertThat(resolver.possibleContexts(os, os.getAst()).orElseThrow())
       .containsExactlyInAnyOrderElementsOf(ExecutionContext.OSCRIPT);
-    assertThat(resolver.narrowedContextsAt(os, os.getAst(), at(osSource, "Value")).orElseThrow())
+    assertThat(resolver.narrowedContextsAt(os, os.getAst(), TestUtils.positionOf(osSource, "Value", 0)).orElseThrow())
       .containsExactlyInAnyOrder(ExecutionContext.OSCRIPT_WINDOWS, ExecutionContext.OSCRIPT_WINDOWS_MONO);
     assertThat(resolver.declarationContexts(os.getSymbolTree().getMethodSymbol("P").orElseThrow()).orElseThrow())
       .containsExactlyInAnyOrderElementsOf(ExecutionContext.OSCRIPT);
@@ -263,11 +262,5 @@ class CompilationContextContractsTest extends AbstractServerContextAwareTest {
     when(document.getMdObject()).thenReturn(Optional.of(CommonModule.builder().name(name).server(true)
       .serverCall(rpc).clientManagedApplication(client).build()));
     return document;
-  }
-
-  private static Position at(String source, String marker) {
-    var before = source.substring(0, source.indexOf(marker));
-    return new Position((int) before.chars().filter(ch -> ch == '\n').count(),
-      before.length() - before.lastIndexOf('\n') - 1);
   }
 }

@@ -226,8 +226,7 @@ class ModeIndependentFlowCacheTest extends AbstractServerContextAwareTest {
       .forEach(variables::add);
     var value = variables.stream().filter(variable -> variable.getName().equalsIgnoreCase(name)).findFirst().orElseThrow();
     var offset = source.lastIndexOf("Result = " + name) + "Result = ".length() + 1;
-    var position = new Position((int) source.substring(0, offset).chars().filter(character -> character == '\n').count(),
-      offset - source.lastIndexOf('\n', offset - 1) - 1);
+    var position = TestUtils.positionAt(source, offset);
     var use = (ParserRuleContext) Trees.findTerminalNodeContainsPosition(document.getAst(), position).orElseThrow().getParent();
     target = AopTestUtils.getUltimateTargetObject(analyzer);
     target.clear(document.getUri());

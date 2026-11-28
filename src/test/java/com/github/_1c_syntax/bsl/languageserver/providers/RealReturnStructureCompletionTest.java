@@ -28,7 +28,6 @@ import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.HoverParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,7 +57,7 @@ class RealReturnStructureCompletionTest extends AbstractServerContextAwareTest {
     var afterDot = requireOffset(content, "X = Свойства.") + "X = Свойства.".length();
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(positionAtOffset(content, afterDot));
+    params.setPosition(TestUtils.positionAt(content,afterDot));
 
     // when: автокомплит после точки.
     var labels = completionProvider.getCompletion(dc, params).getItems().stream()
@@ -83,7 +82,7 @@ class RealReturnStructureCompletionTest extends AbstractServerContextAwareTest {
     var varOffset = requireOffset(content, "Свойства = НовыеСвойстваПодписи()") + 1;
     var params = new HoverParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(positionAtOffset(content, varOffset));
+    params.setPosition(TestUtils.positionAt(content,varOffset));
 
     // when: hover по переменной.
     var hoverText = hoverProvider.getHover(dc, params)
@@ -106,7 +105,7 @@ class RealReturnStructureCompletionTest extends AbstractServerContextAwareTest {
     var dotField = requireOffset(content, ".Подпись") + 1;
     var params = new HoverParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(positionAtOffset(content, dotField));
+    params.setPosition(TestUtils.positionAt(content,dotField));
 
     // when: hover по полю.
     var hoverText = hoverProvider.getHover(dc, params)
@@ -125,7 +124,7 @@ class RealReturnStructureCompletionTest extends AbstractServerContextAwareTest {
     var afterDot = requireOffset(content, "X = Свойства.") + "X = Свойства.".length();
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(positionAtOffset(content, afterDot));
+    params.setPosition(TestUtils.positionAt(content,afterDot));
 
     // when: берём элемент поля "Комментарий".
     var commentItem = completionProvider.getCompletion(dc, params).getItems().stream()
@@ -150,11 +149,5 @@ class RealReturnStructureCompletionTest extends AbstractServerContextAwareTest {
     int offset = content.indexOf(marker);
     assertThat(offset).as("маркер '%s' должен быть в фикстуре", marker).isGreaterThanOrEqualTo(0);
     return offset;
-  }
-
-  private static Position positionAtOffset(String content, int offset) {
-    int line = content.substring(0, offset).split("\n", -1).length - 1;
-    int charInLine = offset - (content.lastIndexOf('\n', offset - 1) + 1);
-    return new Position(line, charInLine);
   }
 }

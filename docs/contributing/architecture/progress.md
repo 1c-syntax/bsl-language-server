@@ -3241,3 +3241,23 @@ UI у сервера нет; «дизайн-система» — это markdown
 - **Проверка.** `TestUtilsTest` (9), `FormModuleInference` (25), `TableCollectionInference` (10),
   `ManagerCallInference` (4), `MetadataChainInference` (1), `CanonicalImplementationsTest` (40),
   `spotlessCheck` — зелёные.
+
+## Раунд 184. Тесты: перевод смещения в позицию — только `TestUtils.positionAt`/`positionOf`
+
+- **Скан** (найдено в раунде 183). Перевод «смещение в тексте → `Position`» был скопирован в 16 тестах
+  (около 40 мест): подсчёт `'\n'` через `chars().filter(…).count()` либо `split("\n", -1)`, начало
+  строки — поиском перевода строки назад. Защита раунда 172 ловила только `split("\n").length - 1`
+  без `-1`, поэтому копии накопились мимо неё.
+- **Сделано** (механическая миграция поручена субагенту, его дифф проверен вручную). Все места
+  переведены на `TestUtils.positionAt(content, offset)` либо `positionOf(content, marker, 0)`;
+  частные помощники (`position`, `positionAtOffset`, `at`) удалены, −132/+44 строки. Две копии
+  без `- 1` (`ForeignContextDocumentLifetimeTest`, `ReporterScenariosSeeRefTest.hoverContent`)
+  отличаются от канона, только если смещение указывает на сам перевод строки; по их фикстурам этого
+  не бывает — переведены. В `HoverProviderTypeAwareTest` прибавка к колонке перенесена в смещение:
+  совпадает, пока между смещением и целью нет перевода строки (там один-два символа маркера).
+- **Защита.** Случай раунда 172 расширен: в тестах вне `TestUtils` запрещены и `split("\n"[, -1])
+  .length - 1`, и поиск начала строки `lastIndexOf('\n'…`. Зубы: на `HEAD` шаблон находит 16 файлов.
+  Комментарий у шаблона переписан, чтобы не находить сам себя.
+- **Проверка.** 16 тестовых классов (236 тестов; 4 HBK-теста `FormTableCurrentDataHbkTest` пропущены
+  без `BSL_LANGUAGE_SERVER_RUN_HBK_TESTS`, их код только компилируется), `CanonicalImplementationsTest`
+  (40), `spotlessCheck` — зелёные.

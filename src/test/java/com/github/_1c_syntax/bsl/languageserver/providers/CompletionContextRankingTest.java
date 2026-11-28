@@ -477,14 +477,11 @@ class CompletionContextRankingTest extends AbstractServerContextAwareTest {
   }
 
   private List<CompletionItem> complete(URI uri, String markedSource) {
-    var marker = markedSource.indexOf('|');
-    var before = markedSource.substring(0, marker);
-    var line = (int) before.chars().filter(value -> value == '\n').count();
-    var column = before.length() - before.lastIndexOf('\n') - 1;
+    var position = TestUtils.positionOf(markedSource, "|", 0);
     var document = TestUtils.getDocumentContext(uri, markedSource.replace("|", ""), context);
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(uri.toString()));
-    params.setPosition(new Position(line, column));
+    params.setPosition(position);
     return provider.getCompletion(document, params).getItems();
   }
 

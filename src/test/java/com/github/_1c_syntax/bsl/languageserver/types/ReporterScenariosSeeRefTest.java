@@ -35,7 +35,6 @@ import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.HoverParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -185,12 +184,9 @@ class ReporterScenariosSeeRefTest extends AbstractServerContextAwareTest {
     int markerStart = content.indexOf(marker);
     assertThat(markerStart).as("маркер есть в фикстуре: %s", marker).isGreaterThanOrEqualTo(0);
     int targetOffset = markerStart + marker.length();
-    int lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
-    int line = content.substring(0, targetOffset).split("\n", -1).length - 1;
-    int charInLine = targetOffset - lineStart;
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(new Position(line, charInLine));
+    params.setPosition(TestUtils.positionAt(content, targetOffset));
     return completionProvider.getCompletion(dc, params).getItems();
   }
 
@@ -199,11 +195,8 @@ class ReporterScenariosSeeRefTest extends AbstractServerContextAwareTest {
     int markerStart = content.indexOf(marker);
     assertThat(markerStart).as("маркер есть в фикстуре: %s", marker).isGreaterThanOrEqualTo(0);
     int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n", -1).length - 1;
-    int charInLine = targetOffset - lineStart;
     var params = new HoverParams(new TextDocumentIdentifier(dc.getUri().toString()),
-      new Position(line, charInLine));
+      TestUtils.positionAt(content, targetOffset));
     Optional<org.eclipse.lsp4j.Hover> hover = hoverProvider.getHover(dc, params);
     return hover.map(h -> h.getContents().getRight().getValue()).orElse("");
   }

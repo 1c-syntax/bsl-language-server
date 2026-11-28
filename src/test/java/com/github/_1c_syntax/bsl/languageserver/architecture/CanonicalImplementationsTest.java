@@ -203,9 +203,10 @@ class CanonicalImplementationsTest {
   static Stream<Case> testCases() {
     return Stream.of(
       new Case("TestUtils.positionAt / TestUtils.positionOf",
-        // номер строки через split: у позиции в начале строки он на единицу меньше
-        Pattern.compile("split\\(\"\\\\n\"\\)\\.length - 1"),
-        Set.of()),
+        // смещение → позиция: номер строки через split (у позиции в начале строки без -1 он на
+        // единицу меньше) либо начало строки поиском перевода строки назад — правило перевода одно
+        Pattern.compile("split\\(\"\\\\n\"(, -1)?\\)\\.length - 1|lastIndexOf\\('\\\\n'"),
+        Set.of("util/TestUtils.java")),
       new Case("SemanticTokensTestHelper (разбор и сверка семантических токенов в тестах)",
         // свой разобранный токен рядом с общим помощником расходится с ним в сравнении
         Pattern.compile("record DecodedToken\\("),

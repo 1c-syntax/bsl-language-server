@@ -47,7 +47,6 @@ import org.eclipse.lsp4j.CompletionItemCapabilities;
 import org.eclipse.lsp4j.CompletionItemResolveSupportCapabilities;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.MarkupKind;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentClientCapabilities;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.AfterEach;
@@ -559,12 +558,10 @@ class CompletionContextHintsTest extends AbstractServerContextAwareTest {
   }
 
   private List<CompletionItem> complete(URI uri, String source, Language language) {
-    var before = source.substring(0, source.indexOf('|'));
-    var line = (int) before.chars().filter(value -> value == '\n').count();
-    var character = before.length() - before.lastIndexOf('\n') - 1;
+    var position = TestUtils.positionOf(source, "|", 0);
     var document = TestUtils.getDocumentContext(uri, source.replace("|", ""), context);
     assertThat(document.getScriptVariantLanguage()).isEqualTo(language);
-    var params = new CompletionParams(new TextDocumentIdentifier(uri.toString()), new Position(line, character));
+    var params = new CompletionParams(new TextDocumentIdentifier(uri.toString()), position);
     return provider.getCompletion(document, params).getItems();
   }
 

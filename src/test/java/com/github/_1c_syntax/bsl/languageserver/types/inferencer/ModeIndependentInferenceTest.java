@@ -288,8 +288,7 @@ class ModeIndependentInferenceTest extends AbstractServerContextAwareTest {
   private static Position referencePosition(DocumentContext document) {
     var source = document.getContent();
     var offset = source.lastIndexOf("СнимокПроверки = ДанныеПостроителя") + "СнимокПроверки = ".length() + 1;
-    return new Position((int) source.substring(0, offset).chars().filter(value -> value == '\n').count(),
-      offset - source.lastIndexOf('\n', offset - 1) - 1);
+    return TestUtils.positionAt(source, offset);
   }
 
   private static long constructorResolutions(TypeRegistry counted) {
