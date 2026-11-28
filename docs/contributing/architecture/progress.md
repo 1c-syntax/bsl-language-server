@@ -2119,3 +2119,29 @@ signature help, hover).
   `CanonicalImplementationsTest` (новый случай: `Map.of("text", ` вне базы) красный → зелёный.
 - **Проверка.** `codelenses`, `CanonicalImplementationsTest`, `ArchitectureTest` (13 классов, 96 тестов)
   зелёные; `javadoc`, `spotlessCheck` зелёные.
+
+## Раунд 128. `ReferenceIndexFiller` — однофайловые копии
+
+Источник — сканирование после раунда 118 (`references/`, пункт 6).
+
+- **Дублирование.** Внутри обходчика переменных: `visitForStatement` и `visitForEachStatement` —
+  одно тело (переменная цикла как вхождение-определение) с двумя одинаковыми перегрузками
+  `notVariableInitialization`; ещё две перегрузки (`LValue`, `ModuleVarDeclaration`) — тоже
+  одно тело. Вызов метода через переменную с общим модулем или классом библиотеки — две пары
+  методов (`process…MethodCalls` + `process…AccessCall`), различавшиеся только ключом владельца и
+  `ModuleType`, и одинаковый поиск обоих владельцев в `visitCallStatement` и
+  `visitComplexIdentifier`.
+- **Сделано.** `addLoopVariableDefinition(цикл, идентификатор)`; одна
+  `notVariableInitialization(ParserRuleContext, …)`; `addModuleVariableMethodCall(ключ, обращение)`
+  поверх `addAccessCall(обращение, владелец, ModuleType)`. Шесть методов удалены.
+- **Тесты.** Чистая переделка под существующими тестами (`testFindVariablesInForStatements`,
+  вызовы через переменную общего модуля в `ReferenceIndexFillerTest`). Вызов через переменную с
+  экземпляром класса библиотеки на уровне индекса ссылок проверен не был — добавлен
+  `DefinitionProviderOScriptLibraryTest.methodCallOnLibraryClassVariableIsIndexedAsClassMethodCall`
+  (оператор и выражение), зелёный и до правки, и после. Сторож не нужен — копии были приватными
+  в одном файле.
+- **Проверка.** `references`, `*Rename*`, `*ReferencesProvider*`, `*CallHierarchy*`,
+  `*UnusedLocalVariable*`, `*OScriptLibrary*`, `*CommonModule*` (95 классов, 441 тест) — зелёные,
+  кроме `SourceDefinedSymbolDeclarationReferenceFinderTest.bareAssignmentDeclaringPositionOfShadowedDynamicVariableIsFiltered`:
+  он падает в этом наборе и без правки (на базовом коммите — так же), проходит в одиночку и
+  в полном `check`. Зависимость от порядка тестов, к раунду не относится — оформлена ишью.

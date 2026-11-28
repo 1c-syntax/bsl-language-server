@@ -772,16 +772,7 @@ public class ReferenceIndexFiller {
       // Только первое звено обращается к исходному модулю: остальные — к результату обращения.
       var modifiers = ctx.modifier();
       var accessCall = modifiers.isEmpty() ? ctx.accessCall() : modifiers.getFirst().accessCall();
-      if (accessCall != null) {
-        var commonModuleMdoRef = variableToCommonModuleMap.get(variableKey);
-        if (commonModuleMdoRef != null) {
-          processCommonModuleAccessCall(accessCall, commonModuleMdoRef);
-        }
-        var libClassUri = variableToLibraryClassUriMap.get(variableKey);
-        if (libClassUri != null) {
-          processLibraryClassAccessCall(accessCall, libClassUri);
-        }
-      }
+      addModuleVariableMethodCall(variableKey, accessCall);
 
       findVariableSymbol(ctx, variableName)
         .ifPresent(s -> addVariableUsage(
@@ -802,14 +793,9 @@ public class ReferenceIndexFiller {
 
       // Голова оператора вызова — терминал callStatement, а не complexIdentifier (её обрабатывает
       // visitCallStatement); здесь — выражения, в том числе аргументы такого оператора
-      var commonModuleMdoRef = variableToCommonModuleMap.get(variableKey);
-      if (commonModuleMdoRef != null && !ctx.modifier().isEmpty()) {
-        processCommonModuleMethodCalls(ctx.modifier(), commonModuleMdoRef);
-      }
-
-      var libClassUri = variableToLibraryClassUriMap.get(variableKey);
-      if (libClassUri != null && !ctx.modifier().isEmpty()) {
-        processLibraryClassMethodCalls(ctx.modifier(), libClassUri);
+      var modifiers = ctx.modifier();
+      if (!modifiers.isEmpty()) {
+        addModuleVariableMethodCall(variableKey, modifiers.getFirst().accessCall());
       }
 
       findVariableSymbol(ctx, variableName)
@@ -822,42 +808,29 @@ public class ReferenceIndexFiller {
 
     @Override
     public ParserRuleContext visitForStatement(BSLParser.ForStatementContext ctx) {
-      if (ctx.IDENTIFIER() == null) {
-        return super.visitForStatement(ctx);
-      }
-
-      findVariableSymbol(ctx, ctx.IDENTIFIER().getText()).ifPresent((VariableSymbol s) -> {
-        if (notVariableInitialization(ctx, s)) {
-          addVariableUsage(
-            s.getRootParent(MethodSymbol.class),
-            ctx.IDENTIFIER().getText(),
-            Ranges.create(ctx.IDENTIFIER()),
-            false
-          );
-        }
-      });
-
+      addLoopVariableDefinition(ctx, ctx.IDENTIFIER());
       return super.visitForStatement(ctx);
     }
 
     @Override
     public ParserRuleContext visitForEachStatement(BSLParser.ForEachStatementContext ctx) {
-      if (ctx.IDENTIFIER() == null) {
-        return super.visitForEachStatement(ctx);
-      }
-
-      findVariableSymbol(ctx, ctx.IDENTIFIER().getText()).ifPresent((VariableSymbol s) -> {
-        if (notVariableInitialization(ctx, s)) {
-          addVariableUsage(
-            s.getRootParent(MethodSymbol.class),
-            ctx.IDENTIFIER().getText(),
-            Ranges.create(ctx.IDENTIFIER()),
-            false
-          );
-        }
-      });
-
+      addLoopVariableDefinition(ctx, ctx.IDENTIFIER());
       return super.visitForEachStatement(ctx);
+    }
+
+    /**
+     * Переменная цикла {@code Для}/{@code Для Каждого} — присваивание: вхождение-определение,
+     * кроме места, где эта же переменная и объявлена.
+     */
+    private void addLoopVariableDefinition(ParserRuleContext loop, @Nullable TerminalNode identifier) {
+      if (identifier == null) {
+        return;
+      }
+      var variableName = identifier.getText();
+      var range = Ranges.create(identifier);
+      findVariableSymbol(loop, variableName)
+        .filter(s -> !Ranges.containsRange(s.getRange(), range))
+        .ifPresent(s -> addVariableUsage(s.getRootParent(MethodSymbol.class), variableName, range, false));
     }
 
     private Optional<VariableSymbol> findVariableSymbol(ParserRuleContext node, String variableName) {
@@ -866,21 +839,8 @@ public class ReferenceIndexFiller {
       return documentContext.getSymbolTree().getVariableSymbolInScope(node, variableName);
     }
 
-    private boolean notVariableInitialization(BSLParser.LValueContext ctx, VariableSymbol variableSymbol) {
+    private static boolean notVariableInitialization(ParserRuleContext ctx, VariableSymbol variableSymbol) {
       return !Ranges.containsRange(variableSymbol.getRange(), Ranges.create(ctx));
-    }
-
-    private boolean notVariableInitialization(BSLParser.ModuleVarDeclarationContext ctx,
-                                              VariableSymbol variableSymbol) {
-      return !Ranges.containsRange(variableSymbol.getRange(), Ranges.create(ctx));
-    }
-
-    private boolean notVariableInitialization(BSLParser.ForStatementContext ctx, VariableSymbol variableSymbol) {
-      return !Ranges.containsRange(variableSymbol.getRange(), Ranges.create(ctx.IDENTIFIER()));
-    }
-
-    private boolean notVariableInitialization(BSLParser.ForEachStatementContext ctx, VariableSymbol variableSymbol) {
-      return !Ranges.containsRange(variableSymbol.getRange(), Ranges.create(ctx.IDENTIFIER()));
     }
 
     private void addVariableUsage(Optional<SourceDefinedSymbol> methodSymbol,
@@ -918,16 +878,28 @@ public class ReferenceIndexFiller {
       return index.variableOccurrence(uri, symbol, range, occurrenceType, interner);
     }
 
-    private void processCommonModuleMethodCalls(List<? extends BSLParser.ModifierContext> modifiers, String mdoRef) {
-      if (!modifiers.isEmpty()) {
-        var accessCall = modifiers.getFirst().accessCall();
-        if (accessCall != null) {
-          processCommonModuleAccessCall(accessCall, mdoRef);
-        }
+    /**
+     * Вызов метода через переменную, хранящую общий модуль или класс библиотеки: обращение
+     * первого звена — вызов метода этого модуля.
+     *
+     * @param variableKey ключ переменной (имя в нижнем регистре)
+     * @param accessCall  обращение первого звена после имени переменной
+     */
+    private void addModuleVariableMethodCall(String variableKey, BSLParser.@Nullable AccessCallContext accessCall) {
+      if (accessCall == null) {
+        return;
+      }
+      var commonModuleMdoRef = variableToCommonModuleMap.get(variableKey);
+      if (commonModuleMdoRef != null) {
+        addAccessCall(accessCall, commonModuleMdoRef, ModuleType.CommonModule);
+      }
+      var libClassUri = variableToLibraryClassUriMap.get(variableKey);
+      if (libClassUri != null) {
+        addAccessCall(accessCall, libClassUri, ModuleType.OScriptClass);
       }
     }
 
-    private void processCommonModuleAccessCall(BSLParser.AccessCallContext accessCall, String mdoRef) {
+    private void addAccessCall(BSLParser.AccessCallContext accessCall, String mdoRef, ModuleType moduleType) {
       var methodCall = accessCall.methodCall();
       if (methodCall != null && methodCall.methodName() != null) {
         var methodNameToken = methodCall.methodName().IDENTIFIER();
@@ -935,32 +907,7 @@ public class ReferenceIndexFiller {
           sink.addMethodCall(
             documentContext.getUri(),
             mdoRef,
-            ModuleType.CommonModule,
-            methodNameToken.getText(),
-            Ranges.create(methodNameToken)
-          );
-        }
-      }
-    }
-
-    private void processLibraryClassMethodCalls(List<? extends BSLParser.ModifierContext> modifiers, String libClassUri) {
-      if (!modifiers.isEmpty()) {
-        var accessCall = modifiers.getFirst().accessCall();
-        if (accessCall != null) {
-          processLibraryClassAccessCall(accessCall, libClassUri);
-        }
-      }
-    }
-
-    private void processLibraryClassAccessCall(BSLParser.AccessCallContext accessCall, String libClassUri) {
-      var methodCall = accessCall.methodCall();
-      if (methodCall != null && methodCall.methodName() != null) {
-        var methodNameToken = methodCall.methodName().IDENTIFIER();
-        if (methodNameToken != null) {
-          sink.addMethodCall(
-            documentContext.getUri(),
-            libClassUri,
-            ModuleType.OScriptClass,
+            moduleType,
             methodNameToken.getText(),
             Ranges.create(methodNameToken)
           );

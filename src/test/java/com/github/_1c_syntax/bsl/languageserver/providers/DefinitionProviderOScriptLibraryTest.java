@@ -23,6 +23,8 @@ package com.github._1c_syntax.bsl.languageserver.providers;
 
 import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
+import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
+import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -37,6 +39,8 @@ import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -56,6 +60,9 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
 
   @Autowired
   private OScriptLibraryIndex index;
+
+  @Autowired
+  private ReferenceIndex referenceIndex;
 
   @MockitoSpyBean
   private ClientCapabilitiesHolder clientCapabilitiesHolder;
@@ -218,6 +225,23 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     // что давало OS-зависимый зелёный/красный тест.
     assertThat(URI.create(definitions.get(0).getTargetUri()).toASCIIString())
       .contains("%D0%92%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5%D0%A4%D0%B0%D0%B9%D0%BB%D1%8B.os");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"X.ПолучитьСтроку(\"п\");", "Y = X.ПолучитьСтроку(\"п\");"})
+  void methodCallOnLibraryClassVariableIsIndexedAsClassMethodCall(String callLine) {
+    // Вызов через переменную с экземпляром класса библиотеки — и оператором, и в выражении
+    initLib();
+
+    var content = "#Использовать mylib\nX = Новый MyClass(\"имя\");\n" + callLine + "\n";
+    var dc = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content, context);
+
+    var reference = referenceIndex.getReference(dc.getUri(), new Position(2, callLine.indexOf("ПолучитьСтроку") + 2));
+
+    assertThat(reference.flatMap(Reference::getSourceDefinedSymbol)).hasValueSatisfying(symbol -> {
+      assertThat(symbol.getName()).isEqualTo("ПолучитьСтроку");
+      assertThat(symbol.getOwner().getUri().toString()).contains("MyClass.os");
+    });
   }
 
   private void initLib() {
