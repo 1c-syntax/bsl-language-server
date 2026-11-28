@@ -213,7 +213,11 @@ class CanonicalImplementationsTest {
       new Case("EventHandlerResolverStubs.eventHandlersAreMethodsWithContract (мок резолвера обработчиков)",
         // «обработчик — метод с контрактом» у мока: одно правило, а не копия в каждом тесте
         Pattern.compile("\\.isEventHandler\\([^;]*\\)\\)\\s*\\.thenAnswer\\("),
-        Set.of("util/EventHandlerResolverStubs.java"))
+        Set.of("util/EventHandlerResolverStubs.java")),
+      new Case("TestUtils.positionOfLastSegmentOfRhs (каретка на последнем сегменте правой части)",
+        // точка внутри строкового литерала не делит цепочку: правило обхода литерала — одно
+        Pattern.compile("inLiteral = ![i]nLiteral"),
+        Set.of("util/TestUtils.java"))
     );
   }
 

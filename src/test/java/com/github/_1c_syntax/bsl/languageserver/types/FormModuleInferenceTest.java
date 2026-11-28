@@ -639,34 +639,6 @@ class FormModuleInferenceTest extends AbstractServerContextAwareTest {
 
   /** Каретка на последнем сегменте правой части присваивания {@code <var> = …;}. */
   private static Position caretAtRhs(DocumentContext documentContext, String assignedVar) {
-    var content = documentContext.getContent();
-    var marker = assignedVar + " = ";
-    var markerIdx = content.indexOf(marker);
-    assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
-    var rhsStart = markerIdx + marker.length();
-    var statementEnd = content.indexOf(';', rhsStart);
-    var lastDot = lastDotOutsideLiteral(content, rhsStart, statementEnd);
-    var caret = lastDot < 0 ? rhsStart : lastDot + 1;
-    return TestUtils.positionAt(content, caret);
-  }
-
-  /**
-   * Последняя точка правой части <b>вне строкового литерала</b>. Точки внутри кавычек
-   * пропускаются: в {@code ОткрытьФорму("Документ.Документ1.Форма.X")} каретка на них
-   * попала бы внутрь аргумента, и {@code expressionTypesAt} вернул бы тип литерала.
-   * Если таких точек нет, каретка ставится в начало правой части.
-   */
-  private static int lastDotOutsideLiteral(String content, int from, int to) {
-    var inLiteral = false;
-    var lastDot = -1;
-    for (var i = from; i < to; i++) {
-      var c = content.charAt(i);
-      if (c == '"') {
-        inLiteral = !inLiteral;
-      } else if (c == '.' && !inLiteral) {
-        lastDot = i;
-      }
-    }
-    return lastDot;
+    return TestUtils.positionOfLastSegmentOfRhs(documentContext.getContent(), assignedVar);
   }
 }

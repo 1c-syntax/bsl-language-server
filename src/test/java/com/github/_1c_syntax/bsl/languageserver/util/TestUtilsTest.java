@@ -62,6 +62,29 @@ class TestUtilsTest {
   }
 
   @Test
+  void lastSegmentOfRhsIsAfterLastDotOutsideLiteral() {
+    var content = "Ф = ПолучитьФорму(\"Документ.Д1.Форма.Ф\").Элементы;\n";
+
+    assertThat(TestUtils.positionOfLastSegmentOfRhs(content, "Ф"))
+      .isEqualTo(new Position(0, content.indexOf("Элементы")));
+  }
+
+  @Test
+  void lastSegmentOfRhsWithoutDotIsRhsStart() {
+    var content = "А.Б = 1;\nВ = Г;\n";
+
+    assertThat(TestUtils.positionOfLastSegmentOfRhs(content, "В"))
+      .isEqualTo(new Position(1, "В = ".length()));
+  }
+
+  @Test
+  void lastSegmentOfRhsWithMissingAssignmentFails() {
+    assertThatThrownBy(() -> TestUtils.positionOfLastSegmentOfRhs(CONTENT, "В"))
+      .isInstanceOf(AssertionError.class)
+      .hasMessageContaining("В = ");
+  }
+
+  @Test
   void positionOfMissingMarkerFails() {
     assertThatThrownBy(() -> TestUtils.positionOf(CONTENT, "В = 3", 0))
       .isInstanceOf(AssertionError.class)

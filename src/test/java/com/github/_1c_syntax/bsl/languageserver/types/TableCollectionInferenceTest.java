@@ -245,33 +245,7 @@ class TableCollectionInferenceTest extends AbstractServerContextAwareTest {
 
   /** Типы правой части присваивания {@code <var> = …;} — каретка на последнем сегменте цепочки. */
   private TypeSet typesOf(DocumentContext documentContext, String assignedVar) {
-    var content = documentContext.getContent();
-    var marker = assignedVar + " = ";
-    var markerIdx = content.indexOf(marker);
-    assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
-    var rhsStart = markerIdx + marker.length();
-    var statementEnd = content.indexOf(';', rhsStart);
-    var caret = lastDotOutsideLiteral(content, rhsStart, statementEnd);
-    if (caret < 0) {
-      caret = rhsStart;
-    } else {
-      caret++;
-    }
-    return typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, caret));
-  }
-
-  /** Последняя точка вне строкового литерала: точки внутри кавычек — часть аргумента. */
-  private static int lastDotOutsideLiteral(String content, int from, int to) {
-    var inLiteral = false;
-    var lastDot = -1;
-    for (var i = from; i < to; i++) {
-      var c = content.charAt(i);
-      if (c == '"') {
-        inLiteral = !inLiteral;
-      } else if (c == '.' && !inLiteral) {
-        lastDot = i;
-      }
-    }
-    return lastDot;
+    return typeService.expressionTypesAt(documentContext,
+      TestUtils.positionOfLastSegmentOfRhs(documentContext.getContent(), assignedVar));
   }
 }

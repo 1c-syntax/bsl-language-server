@@ -106,13 +106,8 @@ class ManagerCallInferenceTest extends AbstractServerContextAwareTest {
 
   /** Типы правой части присваивания: каретка на последнем сегменте цепочки. */
   private java.util.List<String> typesAtRhs(String assignedVar) {
-    var content = documentContext.getContent();
-    var marker = assignedVar + " = ";
-    var markerIdx = content.indexOf(marker);
-    assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
-    var rhsStart = markerIdx + marker.length();
-    var caret = content.lastIndexOf('.', content.indexOf(';', rhsStart)) + 1;
-    return typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, caret))
+    var caret = TestUtils.positionOfLastSegmentOfRhs(documentContext.getContent(), assignedVar);
+    return typeService.expressionTypesAt(documentContext, caret)
       .refs().stream()
       .map(TypeRef::qualifiedName)
       .toList();

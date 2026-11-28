@@ -3216,3 +3216,28 @@ UI у сервера нет; «дизайн-система» — это markdown
 - **Защита.** `CanonicalImplementationsTest.testCases`: `.isEventHandler(…)).thenAnswer(` — только в
   помощнике. Зубы: в версиях этих четырёх файлов до правки шаблон находит все четыре.
 - **Проверка.** Все `*EventHandler*`-тесты (7 классов), `CanonicalImplementationsTest` (39), `spotlessCheck` — зелёные.
+
+## Раунд 183. Тесты: каретка на последнем сегменте правой части — `TestUtils.positionOfLastSegmentOfRhs`
+
+- **Скан.** Семь тестов вывода типов ставят каретку в правую часть присваивания `<var> = …;`. Три
+  делают иное (начало правой части, её конец, имя метода) — их не трогали. Четыре ставят её на
+  последний сегмент цепочки, но тремя разными способами — разошедшиеся копии:
+  `FormModuleInferenceTest` и `TableCollectionInferenceTest` пропускали точки внутри строковых
+  литералов; `MetadataChainInferenceTest` литералы не пропускал, но держал точку в пределах правой
+  части; `ManagerCallInferenceTest` брал последнюю точку перед `;` во всём тексте — и внутри литерала,
+  и до правой части, если в ней точек нет.
+- **Сделано.** Сначала тест: `TestUtilsTest` — точка внутри литерала, правая часть без точек,
+  отсутствующее присваивание; красный на заглушке по поведению. Затем
+  `TestUtils.positionOfLastSegmentOfRhs(content, var)` — самый строгий вариант (в пределах правой
+  части, без точек литералов); четыре теста переведены, две копии `lastDotOutsideLiteral` удалены.
+  Фикстуры `ManagerCall`/`MetadataChain` в слабые места их прежних копий не попадали — тесты зелёные
+  без правок.
+- **Защита.** `CanonicalImplementationsTest.testCases`: обход строкового литерала (`inLiteral = !…`)
+  в тестах — только в `TestUtils`; шаблон записан так, чтобы не находить сам себя. Зубы: на `HEAD`
+  таких копий две.
+- **Найдено попутно.** Перевод смещения в `Position` по-прежнему скопирован примерно в 15 тестах
+  (вариант через `chars().filter(… == '\n').count()`); защита раунда 172 ловит только вариант со
+  `split`. Это следующий раунд.
+- **Проверка.** `TestUtilsTest` (9), `FormModuleInference` (25), `TableCollectionInference` (10),
+  `ManagerCallInference` (4), `MetadataChainInference` (1), `CanonicalImplementationsTest` (40),
+  `spotlessCheck` — зелёные.

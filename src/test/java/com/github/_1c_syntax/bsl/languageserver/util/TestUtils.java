@@ -254,4 +254,37 @@ public class TestUtils {
     return new Position(line, offset - lineStart);
   }
 
+  /**
+   * Позиция последнего сегмента цепочки в правой части первого присваивания
+   * {@code <assignedVar> = …;}: сразу за последней точкой правой части, а если точек нет — её
+   * начало. Точки внутри строковых литералов не считаются: в
+   * {@code ПолучитьФорму("Документ.Д1.Форма.Ф")} каретка иначе попала бы внутрь аргумента.
+   *
+   * @param content     текст
+   * @param assignedVar имя переменной слева от {@code =}
+   * @return позиция в тексте
+   * @throws AssertionError если присваивания {@code <assignedVar> = } в тексте нет
+   */
+  public static Position positionOfLastSegmentOfRhs(String content, String assignedVar) {
+    var marker = assignedVar + " = ";
+    var markerStart = content.indexOf(marker);
+    if (markerStart < 0) {
+      throw new AssertionError("Присваивание не найдено в тексте: " + marker);
+    }
+    var rhsStart = markerStart + marker.length();
+    var statementEnd = content.indexOf(';', rhsStart);
+    var rhsEnd = statementEnd < 0 ? content.length() : statementEnd;
+    var caret = rhsStart;
+    var inLiteral = false;
+    for (var i = rhsStart; i < rhsEnd; i++) {
+      var c = content.charAt(i);
+      if (c == '"') {
+        inLiteral = !inLiteral;
+      } else if (c == '.' && !inLiteral) {
+        caret = i + 1;
+      }
+    }
+    return positionAt(content, caret);
+  }
+
 }

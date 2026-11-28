@@ -80,22 +80,7 @@ class MetadataChainInferenceTest extends AbstractServerContextAwareTest {
    * #3993 свела resolve типа выражения для consumer'ов.
    */
   private List<String> qnamesAtRhs(DocumentContext dc, String assignedVar) {
-    var content = dc.getContent();
-    var marker = assignedVar + " = ";
-    var markerIdx = content.indexOf(marker);
-    assertThat(markerIdx)
-      .as("qnamesAtRhs: marker `%s` not found in fixture", marker)
-      .isGreaterThanOrEqualTo(0);
-    var rhsStart = markerIdx + marker.length();
-    var eolFromRhs = content.indexOf(';', rhsStart);
-    assertThat(eolFromRhs)
-      .as("qnamesAtRhs: end-of-statement `;` not found after marker `%s`", marker)
-      .isGreaterThanOrEqualTo(0);
-    var lastDot = content.lastIndexOf('.', eolFromRhs);
-    // Ограничиваем точку RHS: если RHS без точек, не цепляем точку из ранее
-    // идущего кода (комментарий/литерал) — каретку ставим в начало RHS.
-    var lastDotInRhs = lastDot >= rhsStart ? lastDot : -1;
-    var caret = lastDotInRhs < 0 ? rhsStart : lastDotInRhs + 1;
-    return qualifiedNames(typeService.expressionTypesAt(dc, TestUtils.positionAt(content, caret)));
+    return qualifiedNames(typeService.expressionTypesAt(dc,
+      TestUtils.positionOfLastSegmentOfRhs(dc.getContent(), assignedVar)));
   }
 }
