@@ -58,7 +58,7 @@
 | Локализованные строки | `Resources` | — |
 | Журнал | `@Slf4j` | случай `@Slf4j` |
 | «Файла документа больше нет» | `FileUris.isGone` | случай `FileUris.isGone` |
-| Встроенный JSON-ресурс | `BuiltinResources.open` | — |
+| Встроенный JSON-ресурс | `BuiltinResources.open` | случай `BuiltinResources.open` |
 | Контракт для клиентов | снимки `lsp/server-capabilities.json`, `mcp/tools.json` | `initializeDeclaresCapabilitiesSnapshot`, `toolsContractMatchesSnapshot` |
 
 **Отвязка домена от фреймворков и внешних сервисов** (замер, раунд 163). Доменные пакеты

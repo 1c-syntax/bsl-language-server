@@ -163,6 +163,10 @@ class CanonicalImplementationsTest {
         // «дерево разбора, если у документа есть текст» — перехват исключения вокруг getAst()
         Pattern.compile("try \\{\\s*return \\w+\\.getAst\\(\\);\\s*\\} catch"),
         Set.of()),
+      new Case("types.registry.BuiltinResources.open",
+        // встроенный ресурс classpath: выбор загрузчика классов — в одном месте
+        Pattern.compile("new ClassPathResource\\("),
+        Set.of("types/registry/BuiltinResources.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))
