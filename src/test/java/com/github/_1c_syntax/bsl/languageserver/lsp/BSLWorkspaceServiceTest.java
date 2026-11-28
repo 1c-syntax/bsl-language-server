@@ -673,11 +673,10 @@ class BSLWorkspaceServiceTest {
 
     // when
     workspaceService.didChangeWorkspaceFolders(params);
-    await().pollDelay(Duration.ofMillis(100)).until(() -> true);
 
     // then
     var uri = Absolute.uri(newWorkspaceDir.toURI());
-    assertThat(serverContextProvider.getServerContext(uri)).isPresent();
+    await().untilAsserted(() -> assertThat(serverContextProvider.getAllContexts()).containsKey(uri));
 
     // cleanup
     serverContextProvider.removeWorkspace(workspaceFolder);
@@ -696,11 +695,10 @@ class BSLWorkspaceServiceTest {
 
     // when
     workspaceService.didChangeWorkspaceFolders(params);
-    await().pollDelay(Duration.ofMillis(100)).until(() -> true);
 
     // then
     var uri = Absolute.uri(tempDir.toUri());
-    assertThat(serverContextProvider.getServerContext(uri)).isEmpty();
+    await().untilAsserted(() -> assertThat(serverContextProvider.getAllContexts()).doesNotContainKey(uri));
   }
 
   @Test
@@ -719,13 +717,13 @@ class BSLWorkspaceServiceTest {
 
     // when
     workspaceService.didChangeWorkspaceFolders(params);
-    await().pollDelay(Duration.ofMillis(100)).until(() -> true);
 
     // then
     var uriAdded = Absolute.uri(newWorkspaceDir.toURI());
     var uriRemoved = Absolute.uri(tempDir.toUri());
-    assertThat(serverContextProvider.getServerContext(uriAdded)).isPresent();
-    assertThat(serverContextProvider.getServerContext(uriRemoved)).isEmpty();
+    await().untilAsserted(() -> assertThat(serverContextProvider.getAllContexts())
+      .containsKey(uriAdded)
+      .doesNotContainKey(uriRemoved));
 
     // cleanup
     serverContextProvider.removeWorkspace(workspaceFolderToAdd);
