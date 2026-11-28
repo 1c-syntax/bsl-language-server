@@ -21,40 +21,27 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import com.github._1c_syntax.bsl.mdo.CommonModule;
-import com.github._1c_syntax.utils.Absolute;
-import lombok.SneakyThrows;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 @CleanupContextBeforeClassAndAfterEachTestMethod
-class CommonModuleNameClientServerDiagnosticTest extends AbstractDiagnosticTest<CommonModuleNameClientServerDiagnostic> {
-  private CommonModule module;
-  private DocumentContext documentContext;
+class CommonModuleNameClientServerDiagnosticTest extends AbstractCommonModuleDiagnosticTest<CommonModuleNameClientServerDiagnostic> {
 
   CommonModuleNameClientServerDiagnosticTest() {
     super(CommonModuleNameClientServerDiagnostic.class);
   }
 
-  private static final String PATH_TO_METADATA = "src/test/resources/metadata/designer";
-  private static final String PATH_TO_MODULE_FILE = "src/test/resources/metadata/designer/CommonModules/ПервыйОбщийМодуль/Ext/Module.bsl";
-
-
   @Test
   void test() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТо");
@@ -78,7 +65,7 @@ class CommonModuleNameClientServerDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testClientServer() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТо");
@@ -103,7 +90,7 @@ class CommonModuleNameClientServerDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testNegative() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТоclientserver");
@@ -123,7 +110,7 @@ class CommonModuleNameClientServerDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testFalse() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТоКлиентСервер");
@@ -143,7 +130,7 @@ class CommonModuleNameClientServerDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testFalse2() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТо");
@@ -158,16 +145,5 @@ class CommonModuleNameClientServerDiagnosticTest extends AbstractDiagnosticTest<
     //then
     assertThat(diagnostics).isEmpty();
 
-  }
-
-  @SneakyThrows
-  void getDocumentContextFromFile() {
-    Path path = Absolute.path(PATH_TO_METADATA);
-    Path testFile = Path.of(PATH_TO_MODULE_FILE).toAbsolutePath();
-
-    initServerContext(path);
-    var configuration = context.getConfiguration();
-    documentContext = spy(TestUtils.getDocumentContextFromFile(testFile.toString(), context));
-    module = spy((CommonModule) configuration.findChild(documentContext.getUri()).get());
   }
 }
