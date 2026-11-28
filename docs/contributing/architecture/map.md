@@ -118,9 +118,20 @@ aop               -> (рёбра AspectJ-weaving: client configuration context d
 
 - Аутентификации у сервера нет; сетевые режимы (`websocket`, MCP по HTTP) слушают все
   интерфейсы — решение мейнтейнера (бэклог, «Высокий приоритет»).
-- Хранилища данных нет: состояние — в памяти рабочих областей и в кеше (EhCache/Caffeine за
-  `infrastructure/CacheConfiguration`); чтение файлов документа — одно место
-  (`DocumentContext`), файла конфигурации — `ConfigurationFiles` (закреплено ArchUnit).
+- Хранилища данных нет: состояние — в памяти рабочих областей и в кешах; чтение файлов
+  документа — одно место (`DocumentContext`), файла конфигурации — `ConfigurationFiles`
+  (закреплено ArchUnit).
+- Кеши — три вида, у каждого своё назначение:
+  1. **Персистентный (между запусками)** — EhCache, только в `infrastructure`. Модуль объявляет
+     кеш через `EhcacheRegistrar`: имя и типы. Закреплено `ehcache_stays_inside_infrastructure`.
+  2. **Мемоизация в памяти с вытеснением или слабыми ключами** — Caffeine прямо у владельца данных.
+     Примеры: `CompilationContextIndex` со слабыми ключами по `SymbolTree`, `ControlFlowGraphIndex`,
+     кеш общих модулей `ServerContext`.
+  3. **Записи «документ → данные», сбрасываемые по жизненному циклу документа** — наследники
+     `AbstractDocumentLifecycleClearableIndex`.
+
+  Spring `@Cacheable` поверх менеджера из `infrastructure/CacheConfiguration` используют
+  `TestSourcesProvider` и `CheckedWordsHolder`.
 
 ## Машинно-проверяемые стандарты
 

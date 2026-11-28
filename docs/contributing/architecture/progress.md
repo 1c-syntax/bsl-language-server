@@ -2483,3 +2483,22 @@ signature help, hover).
 
 Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 872 тестовых класса,
 6092 теста.
+
+## Раунд 144. Кеши и повторы — прямая перепроверка
+
+- **Кеши.** `map.md` утверждал, что все кеши стоят за `infrastructure/CacheConfiguration`, но это
+  неверно для мемоизации в памяти: Caffeine напрямую используют `CompilationContextIndex`,
+  `ModuleCompilationContexts`, `ControlFlowGraphIndex`, `IndexedControlFlowGraph`, `ServerContext`.
+  Копий одного кеша среди них нет, у каждого свой ключ и своя политика. Слабые ключи по
+  `SymbolTree` нужны, чтобы кеш не держал выброшенное дерево; кеш на URI сбрасывается вместе с
+  документом. Стандарт фактически трёхуровневый, и в `map.md` записан он:
+  - персистентный кеш — EhCache только в `infrastructure` (раунд 143);
+  - мемоизация в памяти — Caffeine у владельца данных;
+  - записи «документ → данные» — `AbstractDocumentLifecycleClearableIndex`.
+
+  Правка — только в описании.
+- **Повторы.** Механизмов два, и смысл у них разный, поэтому сводить нечего:
+  - `CacheConfiguration.createEhcacheManagerWithRetry` перебирает каталоги, если каталог
+    персистентного кеша занят;
+  - `McpEnqueueRetryingTransport` повторяет отказанную отправку с отступом (Reactor `Retry.backoff`,
+    см. `mcp/CLAUDE.md`).
