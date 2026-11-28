@@ -26,17 +26,13 @@ import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionCon
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
 import com.github._1c_syntax.bsl.languageserver.types.AssignmentCommentCache;
-import com.github._1c_syntax.bsl.languageserver.types.index.MethodDeclarationKey;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ConfigurationGeneration;
-import com.github._1c_syntax.bsl.languageserver.types.index.SymbolTypeIndex.ReturnTypeInputs;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
-import java.util.Collection;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -161,48 +157,23 @@ final class InferenceContext {
 
   /** Недоступны данные, а не только возвращаемое значение известной функции. */
   void noteMissingData() {
-    missingInputs().methods = null;
+    missingInputs().noteUnavailable();
   }
 
   void noteIncompleteCellInput() {
-    missingInputs().incompleteCell = true;
-  }
-
-  void noteMissingMethod(ReturnTypeInputs inputs) {
-    missingInputs().remember(inputs);
+    missingInputs().noteIncompleteCell();
   }
 
   void inheritMissingInputs(InferenceContext nested) {
     if (nested.flowSession.cellsIncomplete()) {
-      inheritMissingInputs(null, nested.hasIncompleteCellInput());
+      missingInputs().inherit(null, nested.hasIncompleteCellInput());
       return;
     }
 
     var inherited = nested.missingInputs;
     if (inherited != null) {
-      var methods = inherited.methods;
-      missingInputs().inherit(methods == null ? null : methods.values(), inherited.incompleteCell);
+      missingInputs().inherit(inherited);
     }
-  }
-
-  void inheritMissingInputs(@Nullable List<ReturnTypeInputs> missing, boolean incompleteCell) {
-    if (missing == null || !missing.isEmpty() || incompleteCell) {
-      missingInputs().inherit(missing, incompleteCell);
-    }
-  }
-
-  /** Снимок недостающих входов сохраняет причину неполноты при повторном чтении результата. */
-  @Nullable List<ReturnTypeInputs> missingInputSnapshot() {
-    if (flowSession.cellsIncomplete()) {
-      return null;
-    }
-
-    if (missingInputs == null) {
-      return List.of();
-    }
-
-    var methods = missingInputs.methods;
-    return methods == null ? null : List.copyOf(methods.values());
   }
 
   boolean sawMissing() {
@@ -210,19 +181,18 @@ final class InferenceContext {
   }
 
   boolean hasIncompleteCellInput() {
-    return missingInputs != null && missingInputs.incompleteCell;
+    return missingInputs != null && missingInputs.hasIncompleteCell();
   }
 
   boolean hasOtherMissingInputs() {
-    if (missingInputs == null) {
-      return false;
-    }
-
-    var methods = missingInputs.methods;
-    return methods == null || !methods.isEmpty();
+    return missingInputs != null && missingInputs.hasOtherMissingInputs();
   }
 
-  private MissingInputs missingInputs() {
+  @Nullable MissingInputs existingMissingInputs() {
+    return missingInputs;
+  }
+
+  MissingInputs missingInputs() {
     if (missingInputs == null) {
       missingInputs = new MissingInputs();
     }
@@ -235,52 +205,9 @@ final class InferenceContext {
     }
   }
 
-  /** Только перечисленные возвращаемые значения мешают завершению; null сохраняет прочую неполноту. */
-  @Nullable List<ReturnTypeInputs> incompleteMethodReturns() {
-    if (!sawMissing() && !failed) {
-      return List.of();
-    }
-    if (hasIncompleteCellInput() || failed || depthCut || bodyInFlowCut) {
-      return null;
-    }
-
-    var methods = missingInputSnapshot();
-    return methods == null || methods.isEmpty() ? null : methods;
-  }
-
   Optional<MethodSymbol> methodOfBody(BSLParser.CodeBlockContext body) {
     BSLParser.SubContext sub = Trees.getAncestorByRuleIndex(body, BSLParser.RULE_sub);
     return sub == null ? Optional.empty() : documentContext.getSymbolTreeNoLock().getMethodSymbol(sub);
-  }
-
-  private static final class MissingInputs {
-    /** Недостающие возвраты. {@code null} также допускает другую причину неполноты. */
-    private @Nullable Map<MethodDeclarationKey, ReturnTypeInputs> methods;
-    private boolean incompleteCell;
-
-    private MissingInputs() {
-      methods = new HashMap<>();
-    }
-
-    private void remember(ReturnTypeInputs inputs) {
-      if (methods == null) {
-        return;
-      }
-
-      var previous = methods.putIfAbsent(new MethodDeclarationKey(inputs.method()), inputs);
-      if (previous != null && !previous.sameSources(inputs)) {
-        methods = null;
-      }
-    }
-
-    private void inherit(@Nullable Collection<ReturnTypeInputs> inherited, boolean incomplete) {
-      incompleteCell |= incomplete;
-      if (inherited == null) {
-        methods = null;
-      } else {
-        inherited.forEach(this::remember);
-      }
-    }
   }
 
   /** Запрос без выбора одного режима объединяет результаты доступных контекстов. */

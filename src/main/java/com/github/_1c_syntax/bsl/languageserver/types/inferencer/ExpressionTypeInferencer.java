@@ -1207,7 +1207,7 @@ public class ExpressionTypeInferencer {
       result = neutralReturnTypes(method, ctx);
     } else if (method.isFunction() && !methodReturnTypeIndexer.isIndexed(method)) {
       var inputs = symbolTypeIndex.returnTypeInputs(method);
-      ctx.noteMissingMethod(inputs);
+      ctx.missingInputs().remember(inputs);
       result = inputs.types();
     } else {
       result = symbolTypeIndex.getReturnTypes(method);
@@ -1259,7 +1259,7 @@ public class ExpressionTypeInferencer {
   }
 
   private static void inheritReturn(ContextualReturnCache.Result result, InferenceContext ctx) {
-    ctx.inheritMissingInputs(result.missingInputs(), result.incompleteCellInput());
+    MissingInputs.inheritSnapshot(ctx, result.missingInputs(), result.incompleteCellInput());
     ctx.cycleCut |= result.cycleCut();
     ctx.bodyInFlowCut |= result.bodyInFlowCut();
     ctx.depthCut |= result.depthCut();
@@ -1272,7 +1272,7 @@ public class ExpressionTypeInferencer {
   private static ContextualReturnCache.Result returnSnapshot(TypeSet types, InferenceContext ctx) {
     return new ContextualReturnCache.Result(types, Set.copyOf(ctx.consulted), Set.copyOf(ctx.dependencies),
       Set.copyOf(ctx.cutMethods), Set.copyOf(ctx.flowBodiesRead), ctx.cycleCut, ctx.bodyInFlowCut, ctx.depthCut,
-      ctx.missingInputSnapshot(), ctx.hasIncompleteCellInput());
+      MissingInputs.snapshot(ctx), ctx.hasIncompleteCellInput());
   }
 
   /** Локальная функция без ограничений компиляции, возвращающая только имена общих модулей. */
@@ -1582,7 +1582,7 @@ public class ExpressionTypeInferencer {
         types = refinedByOwnValue(method, types, ctx);
       }
       return new MethodReturnTypeIndexer.ComputedReturnTypes(types, Set.copyOf(ctx.consulted),
-        ctx.sawMissing() || ctx.failed, ctx.incompleteMethodReturns());
+        ctx.sawMissing() || ctx.failed, MissingInputs.incompleteMethodReturns(ctx));
     } catch (StackOverflowError | RuntimeException e) {
       // Пустое значение метода сохранится как окончательное, и все его вызывающие останутся
       // ни с чем. Без записи в журнал это выглядит как «у метода не выводится тип», а не

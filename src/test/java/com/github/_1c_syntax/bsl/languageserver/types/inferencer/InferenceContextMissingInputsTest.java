@@ -42,16 +42,17 @@ class InferenceContextMissingInputsTest {
     var child = parent.nested(document, ExecutionContext.SERVER);
     var first = mock(MethodSymbol.class);
     var second = mock(MethodSymbol.class);
-    parent.noteMissingMethod(emptyInput(first));
-    child.noteMissingMethod(emptyInput(second));
+    parent.missingInputs().remember(emptyInput(first));
+    child.missingInputs().remember(emptyInput(second));
 
     parent.inheritMissingInputs(child);
 
     assertThat(parent.sawMissing()).isTrue();
-    assertThat(parent.incompleteMethodReturns()).extracting(ReturnTypeInputs::method).containsExactlyInAnyOrder(first, second);
+    assertThat(MissingInputs.incompleteMethodReturns(parent))
+      .extracting(ReturnTypeInputs::method).containsExactlyInAnyOrder(first, second);
     child.noteMissingData();
     parent.inheritMissingInputs(child);
-    assertThat(parent.incompleteMethodReturns()).isNull();
+    assertThat(MissingInputs.incompleteMethodReturns(parent)).isNull();
   }
 
   @Test
@@ -60,20 +61,20 @@ class InferenceContextMissingInputsTest {
     var parent = new InferenceContext(document, ExecutionContext.SERVER);
     var child = parent.nested(document, ExecutionContext.SERVER);
     var method = mock(MethodSymbol.class);
-    parent.noteMissingMethod(emptyInput(method));
-    child.noteMissingMethod(new ReturnTypeInputs(method, TypeSet.EMPTY, TypeSet.of(TypeRef.UNDEFINED)));
+    parent.missingInputs().remember(emptyInput(method));
+    child.missingInputs().remember(new ReturnTypeInputs(method, TypeSet.EMPTY, TypeSet.of(TypeRef.UNDEFINED)));
 
     parent.inheritMissingInputs(child);
 
     assertThat(parent.sawMissing()).isTrue();
-    assertThat(parent.incompleteMethodReturns()).isNull();
+    assertThat(MissingInputs.incompleteMethodReturns(parent)).isNull();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"failed", "depth", "body"})
   void intrinsicCutsCannotBeFinalizedAsAMethodReturnCycle(String reason) {
     var inference = new InferenceContext(mock(DocumentContext.class), ExecutionContext.SERVER);
-    inference.noteMissingMethod(emptyInput(mock(MethodSymbol.class)));
+    inference.missingInputs().remember(emptyInput(mock(MethodSymbol.class)));
     switch (reason) {
       case "failed" -> inference.failed = true;
       case "depth" -> inference.depthCut = true;
@@ -81,20 +82,20 @@ class InferenceContextMissingInputsTest {
       default -> throw new IllegalArgumentException(reason);
     }
 
-    assertThat(inference.incompleteMethodReturns()).isNull();
+    assertThat(MissingInputs.incompleteMethodReturns(inference)).isNull();
   }
 
   @Test
   void aFreshRefinementDoesNotInheritPreviousMissingInputs() {
     var inference = new InferenceContext(mock(DocumentContext.class), ExecutionContext.SERVER);
-    inference.noteMissingMethod(emptyInput(mock(MethodSymbol.class)));
+    inference.missingInputs().remember(emptyInput(mock(MethodSymbol.class)));
     inference.noteMissingData();
 
     var fresh = inference.forRefinement();
 
     assertThat(fresh.sawMissing()).isFalse();
-    assertThat(fresh.incompleteMethodReturns()).isEmpty();
-    assertThat(inference.incompleteMethodReturns()).isNull();
+    assertThat(MissingInputs.incompleteMethodReturns(fresh)).isEmpty();
+    assertThat(MissingInputs.incompleteMethodReturns(inference)).isNull();
   }
 
   private static ReturnTypeInputs emptyInput(MethodSymbol method) {
