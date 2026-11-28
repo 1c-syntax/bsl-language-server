@@ -1966,3 +1966,31 @@
   `spotlessCheck` зелёные.
 - **Осталось.** Конструкторы после `Новый` (`collectPlatformConstructors`) по доступности типа
   пока не отсекаются — пункт в backlog.
+
+## Раунд 121. Правило «нет стандартных потоков» — без исчерпания кучи в CI
+
+Источник — падение CI PR (`build (25, ubuntu-latest)`): `OutOfMemoryError: Java heap space` внутри
+ArchUnit на `ArchitectureTest.no_classes_should_access_standard_streams`.
+
+- **Причина.** Библиотечное `GeneralCodingRules.ACCESS_STANDARD_STREAMS` — это
+  `never(or(accessField(System.out), accessField(System.err), callMethod(printStackTrace)))`: чтобы
+  обратить результат, условие строит событие с текстовым описанием для каждого обращения к полю и
+  каждого вызова во всём коде. На CI тесты идут в одной JVM, и к этому правилу куча уже занята
+  контекстами — описаниям не хватило места.
+- **Сделано.** `ArchitectureTest.STANDARD_STREAMS` — то же условие (обращение к `System.out`/`err`,
+  вызов `printStackTrace()` у `Throwable`), но событие создаётся только на нарушение. Правило
+  выполняется за ~0,1 с.
+- **Тесты.** `StandardStreamsConditionTest.eachKindOfStandardStreamAccessIsAViolation` (образцы с
+  каждым видом обращения) красный на заглушке → зелёный; `classWithoutStandardStreamsPasses` —
+  сторож обратного. `architecture` (44 теста), `spotlessCheck` зелёные.
+
+## Проверка на настоящем синтакс-помощнике (HBK от мейнтейнера)
+
+HBK подключён на место автопоиска `bsl-context` (`/opt/1cv8/x86_64/<версия>/`), загружается 2495
+контекстов платформы. Все 16 классов, требующих HBK (`BSL_LANGUAGE_SERVER_RUN_HBK_TESTS=true`), —
+каждый отдельным запуском: 15 зелёные (108 тестов). `BuiltinQueryTablesHbkTest` — расхождение
+данных встроенного пака таблиц запросов с этой версией справки (`Справочник.Владелец` без типов,
+`ПланОбмена.ВерсияДанных`): пак сгенерирован с другой версии платформы, код его разбора в PR не
+менялся (только открытие ресурса). Полный набор тестов с HBK в одной JVM (3g) не проходит по
+памяти — каждый HBK-класс держит в кэше контекстов свой контекст со справкой; HBK-классы гонять
+отдельно.

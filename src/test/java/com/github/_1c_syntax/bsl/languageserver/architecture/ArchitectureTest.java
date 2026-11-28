@@ -59,7 +59,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noCodeUnits;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMembers;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
-import static com.tngtech.archunit.library.GeneralCodingRules.ACCESS_STANDARD_STREAMS;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 /**
@@ -129,13 +128,35 @@ class ArchitectureTest {
   // конфигурации логирования (в stderr, чтобы не задеть stdout-канал LSP). Новый класс с такой
   // потребностью добавляется в список исключений осознанно, через ревью.
 
+  /**
+   * Обращение к {@code System.out}/{@code System.err} или вызов {@code printStackTrace()} — то же,
+   * что {@code GeneralCodingRules.ACCESS_STANDARD_STREAMS}, но событие создаётся только на
+   * нарушение. Библиотечное условие строит описание каждого обращения к полю и каждого вызова во
+   * всём коде, чтобы потом обратить результат, и на полном прогоне в одной JVM исчерпывало кучу.
+   */
+  static final ArchCondition<JavaClass> STANDARD_STREAMS = new ArchCondition<>("access standard streams") {
+    @Override
+    public void check(JavaClass javaClass, ConditionEvents events) {
+      javaClass.getFieldAccessesFromSelf().stream()
+        .filter(access -> access.getTargetOwner().isEquivalentTo(System.class))
+        .filter(access -> STANDARD_STREAM_FIELDS.contains(access.getName()))
+        .forEach(access -> events.add(SimpleConditionEvent.satisfied(javaClass, access.getDescription())));
+      javaClass.getMethodCallsFromSelf().stream()
+        .filter(call -> call.getTargetOwner().isAssignableTo(Throwable.class))
+        .filter(call -> call.getName().equals("printStackTrace") && call.getTarget().getRawParameterTypes().isEmpty())
+        .forEach(call -> events.add(SimpleConditionEvent.satisfied(javaClass, call.getDescription())));
+    }
+  };
+
+  private static final Set<String> STANDARD_STREAM_FIELDS = Set.of("out", "err");
+
   @ArchTest
   static final ArchRule no_classes_should_access_standard_streams = noClasses()
     .that().doNotHaveFullyQualifiedName(ROOT_PACKAGE + ".cli.lsp.LanguageServerLauncherConfiguration")
     .and().doNotHaveFullyQualifiedName(ROOT_PACKAGE + ".mcp.McpStdioConfiguration")
     .and().doNotHaveFullyQualifiedName(ROOT_PACKAGE + ".lsp.ParentProcessWatcher")
     .and().doNotHaveFullyQualifiedName(ROOT_PACKAGE + ".MainApplication")
-    .should(ACCESS_STANDARD_STREAMS)
+    .should(STANDARD_STREAMS)
     .because("вывод в стандартные потоки допустим только в транспортных точках и аварийном "
       + "fallback из списка выше; остальной код пишет через slf4j");
 
