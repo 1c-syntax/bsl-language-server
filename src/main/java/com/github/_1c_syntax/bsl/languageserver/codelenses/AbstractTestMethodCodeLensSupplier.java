@@ -27,7 +27,6 @@ import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConf
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
 import com.github._1c_syntax.bsl.languageserver.configuration.codelens.TestRunnerAdapterOptions;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import org.eclipse.lsp4j.CodeLens;
 
@@ -119,8 +118,7 @@ public abstract class AbstractTestMethodCodeLensSupplier<T extends CodeLensData 
    */
   @Override
   public List<CodeLens> getCodeLenses(DocumentContext documentContext) {
-    if (documentContext.getFileType() == FileType.BSL
-      || !isAvailable(configuration.getCodeLensOptions().getTestRunnerAdapterOptions())) {
+    if (!isAvailable(configuration.getCodeLensOptions().getTestRunnerAdapterOptions())) {
       return Collections.emptyList();
     }
 

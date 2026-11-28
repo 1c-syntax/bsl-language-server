@@ -3129,3 +3129,20 @@ UI у сервера нет; «дизайн-система» — это markdown
   `Исключение` у них разная, а общего остаётся три строки.
 - **Проверка.** `BeginTransactionBeforeTryCatchDiagnosticTest` (2, прежние 7 замечаний на месте),
   `CommitTransactionOutsideTryCatchDiagnosticTest` (3), `spotlessCheck` — зелёные.
+
+## Раунд 178. Линзы тестов: правило «только `.os`» — в одном месте
+
+- **Скан.** Совпадающие тела конструкторов `RunAllTestsCodeLensSupplier` и
+  `AbstractTestMethodCodeLensSupplier` — это просто передача зависимостей в общую базу, не дубль
+  логики. Но рядом нашлась вторая копия правила применимости: `AbstractRunTestsCodeLensSupplier.isApplicable`
+  уже пускает только `.os`-файлы из каталогов тестов, а `AbstractTestMethodCodeLensSupplier.getCodeLenses`
+  ещё раз отбрасывал `.bsl`. `CodeLensProvider` вызывает `getCodeLenses` только после
+  `isApplicable`, так что вторая проверка мёртвая, а у линзы «запустить все тесты» её и не было.
+- **Сделано.** Базовая линия закреплена тестом `bslModuleInsideTestSourcesIsNotApplicable`
+  (`.bsl` в каталоге тестов у клиента VS Code — не применимо; упал бы без проверки вида файла в
+  `isApplicable`), затем проверка `FileType.BSL` удалена из `getCodeLenses`. Проверка
+  `isAvailable` (у линзы отладки — есть ли аргументы отладки) осталась: это другое правило.
+- **Не сделано.** Совпадающие `currentConfiguration()` в `ConfigurationGenericExpander` и
+  `QueryTableResolver` — две приватные строки одного пакета; общий помощник был бы мелким модулем
+  без выигрыша. Защиты-шаблона нет: проверка вида файла законна во многих пакетах.
+- **Проверка.** 9 классов `*CodeLens*` (48 тестов), `spotlessCheck` — зелёные.

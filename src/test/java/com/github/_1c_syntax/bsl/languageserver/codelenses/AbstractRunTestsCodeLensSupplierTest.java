@@ -28,10 +28,12 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.ClientInfo;
 import org.eclipse.lsp4j.CodeLens;
 import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.services.LanguageServer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -80,6 +82,20 @@ class AbstractRunTestsCodeLensSupplierTest extends AbstractServerContextAwareTes
 
     // then
     assertThat(result).isEqualTo(expected);
+  }
+
+  @Test
+  void bslModuleInsideTestSourcesIsNotApplicable() {
+    // given
+    initializeServer("./src/test/resources/codelenses", "Visual Studio Code");
+    var uri = Absolute.uri("./src/test/resources/codelenses/tests/Module.bsl");
+    var documentContext = TestUtils.getDocumentContext(uri, "Процедура Тест() КонецПроцедуры");
+
+    // when
+    var result = supplier.isApplicable(documentContext);
+
+    // then
+    assertThat(result).isFalse();
   }
 
   private void initializeServer(String path, String clientName) {
