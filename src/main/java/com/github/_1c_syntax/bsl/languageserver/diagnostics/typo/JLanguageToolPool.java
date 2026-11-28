@@ -24,8 +24,11 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics.typo;
 import com.github._1c_syntax.bsl.languageserver.utils.AbstractObjectPool;
 import org.languagetool.JLanguageTool;
 import org.languagetool.Language;
+import org.languagetool.UserConfig;
 import org.languagetool.rules.Rule;
 
+import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 /**
@@ -50,7 +53,8 @@ public class JLanguageToolPool extends AbstractObjectPool<JLanguageTool> {
 
   @Override
   protected JLanguageTool create() {
-    JLanguageTool languageTool = new JLanguageTool(language);
+    // TypoDiagnostic reports misspelled words and does not expose replacement candidates.
+    var languageTool = new JLanguageTool(language, null, withoutSuggestions());
 
     languageTool.getAllRules().stream()
       .filter(Predicate.not(Rule::isDictionaryBasedSpellingRule))
@@ -58,5 +62,13 @@ public class JLanguageToolPool extends AbstractObjectPool<JLanguageTool> {
       .forEach(languageTool::disableRule);
 
     return languageTool;
+  }
+
+  private static UserConfig withoutSuggestions() {
+    return new UserConfig(
+      List.of(), List.of(), Map.of(), 0, null, null, null, null,
+      false, null, null, false, null, false, false, false,
+      UserConfig.TokenType.NO_TOKEN, false
+    );
   }
 }
