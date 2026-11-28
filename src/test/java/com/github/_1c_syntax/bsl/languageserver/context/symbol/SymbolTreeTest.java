@@ -86,6 +86,33 @@ class SymbolTreeTest {
   }
 
   @Test
+  void symbolDescriptionComesFromDocComment() {
+    // given
+    var documentContext = TestUtils.getDocumentContext("""
+      // Устарела. Используйте Новый.
+      // Считает итог.
+      Процедура Старый()
+      КонецПроцедуры
+
+      Процедура БезОписания()
+      КонецПроцедуры
+      """);
+    var symbolTree = documentContext.getSymbolTree();
+
+    // when
+    var described = symbolTree.getMethodSymbol("Старый").orElseThrow().getSymbolDescription();
+    var undescribed = symbolTree.getMethodSymbol("БезОписания").orElseThrow().getSymbolDescription();
+
+    // then
+    assertThat(described.getPurposeDescription()).contains("Считает итог");
+    assertThat(described.isDeprecated()).isTrue();
+    assertThat(described.getDeprecationInfo()).contains("Используйте Новый");
+    assertThat(undescribed.getPurposeDescription()).isEmpty();
+    assertThat(undescribed.isDeprecated()).isFalse();
+    assertThat(undescribed.getDeprecationInfo()).isEmpty();
+  }
+
+  @Test
   void methodHasAnnotationOfItsKindOnly() {
     // given
     var documentContext = TestUtils.getDocumentContext("""

@@ -29,7 +29,7 @@ package com.github._1c_syntax.bsl.languageserver.context.symbol;
  * поставлять описание из самых разных источников:
  * <ul>
  *   <li>BSL-doc-comment над {@code SourceDefinedSymbol}'ом
- *       (через {@link ParserSymbolDescriptionAdapter});</li>
+ *       (через {@link Describable#getSymbolDescription()});</li>
  *   <li>JSON-метаданные платформенных типов;</li>
  *   <li>{@code lib.config.json} OneScript-библиотек;</li>
  *   <li>аналитика {@code Configuration.xml} (например, синонимы).</li>

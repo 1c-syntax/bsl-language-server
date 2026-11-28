@@ -212,10 +212,9 @@ public class EventHandlerResolver implements EventHandlerClassifier {
 
   /**
    * Возвращает все события платформенного owner-типа модуля документа — независимо от того,
-   * объявлен ли в документе метод-обработчик для каждого из них.
+   * объявлен ли в документе метод-обработчик для каждого из них. Без кэша: события зависят от
+   * типа и уже мемоизированы источником ({@code getMembers}/{@code globalEvents}).
    * <p>
-   * Используется для автодополнения заглушки ещё не объявленного обработчика (см.
-   * {@link com.github._1c_syntax.bsl.languageserver.types.index.EventContractsIndex#getAllContracts}).
    * Безопасно вызывать когда конфигурационные типы ещё не зарегистрированы — вернёт пустой список.
    */
   public List<MemberDescriptor> allEvents(DocumentContext documentContext) {

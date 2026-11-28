@@ -59,6 +59,8 @@
     (раунд 29, ADR-0003).
   - `diagnostics/CLAUDE.md`: в таблицу базовых классов — `AbstractComplexityDiagnostic`
     (раунд 39).
+  - `context/CLAUDE.md`: упоминание `ParserSymbolDescriptionAdapter` устарело — адаптер удалён,
+    описание строит `Describable.getSymbolDescription` через `SymbolDescription.of` (раунд 146).
   - корневой `CLAUDE.md`: `ReferenceIndex` перечислен среди `@WorkspaceScope`-бинов, а это
     синглтон; per-workspace — его репозитории (найдено в раунде 49).
   - корневой `CLAUDE.md`: «`./gradlew check` — test + jacoco + spotless + javadoc» неверно —

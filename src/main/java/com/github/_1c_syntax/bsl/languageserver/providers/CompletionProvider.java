@@ -46,7 +46,6 @@ import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
-import com.github._1c_syntax.bsl.languageserver.types.index.EventContractsIndex;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex;
 import com.github._1c_syntax.bsl.languageserver.types.registry.EventHandlerResolver;
 import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvider;
@@ -143,7 +142,6 @@ public final class CompletionProvider {
   private final CompilationContextResolver compilationContexts;
   private final CompletionMethodHintRenderer completionMethodHintRenderer;
   private final GlobalScopeProvider globalScopeProvider;
-  private final EventContractsIndex eventContractsIndex;
   private final OScriptLibraryIndex oScriptLibraryIndex;
   private final LanguageServerConfiguration configuration;
   private final ClientCapabilitiesHolder clientCapabilitiesHolder;
@@ -893,12 +891,12 @@ public final class CompletionProvider {
 
   /**
    * Заглушки ещё не объявленных обработчиков платформенных событий owner-типа модуля:
-   * контракты берём из {@link EventContractsIndex}, отсеиваем уже объявленные в модуле
+   * контракты берём из {@link EventHandlerResolver#allEvents}, отсеиваем уже объявленные в модуле
    * методы и недоступные по target-совместимости. Ранжируются в {@link #BUCKET_EVENT_STUB}.
    */
   private void collectEventHandlerStubs(DocumentContext documentContext, String prefix,
                                         CompatibilityMode target, List<CompletionItem> items) {
-    var contracts = eventContractsIndex.getAllContracts(documentContext);
+    var contracts = eventHandlerResolver.allEvents(documentContext);
     if (contracts.isEmpty()) {
       return;
     }

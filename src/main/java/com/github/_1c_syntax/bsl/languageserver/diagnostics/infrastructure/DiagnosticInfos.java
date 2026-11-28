@@ -22,12 +22,14 @@
 package com.github._1c_syntax.bsl.languageserver.diagnostics.infrastructure;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
+import com.github._1c_syntax.bsl.languageserver.configuration.events.LanguageServerConfigurationChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.BSLDiagnostic;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.info.DiagnosticInfo;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -67,5 +69,18 @@ public class DiagnosticInfos {
    */
   public void refresh() {
     byCode.values().forEach(DiagnosticInfo::refresh);
+  }
+
+  /**
+   * Обновить сведения о диагностиках после смены конфигурации рабочей области.
+   * <p>
+   * Событие публикуется синхронно внутри рабочей области, чья конфигурация сменилась, поэтому
+   * обработчик вызывается у её экземпляра.
+   *
+   * @param event событие смены конфигурации
+   */
+  @EventListener
+  public void handleConfigurationChanged(LanguageServerConfigurationChangedEvent event) {
+    refresh();
   }
 }

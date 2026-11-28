@@ -2522,3 +2522,46 @@ signature help, hover).
   сторону для quick fix разбором текста сообщения. Перенос в `Diagnostic.data` добавит поле в
   JSON-отчёт `analyze`.
 - **Проверка.** `*QuickFix*`, `*CodeActionProvider*` зелёные.
+
+## Раунд 146. Мелкие модули — удалены три прослойки
+
+Источник — сканирование «мелких модулей» по Остерхауту (свойство «глубоких модулей»): класс или
+метод, интерфейс которого не проще реализации. Если удалить такую прослойку, сложность исчезает, а
+не расползается по вызывающим. Сканирование дало 8 находок, проверены по коду.
+
+- **`EventContractsIndex.getAllContracts`** — только передавал вызов `EventHandlerResolver.allEvents`,
+  без кэша, хотя класс называется индексом и второй его метод кэширует. Единственный вызывающий —
+  `CompletionProvider`, а тот уже держит `EventHandlerResolver` и зовёт его напрямую в двух местах.
+  Метод удалён вместе с тестом, проверявшим, что он только передаёт вызов (`times(2)`). Вызов
+  переведён на резолвер, поле `eventContractsIndex` у `CompletionProvider` удалено. Javadoc
+  `allEvents` больше не ссылается на вызывающего (правило «javadoc — про контракт»): вместо этого
+  записано, почему кэша нет.
+- **`DiagnosticInfoRefresher`** — синглтон из одного `@EventListener`, вызывавшего
+  `DiagnosticInfos.refresh()` через прокси рабочей области. Обработчик перенесён в сам
+  `DiagnosticInfos` (`@WorkspaceScope`) — так уже устроены `VariableFlowAnalyzer` и
+  `EventContractsIndex`. Класс удалён.
+- **`ParserSymbolDescriptionAdapter`** — передавал три метода описания из bsl-parser 1:1.
+  `Describable.getSymbolDescription` теперь строит описание существующим
+  `SymbolDescription.of(назначение, устарела, сведения)`, который ещё и приводит `null` к пустой
+  строке. Адаптер и его тест на моках удалены. Различие только в том, что для полностью пустого
+  описания теперь отдаётся `EMPTY`, а не обёртка с теми же пустыми полями. Сравнения с `EMPTY` по
+  ссылке в коде нет.
+- **Отложено и отклонено.**
+  - `TypePackProvider` — интерфейс без самостоятельного использования, но слияние с
+    `PlatformTypesProvider` переименует `TypeDecl` в 14 файлах ради одного уровня. Отложено.
+  - `DiagnosticObjectProvider` держит `ApplicationContext` вне вызывающих и сужает тип — оставлен.
+  - `LanguageFootprint` (одна реализация) — шов распознавателя, перенесённого из Sonar; ценность
+    удаления низкая.
+  - `TypeRelations.isInterface` — часть заявленного API отношений типов, иначе провайдерам нужна
+    вторая зависимость.
+  - `SymbolTreeVisitor` (один реализатор) не даёт `context.symbol` зависеть от `diagnostics`.
+- **Тесты.** Новые сторожа поведения, зелёные до правки и после:
+  - `DiagnosticInfosRefreshTest` — смена языка конфигурации рабочей области обновляет ссылку на
+    документацию диагностики. На шаге «только удалить `DiagnosticInfoRefresher`» тест красный,
+    после переноса обработчика зелёный.
+  - `SymbolTreeTest.symbolDescriptionComesFromDocComment` — назначение, «устарела» и сведения
+    берутся из doc-комментария, а у метода без описания пусто.
+- **Проверка.** `*EventContractsIndexTest`, `*CompletionProvider*`, `*EventHandler*`, `DiagnosticInfosRefreshTest`
+  (18 классов, 217 тестов); `*SymbolTreeTest`, `*SymbolDescriptionTest`, `hover`, `*Deprecated*`,
+  `*SignatureHelp*` (42 класса, 391 тест) — зелёные. Устаревшая строка в `context/CLAUDE.md` —
+  в бэклоге («Правки CLAUDE.md»).
