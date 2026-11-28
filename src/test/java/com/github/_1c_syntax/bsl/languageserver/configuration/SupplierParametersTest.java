@@ -52,4 +52,12 @@ class SupplierParametersTest {
     assertThat(SupplierParameters.setting(PARAMETERS, "enabled", "threshold")).isEmpty();
     assertThat(SupplierParameters.setting(PARAMETERS, "absent", "threshold")).isEmpty();
   }
+
+  @Test
+  void typedSettingIgnoresValueOfAnotherType() {
+    assertThat(SupplierParameters.setting(PARAMETERS, "configured", "flag", Boolean.class)).contains(true);
+    assertThat(SupplierParameters.setting(PARAMETERS, "configured", "threshold", Number.class)).contains(10);
+    assertThat(SupplierParameters.setting(PARAMETERS, "configured", "threshold", Boolean.class)).isEmpty();
+    assertThat(SupplierParameters.setting(PARAMETERS, "configured", "missing", Boolean.class)).isEmpty();
+  }
 }

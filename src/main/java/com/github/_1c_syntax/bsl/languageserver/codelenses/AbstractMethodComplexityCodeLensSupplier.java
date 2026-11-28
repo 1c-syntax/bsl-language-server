@@ -126,9 +126,9 @@ public abstract class AbstractMethodComplexityCodeLensSupplier
    * @return Порог сложности; {@code -1} (показывать всегда), если не задан.
    */
   private int getComplexityThreshold() {
-    return SupplierParameters.setting(configuration.getCodeLensOptions().getParameters(), getId(), "complexityThreshold")
-      .filter(Number.class::isInstance)
-      .map(threshold -> ((Number) threshold).intValue())
+    return SupplierParameters.setting(configuration.getCodeLensOptions().getParameters(), getId(),
+        "complexityThreshold", Number.class)
+      .map(Number::intValue)
       .orElse(DEFAULT_COMPLEXITY_THRESHOLD);
   }
 

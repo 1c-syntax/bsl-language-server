@@ -66,4 +66,25 @@ public class SupplierParameters {
       .filter(Either::isRight)
       .map(supplierParameters -> supplierParameters.getRight().get(name));
   }
+
+  /**
+   * Значение настройки поставщика ожидаемого типа.
+   *
+   * @param parameters Раздел {@code parameters} опций фичи
+   * @param supplierId Идентификатор поставщика
+   * @param name       Имя настройки
+   * @param type       Ожидаемый тип значения
+   * @param <T>        Ожидаемый тип значения
+   * @return Значение; пусто, если настройки нет либо её значение другого типа
+   */
+  public static <T> Optional<T> setting(
+    Map<String, Either<Boolean, Map<String, Object>>> parameters,
+    String supplierId,
+    String name,
+    Class<T> type
+  ) {
+    return setting(parameters, supplierId, name)
+      .filter(type::isInstance)
+      .map(type::cast);
+  }
 }

@@ -3075,3 +3075,21 @@ UI у сервера нет; «дизайн-система» — это markdown
   и падает на javadoc, за которым идёт пустая строка или другой javadoc. Красный до правки —
   ровно на эти девять мест, ложных срабатываний нет (`package-info` с лицензией не задеты).
 - **Проверка.** Защита, `CompletionProviderTest` (117), `spotlessCheck`, `javadoc` — зелёные.
+
+## Раунд 175. Настройка поставщика ожидаемого типа — `SupplierParameters.setting(…, type)`
+
+- **Скан.** Поиск совпадающих тел методов: `readFlag` в `VariableTypeInlayHintFlags` и
+  `MethodCallInlayHintFlags` — одно и то же «прочитать настройку, отбросить значение не того
+  типа»; `AbstractMethodComplexityCodeLensSupplier.getComplexityThreshold` делает то же для числа.
+  Прочие совпадения тел — разная семантика или фасад над внутренним классом: `enter` в
+  `PreprocessorReachability`/`PreprocessorContexts` (разные состояния ветки), `visitFile` двух
+  диагностик директив, `range` у символов. Оставлены.
+- **Сделано.** `SupplierParameters.setting(parameters, supplierId, name, type)` — значение
+  ожидаемого типа, иначе пусто. Три читателя переведены, фильтр типа у них удалён.
+- **Защита.** `CanonicalImplementationsTest`: `SupplierParameters.setting(…)` с последующим
+  `.filter(` запрещён везде. Зубы: на `HEAD` до миграции шаблон находит все три места, после — ни одного.
+- **Проверка.** Красный `SupplierParametersTest` на заглушке (поведение, не компиляция) → зелёный;
+  `CanonicalImplementationsTest` (36), 24 класса `*InlayHint*`/`*CodeLens*` (108), `spotlessCheck`,
+  `javadoc` — зелёные.
+- **Контрольная точка.** Полный `./gradlew check` на `d86f87c4` — зелёный: 876 классов, 6113 тестов,
+  0 падений (javadoc в него не входит, прогнан отдельно).

@@ -43,9 +43,8 @@ final class VariableTypeInlayHintFlags {
   }
 
   private static boolean readFlag(LanguageServerConfiguration configuration, String name, boolean defaultValue) {
-    return SupplierParameters.setting(configuration.getInlayHintOptions().getParameters(), CONFIG_KEY, name)
-      .filter(Boolean.class::isInstance)
-      .map(Boolean.class::cast)
+    return SupplierParameters.setting(configuration.getInlayHintOptions().getParameters(), CONFIG_KEY, name,
+        Boolean.class)
       .orElse(defaultValue);
   }
 }

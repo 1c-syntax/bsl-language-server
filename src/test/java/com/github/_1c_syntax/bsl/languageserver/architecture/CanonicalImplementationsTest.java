@@ -183,6 +183,10 @@ class CanonicalImplementationsTest {
         // свойство пути к файлу конфигурации и его умолчание — одно написание
         Pattern.compile("\\$\\{app\\.(globalC|c)onfiguration\\.path"),
         Set.of("configuration/ConfigurationFiles.java")),
+      new Case("SupplierParameters.setting(…, type) (настройка поставщика ожидаемого типа)",
+        // значение другого типа отбрасывается в одном месте, а не фильтром у каждого читателя
+        Pattern.compile("SupplierParameters\\.setting\\([^;]*\\)\\s*\\.filter\\("),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))
