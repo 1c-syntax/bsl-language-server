@@ -71,6 +71,7 @@ class ReferenceTargetLookupTest {
     when(server.getDocumentNoLock(uri)).thenReturn(document);
     when(document.getSymbolTree()).thenReturn(tree);
     when(foreign.getSymbolTree()).thenReturn(foreignTree);
+    when(foreign.getSymbolTreeNoLock()).thenReturn(foreignTree);
     var from = mock(ModuleSymbol.class);
     when(from.getOwner()).thenReturn(document);
     when(tree.getSymbolAtPosition(any())).thenReturn(from);
@@ -83,6 +84,32 @@ class ReferenceTargetLookupTest {
     clearInvocations(tree);
     assertThat(index.getTargetSymbol(uri, position)).containsSame(method);
     verify(tree, never()).getSymbolAtPosition(any());
+  }
+
+  @Test
+  void foreignModuleTargetReadsTheLatestPublishedTree() {
+    var module = mock(ModuleSymbol.class);
+    when(module.getOwner()).thenReturn(foreign);
+    when(foreignTree.getModule()).thenReturn(module);
+    var updatedModule = mock(ModuleSymbol.class);
+    when(updatedModule.getOwner()).thenReturn(foreign);
+    var updatedTree = mock(SymbolTree.class);
+    when(updatedTree.getModule()).thenReturn(updatedModule);
+
+    var dto = Symbol.builder().mdoRef("CommonModule.Test").moduleType(ModuleType.CommonModule)
+      .scopeName("").symbolKind(SymbolKind.Module).symbolName("test").build();
+    when(locations.findByPosition(uri, position)).thenReturn(Optional.of(SymbolOccurrence.of(
+      OccurrenceType.REFERENCE, dto, uri, 3, 2, 3, 8)));
+    when(server.getDocument("CommonModule.Test", ModuleType.CommonModule)).thenReturn(Optional.of(foreign));
+
+    assertThat(index.getTargetSymbol(uri, position)).containsSame(module);
+    when(foreign.getSymbolTreeNoLock()).thenReturn(updatedTree);
+    assertThat(index.getTargetSymbol(uri, position)).containsSame(updatedModule);
+    verify(foreign, never()).getSymbolTree();
+
+    when(foreign.getSymbolTree()).thenReturn(updatedTree);
+    assertThat(index.getReference(uri, position)).get().extracting(Reference::symbol).isSameAs(updatedModule);
+    verify(foreign).getSymbolTree();
   }
 
   @Test

@@ -51,6 +51,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -128,6 +129,7 @@ public class ReferenceIndex {
 
   /**
    * Цель ссылки без данных места обращения.
+   * Для символов другого документа читается последнее опубликованное дерево.
    *
    * @param uri URI документа.
    * @param position позиция обращения.
@@ -152,7 +154,8 @@ public class ReferenceIndex {
       return selfMemberResolver.resolveSelfMember(fromOwner, occurrence.symbol().symbolKind(),
         occurrence.symbol().symbolName());
     }
-    return getSourceDefinedSymbol(server, occurrence.symbol())
+    return getSourceDefinedSymbol(server, occurrence.symbol(),
+      document -> document == fromOwner ? document.getSymbolTree() : document.getSymbolTreeNoLock())
       .filter(target -> ReferenceAccessibility.isAccessible(fromOwner, target))
       .map(target -> target);
   }
@@ -481,7 +484,7 @@ public class ReferenceIndex {
       return buildSelfMemberReference(serverContext, symbolOccurrence);
     }
 
-    return getSourceDefinedSymbol(serverContext, symbolOccurrence.symbol())
+    return getSourceDefinedSymbol(serverContext, symbolOccurrence.symbol(), DocumentContext::getSymbolTree)
       .flatMap((SourceDefinedSymbol symbol) -> getFromSymbol(serverContext, symbolOccurrence)
         .map((SourceDefinedSymbol from) -> {
           var range = symbolOccurrence.range();
@@ -513,16 +516,16 @@ public class ReferenceIndex {
         occurrence.occurrenceType())));
   }
 
-  private static Optional<SourceDefinedSymbol> getSourceDefinedSymbol(ServerContext serverContext, Symbol symbolEntity) {
+  private static Optional<SourceDefinedSymbol> getSourceDefinedSymbol(ServerContext serverContext, Symbol symbolEntity,
+                                                                      Function<DocumentContext, SymbolTree> treeReader) {
     var mdoRef = symbolEntity.mdoRef();
     var moduleType = symbolEntity.moduleType();
     var symbolName = symbolEntity.symbolName();
 
-    var maybeDocument = serverContext.getDocument(mdoRef, moduleType);
+    var tree = serverContext.getDocument(mdoRef, moduleType).map(treeReader);
 
     if (symbolEntity.symbolKind() == SymbolKind.Variable) {
-      return maybeDocument
-        .map(DocumentContext::getSymbolTree)
+      return tree
         .flatMap(symbolTree -> symbolTree.getMethodSymbol(symbolEntity.scopeName())
           // Из метода видны не все переменные модуля: созданная присваиванием в теле модуля
           // живёт в нём одном.
@@ -532,13 +535,11 @@ public class ReferenceIndex {
     }
 
     if (symbolEntity.symbolKind() == SymbolKind.Module) {
-      return maybeDocument
-        .map(DocumentContext::getSymbolTree)
+      return tree
         .map(SymbolTree::getModule);
     }
 
-    return maybeDocument
-      .map(DocumentContext::getSymbolTree)
+    return tree
       .flatMap(symbolTree -> symbolTree.getMethodSymbol(symbolName));
   }
 
