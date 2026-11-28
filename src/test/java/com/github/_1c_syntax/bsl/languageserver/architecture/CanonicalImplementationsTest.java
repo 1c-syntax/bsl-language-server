@@ -167,6 +167,14 @@ class CanonicalImplementationsTest {
         // встроенный ресурс classpath: выбор загрузчика классов — в одном месте
         Pattern.compile("new ClassPathResource\\("),
         Set.of("types/registry/BuiltinResources.java")),
+      new Case("configuration.Resources (локализованные строки)",
+        // бандл ресурсов: UTF-8 и интернирование строк — в одном месте
+        Pattern.compile("ResourceBundle\\.getBundle\\("),
+        Set.of("configuration/Resources.java")),
+      new Case("diagnostics.info.DiagnosticInfo (метаданные диагностики)",
+        // аннотацию метаданных читает только DiagnosticInfo, остальные спрашивают его
+        Pattern.compile("getAnnotation\\(DiagnosticMetadata\\.class\\)"),
+        Set.of("diagnostics/info/DiagnosticInfo.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

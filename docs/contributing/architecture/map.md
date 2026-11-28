@@ -48,14 +48,14 @@
 | Тип выражения и члены типа | `TypeService` (фасад) над `TypeRegistry` | карта слоёв: `types` — домен, фичи ходят через фасад |
 | Символ под курсором и вхождения | `ReferenceResolver`, `ReferenceIndex` | карта слоёв |
 | Вычисление диагностик и их источник | контракт `DiagnosticComputer` (+ `SOURCE`), реализация `DefaultDiagnosticComputer` | `layer_dependencies_are_respected`, `SourceImportsTest` |
-| Метаданные диагностик | `DiagnosticInfo`, `DiagnosticInfos` | — |
+| Метаданные диагностик | `DiagnosticInfo`, `DiagnosticInfos` | случай `DiagnosticInfo` (чтение `@DiagnosticMetadata`) |
 | События жизненного цикла | `EventPublisherAspect` (AOP), а не ручной `publishEvent` | `events_are_published_only_by_aspects` |
 | Персистентный кеш | `infrastructure` (`CacheConfiguration`, `EhcacheRegistrar`) | `ehcache_stays_inside_infrastructure`, `cacheable_methods_should_not_be_keyed_by_document_context` |
 | Пути от MCP-клиента | `McpWorkspaceFolders` | `mcp_client_paths_are_normalized_by_workspace_folders` |
 | Фильтр вида code action | канонический предикат | `code_action_kind_filter_is_read_only_by_canonical_predicate` |
 | Ключевые слова 1С на двух языках | `Keywords` | случай `Keywords` |
 | Позиции и диапазоны | `Positions`, `Ranges`, `Trees.findInnermostEnclosing` | случаи `getEnclosingMethodSymbol`, `findInnermostEnclosing` |
-| Локализованные строки | `Resources` | — |
+| Локализованные строки | `Resources` | случай `Resources` (`ResourceBundle.getBundle`) |
 | Журнал | `@Slf4j` | случай `@Slf4j` |
 | «Файла документа больше нет» | `FileUris.isGone` | случай `FileUris.isGone` |
 | Встроенный JSON-ресурс | `BuiltinResources.open` | случай `BuiltinResources.open` |
