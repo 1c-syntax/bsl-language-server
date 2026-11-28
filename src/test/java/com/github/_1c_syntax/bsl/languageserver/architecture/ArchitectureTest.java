@@ -21,10 +21,13 @@
  */
 package com.github._1c_syntax.bsl.languageserver.architecture;
 
+import com.github._1c_syntax.bsl.languageserver.codelenses.CodeLensSupplier;
+import com.github._1c_syntax.bsl.languageserver.commands.CommandSupplier;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.BSLDiagnostic;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMetadata;
+import com.github._1c_syntax.bsl.languageserver.inlayhints.InlayHintSupplier;
 import com.github._1c_syntax.bsl.languageserver.lsp.BSLTextDocumentService;
 import com.github._1c_syntax.bsl.languageserver.reporters.DiagnosticReporter;
 import com.github._1c_syntax.utils.Absolute;
@@ -169,6 +172,49 @@ class ArchitectureTest {
     .and().areTopLevelClasses()
     .should().haveSimpleNameEndingWith("Provider")
     .because("классы-возможности LSP в пакете providers именуются с суффиксом Provider");
+
+  // --- Поставщики возможностей --------------------------------------------------------------------
+
+  private static final DescribedPredicate<JavaClass> IMPLEMENT_FEATURE_SUPPLIER = DescribedPredicate.describe(
+    "implement a project *Supplier interface",
+    javaClass -> javaClass.getAllRawInterfaces().stream().anyMatch(type ->
+      type.getSimpleName().endsWith("Supplier")
+        && type.getPackageName().startsWith(ROOT_PACKAGE)
+        && !type.isAnnotatedWith(FunctionalInterface.class)));
+
+  @ArchTest
+  static final ArchRule feature_suppliers_should_be_named_with_supplier_suffix = classes()
+    .that(IMPLEMENT_FEATURE_SUPPLIER)
+    .and().areNotInterfaces()
+    .and().areNotAnonymousClasses()
+    .should().haveSimpleNameEndingWith("Supplier")
+    .because("поставщики возможностей провайдеров (линзы, подсказки, ссылки, действия, токены…) "
+      + "именуются с суффиксом Supplier");
+
+  @ArchTest
+  static final ArchRule code_lens_suppliers_should_end_with_their_role_suffix =
+    roleSuffixRule(CodeLensSupplier.class, CodeLensSupplier.CODE_LENS_SUPPLIER_SUFFIX);
+
+  @ArchTest
+  static final ArchRule inlay_hint_suppliers_should_end_with_their_role_suffix =
+    roleSuffixRule(InlayHintSupplier.class, InlayHintSupplier.INLAY_HINT_SUPPLIER);
+
+  @ArchTest
+  static final ArchRule command_suppliers_should_end_with_their_role_suffix =
+    roleSuffixRule(CommandSupplier.class, CommandSupplier.COMMAND_SUPPLIER_SUFFIX);
+
+  /**
+   * Идентификатор такого поставщика — имя класса без суффикса роли ({@code SupplierIds.of}); без
+   * суффикса им становится полное имя класса, и ключ поставщика в {@code parameters} молча меняется.
+   */
+  private static ArchRule roleSuffixRule(Class<?> role, String roleSuffix) {
+    return classes()
+      .that().areAssignableTo(role)
+      .and().areNotInterfaces()
+      .should().haveSimpleNameEndingWith(roleSuffix)
+      .because("идентификатор поставщика в настройке parameters — имя класса без суффикса "
+        + roleSuffix + "; без суффикса им молча становится полное имя класса");
+  }
 
   // --- Репортеры ----------------------------------------------------------------------------------
 
