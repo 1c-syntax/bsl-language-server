@@ -229,6 +229,8 @@
      библиотеки, `visitForStatement`/`visitForEachStatement`)~~ — закрыто, раунд 128.
   7. `SourceDefinedSymbolDeclarationReferenceFinderTest` падает в части наборов тестов (зависимость
      от порядка) — ишью #5043.
+  8. `ParentProcessWatcherTest` падает по таймауту Awaitility на медленном раннере (окно
+     `during`/`atMost` с запасом в секунду) — ишью #5046.
 
 - **Сканирование `formatting/`, `documenthighlight/`, `binding/`, `databind/`, `lsp/`, `cli/`,
   `events/`, `index/`, `context/` (после раунда 128).** В `formatting/` (кроме уже отклонённых таблиц
