@@ -2144,4 +2144,4 @@ signature help, hover).
   `*UnusedLocalVariable*`, `*OScriptLibrary*`, `*CommonModule*` (95 классов, 441 тест) — зелёные,
   кроме `SourceDefinedSymbolDeclarationReferenceFinderTest.bareAssignmentDeclaringPositionOfShadowedDynamicVariableIsFiltered`:
   он падает в этом наборе и без правки (на базовом коммите — так же), проходит в одиночку и
-  в полном `check`. Зависимость от порядка тестов, к раунду не относится — оформлена ишью.
+  в полном `check`. Зависимость от порядка тестов, к раунду не относится — ишью #5043.

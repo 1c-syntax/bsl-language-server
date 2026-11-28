@@ -214,6 +214,8 @@
      `AbstractTestMethod` code lens~~ — закрыто, раунд 127.
   6. ~~Однофайловые копии в `ReferenceIndexFiller` (обработка вызовов общего модуля/класса
      библиотеки, `visitForStatement`/`visitForEachStatement`)~~ — закрыто, раунд 128.
+  7. `SourceDefinedSymbolDeclarationReferenceFinderTest` падает в части наборов тестов (зависимость
+     от порядка) — ишью #5043.
   **Рассмотрено и отклонено:** определение аннотации в `AnnotationReferenceFinder` мимо
   `OScriptMetaAnnotationResolver` — `references/` ниже `types/` (инференсер зависит от
   `ReferenceResolver`), обращение вверх дало бы цикл; расхождение — только у `&Аннотация` с
