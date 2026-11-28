@@ -61,6 +61,15 @@
 | «Файла документа больше нет» | `FileUris.isGone` | случай `FileUris.isGone` |
 | Встроенный JSON-ресурс | `BuiltinResources.open` | случай `BuiltinResources.open` |
 | Контракт для клиентов | снимки `lsp/server-capabilities.json`, `mcp/tools.json` | `initializeDeclaresCapabilitiesSnapshot`, `toolsContractMatchesSnapshot` |
+| Маршрутизация события между Spring-контекстами | `EventPublisherAspect.findContext` | `EventPublisherAspectRoutingTest` |
+| Настройка поставщика ожидаемого типа | `SupplierParameters.setting(…, type)` | случай `SupplierParameters.setting(…, type)` |
+| Идентификатор поставщика (ключ в `parameters`) | `SupplierIds.of` по суффиксу роли | `*_suppliers_should_end_with_their_role_suffix` |
+| Имя типа `Структура`/`ФиксированнаяСтруктура` на двух языках | `DiagnosticHelper.isStructureType`/`isFixedStructureType` | обзор (раунд 173) |
+| Правила директив управляемой формы | `CompilationContextResolver.usesFormDirectives` | случай `usesFormDirectives` |
+| Имя объекта метаданных по ссылке | `MdoPropertyAccessors.name` | случай `MdoPropertyAccessors.name` |
+| Описание у объявления | javadoc вплотную к объявлению | `DocCommentPlacementTest` |
+| Позиция по смещению и каретка правой части (тесты) | `TestUtils.positionAt`/`positionOf`/`positionOfLastSegmentOfRhs` | случаи `TestUtils.*` в `testCases` |
+| Тестовые фикстуры и заглушки | `AbstractCommonModuleDiagnosticTest`, `EventHandlerResolverStubs`, `SemanticTokensTestHelper` | случаи `EventHandlerResolverStubs`, `SemanticTokensTestHelper` |
 
 **Отвязка домена от фреймворков и внешних сервисов** (замер, раунд 163). Доменные пакеты
 (`context`, `types`, `references`, `diagnostics`, `cfg`) из Spring берут только аннотации внедрения
