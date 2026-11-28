@@ -2628,3 +2628,16 @@ code smell, ошибок и уязвимостей нет. Большинств�
 - **Сторож не добавлен.** `CanonicalImplementationsTest` смотрит основные исходники; распространять
   его на тестовый код ради одного помощника — лишний механизм.
 - **Проверка.** 18 изменённых классов (173 теста) зелёные.
+
+## Контрольная точка после раунда 149
+
+Полный `./gradlew check` — зелёный: 872 тестовых класса, 6090 тестов.
+
+## Раунд 150. Тестовая инфраструктура — один помощник подключения клиента для линз раннера
+
+- **Дублирование.** Приватный `initializeServer(String clientName)` — `ClientInfo` в
+  `ClientCapabilitiesHolder` плюс публикация `LanguageServerInitializedEvent` — дословно повторялся в
+  `RunTestCodeLensSupplierTest`, `RunAllTestsCodeLensSupplierTest`, `DebugTestCodeLensSupplierTest`.
+- **Сделано.** Пакетный `CodeLensTestClients.initializeClient(holder, publisher, clientName)`; три
+  копии и ставшие ненужными импорты удалены. Проверки тестов не менялись.
+- **Проверка.** Три класса (9 тестов) и `spotlessCheck` зелёные.
