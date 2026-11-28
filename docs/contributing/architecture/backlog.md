@@ -193,8 +193,7 @@
   3. Completion не отсекает недоступные целевой версии глобальные функции и конструкторы, хотя
      члены через точку, свои члены и заготовки событий отсекает; `UnavailableMemberCall` на них
      тут же срабатывает.
-  4. `CompletionProvider.isAfterNew` — `endsWith("новый"/"new")` без границы слова и мимо токенов:
-     `ЭтоНовый |` считается «после Новый».
+  4. ~~`CompletionProvider.isAfterNew` без границы слова~~ — закрыто, раунд 119.
   5. `SignatureHelpProvider` ищет локальный метод и член типа руками мимо
      `SymbolTree.getMethodSymbol(name)` и `TypeRegistry.findMember`.
   6. Свёртка блоков и областей читает ключевые слова из `.properties` вместо `Keywords`.

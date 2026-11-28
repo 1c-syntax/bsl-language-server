@@ -1070,7 +1070,17 @@ public final class CompletionProvider {
 
   private static boolean isAfterNew(String line, int prefixStart) {
     var head = line.substring(0, Math.max(0, prefixStart)).stripTrailing().toLowerCase(Locale.ROOT);
-    return head.endsWith("новый") || head.endsWith("new");
+    return endsWithWord(head, Keywords.NEW.getRu()) || endsWithWord(head, Keywords.NEW.getEn());
+  }
+
+  /** Кончается ли текст отдельным словом {@code word}: перед ним не часть идентификатора. */
+  private static boolean endsWithWord(String lowerText, String word) {
+    var lowerWord = word.toLowerCase(Locale.ROOT);
+    if (!lowerText.endsWith(lowerWord)) {
+      return false;
+    }
+    var before = lowerText.length() - lowerWord.length() - 1;
+    return before < 0 || !isIdentChar(lowerText.charAt(before));
   }
 
   /**

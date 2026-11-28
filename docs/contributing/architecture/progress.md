@@ -1930,3 +1930,23 @@
   красный → зелёный.
 - **Проверка.** `cfg`, `UnreachableCode`, `AllFunctionPathMustHaveReturn`, `*Cfg*`,
   `ArchitectureTest` (6 классов, 76 тестов), `javadoc`, `spotlessCheck` зелёные.
+
+## Контрольная точка после раунда 118
+
+Полный `./gradlew check` (test + jacoco + spotless + javadoc) — зелёный: 868 тестовых классов,
+6059 тестов.
+
+## Раунд 119. Completion — «после `Новый`» только при отдельном ключевом слове
+
+Источник — сканирование после раунда 118 (`completion/`, `providers/`).
+
+- **Дефект.** `CompletionProvider.isAfterNew` проверял `endsWith("новый"/"new")` без границы слова:
+  после `Если ЭтоНовый ` completion считал позицию местом имени типа для конструктора и вместо
+  ключевых слов (`Тогда`) и прочего предлагал только типы. Написания ключевого слова были ещё и
+  своей копией `Keywords.NEW`.
+- **Сделано.** Ключевое слово — из `Keywords.NEW`, с границей слова (перед ним не символ
+  идентификатора, правило `isIdentChar` того же провайдера).
+- **Тесты.** `CompletionProviderTest.identifierEndingWithNewIsNotTheNewKeyword` красный → зелёный;
+  прежние тесты конструкторов после `Новый` зелёные.
+- **Проверка.** `*CompletionProvider*`, `completion`, `ArchitectureTest` (10 классов, 190 тестов),
+  `javadoc`, `spotlessCheck` зелёные.

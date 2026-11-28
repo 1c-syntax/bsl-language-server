@@ -679,6 +679,22 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void identifierEndingWithNewIsNotTheNewKeyword() {
+    // given — имя переменной кончается на «Новый», но ключевым словом не является
+    var content = "Если ЭтоНовый Тог";
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(0, content.length()));
+
+    // when
+    var items = completionProvider.getCompletion(documentContext, params).getItems();
+
+    // then — предлагаются ключевые слова, а не только имена типов для «Новый»
+    assertThat(items).extracting(CompletionItem::getLabel).contains("Тогда");
+  }
+
+  @Test
   void newCompletionConstructorSignatureMatchesPlatformMethodFormat() {
     // given: конструктор после `Новый` должен форматировать сигнатуру так же, как метод:
     // необязательный параметр со знаком «?». У Массив один конструктор с необязательным
