@@ -30,8 +30,8 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -50,7 +50,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриПроверки = Значение", "ВнутриПроверки = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -59,7 +59,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВВеткеИначе = Значение", "ВВеткеИначе = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -72,7 +72,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = typeService.receiverTypesAt(documentContext, position);
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -86,7 +86,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = typeService.receiverTypesAt(documentContext, position);
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -96,7 +96,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриПроверкиВЦикле = Элемент", "ВнутриПроверкиВЦикле = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -107,7 +107,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("СтрДлина(Значение) > 0 Тогда", "СтрДлина(".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -118,7 +118,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("СтрДлина(Значение) = 0 Тогда", "СтрДлина(".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -128,7 +128,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВетвьНепустого = Значение", "ВетвьНепустого = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -138,7 +138,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВетвьПустого = Значение", "ВетвьПустого = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
   }
 
   @Test
@@ -149,7 +149,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("СтрДлина(Значение) > 1 Тогда", "СтрДлина(".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Неопределено");
+    assertThat(qualifiedNames(types)).containsExactly("Неопределено");
   }
 
   @Test
@@ -160,7 +160,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("СтрДлина(Значение) > 0 И Значение", "СтрДлина(".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
   }
 
   @Test
@@ -170,7 +170,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ПослеСмешанной = Значение", "ПослеСмешанной = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
   }
 
   @Test
@@ -180,7 +180,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("СтрДлина(Значение) > 0 ИЛИ", "СтрДлина(".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Строка", "Неопределено");
   }
 
   @Test
@@ -190,7 +190,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриПока = Значение", "ВнутриПока = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -200,7 +200,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриФор = Сч", "ВнутриФор = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -210,7 +210,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриОтрицания = Значение", "ВнутриОтрицания = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -220,7 +220,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриОтрицанияТипа = Значение", "ВнутриОтрицанияТипа = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -229,7 +229,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриКонъюнкции = Значение", "ВнутриКонъюнкции = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -239,7 +239,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриДизъюнкции = Значение", "ВнутриДизъюнкции = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Строка", "Число");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Строка", "Число");
   }
 
   @Test
@@ -248,7 +248,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриПроверкиНаНеопределено = Значение", "ВнутриПроверкиНаНеопределено = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -258,7 +258,7 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
     var types = at("ПослеОхраны = Значение", "ПослеОхраны = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -279,9 +279,5 @@ class GuardNarrowingTest extends AbstractServerContextAwareTest {
 
   private static DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile("./src/test/resources/types/GuardNarrowing.bsl");
-  }
-
-  private static List<String> qnames(TypeSet types) {
-    return types.refs().stream().map(ref -> ref.qualifiedName()).toList();
   }
 }

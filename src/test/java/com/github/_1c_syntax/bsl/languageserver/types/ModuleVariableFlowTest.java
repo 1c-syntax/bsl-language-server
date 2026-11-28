@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -31,8 +30,8 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -56,7 +55,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ПослеПрисваивания = Кэш", "ПослеПрисваивания = ".length());
 
     // then: после присваивания в этом же теле остаётся только присвоенный тип.
-    assertThat(qnames(types)).containsExactly("Соответствие");
+    assertThat(qualifiedNames(types)).containsExactly("Соответствие");
   }
 
   @Test
@@ -67,7 +66,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ПослеВызова = Кэш", "ПослеВызова = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Соответствие", "Массив");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Соответствие", "Массив");
   }
 
   @Test
@@ -78,7 +77,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ДоПрисваивания = Кэш", "ДоПрисваивания = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Соответствие", "Массив");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Соответствие", "Массив");
   }
 
   @Test
@@ -88,7 +87,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ПослеВставки = Настройки", "ПослеВставки = ".length());
 
     // then
-    assertThat(qnames(types)).contains("Структура");
+    assertThat(qualifiedNames(types)).contains("Структура");
     assertThat(types.localFields().values().stream().flatMap(fields -> fields.keySet().stream()).toList())
       .contains("Режим");
   }
@@ -101,7 +100,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ВЧужомТеле = ПередВызовом", "ВЧужомТеле = ".length());
 
     // then
-    assertThat(qnames(types)).contains("Структура");
+    assertThat(qualifiedNames(types)).contains("Структура");
   }
 
   @Test
@@ -113,7 +112,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
 
     // then: «Массив» своё тело не покинул; «Неопределено» — состояние до первого вызова,
     // тело модуля «Промежуточный» не инициализирует.
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Соответствие");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Соответствие");
   }
 
   @Test
@@ -124,7 +123,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ИзТелаМодуля = ИнициализированнаяВТелеМодуля", "ИзТелаМодуля = ".length());
 
     // then: состояние «до присваивания» из процедуры наблюдать неоткуда.
-    assertThat(qnames(types)).containsExactly("Массив");
+    assertThat(qualifiedNames(types)).containsExactly("Массив");
   }
 
   @Test
@@ -135,7 +134,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ИзУсловия = ИнициализированнаяПодУсловием", "ИзУсловия = ".length());
 
     // then: состояние от объявления остаётся наблюдаемым.
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Массив");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Массив");
   }
 
   @Test
@@ -146,7 +145,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
     var types = at("ИзОбеихВеток = ИнициализированнаяВОбеихВетках", "ИзОбеихВеток = ".length());
 
     // then: состояние от объявления наблюдать неоткуда.
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Массив", "Соответствие");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Массив", "Соответствие");
   }
 
   @Test
@@ -161,7 +160,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
       positionOf(documentContext, "НаВходе = Данные", "НаВходе = ".length() + 1));
 
     // then: тип на входе — посчитанная ячейка, а не её приближение с первого круга.
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Структура");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Структура");
   }
 
   @Test
@@ -177,7 +176,7 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
       positionOf(documentContext, "Результат = Прочитать", "Результат = ".length() + 1));
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Структура");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Структура");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -198,9 +197,5 @@ class ModuleVariableFlowTest extends AbstractServerContextAwareTest {
 
   private static DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile("./src/test/resources/types/ModuleVariableFlow.bsl");
-  }
-
-  private static List<String> qnames(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }

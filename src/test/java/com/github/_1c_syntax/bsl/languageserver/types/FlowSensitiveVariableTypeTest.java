@@ -35,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -53,7 +54,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("Первое = Значение", "Первое = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -62,7 +63,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("Второе = Значение", "Второе = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Булево");
+    assertThat(qualifiedNames(types)).containsExactly("Булево");
   }
 
   @Test
@@ -71,7 +72,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ПослеВетвления = Данные", "ПослеВетвления = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Число", "Строка");
   }
 
   @Test
@@ -80,7 +81,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ДоВетвления = Счётчик", "ДоВетвления = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -89,7 +90,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ПослеВетвления = Счётчик", "ПослеВетвления = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Число", "Строка");
   }
 
   @Test
@@ -181,7 +182,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ВнутриЦикла = Элемент", "ВнутриЦикла = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -191,7 +192,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ПослеСломанногоЦикла = Значение", "ПослеСломанногоЦикла = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -201,7 +202,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ПослеМетки = Значение", "ПослеМетки = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Число", "Строка");
   }
 
   @Test
@@ -211,7 +212,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("Если СтрДлина(Значение) > 0", "Если СтрДлина(".length());
 
     // then: не объединение по области видимости, где было бы ещё и Число.
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -220,7 +221,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("Пока СтрДлина(Значение) > 100", "Пока СтрДлина(".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -231,7 +232,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ПослеЦепочки = Вторая", "ПослеЦепочки = ".length());
 
     // then: не объединение по области видимости, где было бы ещё и Число.
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -244,8 +245,8 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var after = at("ПослеПереприсваивания = Заголовок", "ПослеПереприсваивания = ".length());
 
     // then
-    assertThat(qnames(before)).containsExactly("Строка");
-    assertThat(qnames(after)).containsExactly("Число");
+    assertThat(qualifiedNames(before)).containsExactly("Строка");
+    assertThat(qualifiedNames(after)).containsExactly("Число");
   }
 
   @Test
@@ -256,7 +257,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ПослеОбъявленной = Объявленная", "ПослеОбъявленной = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -268,7 +269,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("ПослеСамоприсваивания = Копилка", "ПослеСамоприсваивания = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -277,7 +278,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     var types = at("Накопитель = Накопитель + \"хвост\"", "Накопитель = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -288,7 +289,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
 
     // then: путь мимо ветки приносит значение от объявления, поэтому после слияния
     // видны оба состояния.
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Булево");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Булево");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -306,10 +307,6 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
   private static DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/FlowSensitiveVariableTypes.bsl");
-  }
-
-  private static List<String> qnames(TypeSet types) {
-    return types.refs().stream().map(ref -> ref.qualifiedName()).toList();
   }
 
   /** Имена полей «открытого» объекта данных — того единственного типа, что в наборе. */

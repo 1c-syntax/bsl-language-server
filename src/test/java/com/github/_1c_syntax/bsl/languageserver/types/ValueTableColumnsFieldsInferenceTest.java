@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -31,8 +30,8 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -171,7 +170,7 @@ class ValueTableColumnsFieldsInferenceTest extends AbstractServerContextAwareTes
     var documentContext = TestUtils.getDocumentContext(content);
 
     var types = inferAtMarker(documentContext, "А = Строка.Имя", "А = Строка.".length() + 1);
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("колонка с Новый ОписаниеТипов(\"Число\") должна давать тип Число")
       .contains("Число");
   }
@@ -191,7 +190,7 @@ class ValueTableColumnsFieldsInferenceTest extends AbstractServerContextAwareTes
     var documentContext = TestUtils.getDocumentContext(content);
 
     var types = inferAtMarker(documentContext, "А = Строка.Поле", "А = Строка.".length() + 1);
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("мультитип в ОписаниеТипов — union всех заявленных типов")
       .contains("Число", "Строка");
   }
@@ -214,7 +213,7 @@ class ValueTableColumnsFieldsInferenceTest extends AbstractServerContextAwareTes
     var documentContext = TestUtils.getDocumentContext(content);
 
     var types = inferAtMarker(documentContext, "А = Строка.Поле", "А = Строка.".length() + 1);
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("ОписаниеТипов, положенное в переменную, всё равно несёт типы — инференсер видит")
       .contains("Число");
   }
@@ -238,12 +237,12 @@ class ValueTableColumnsFieldsInferenceTest extends AbstractServerContextAwareTes
     var documentContext = TestUtils.getDocumentContext(content);
 
     var fromType = inferAtMarker(documentContext, "A = Строка.ПолеИзТипа", "A = Строка.".length() + 1);
-    assertThat(refNames(fromType))
+    assertThat(qualifiedNames(fromType))
       .as("Тип(\"Число\") не является ОписаниеТипов — типы колонки не выводим")
       .containsExactly("Неопределено");
 
     var fromString = inferAtMarker(documentContext, "B = Строка.ПолеИзСтроки", "B = Строка.".length() + 1);
-    assertThat(refNames(fromString))
+    assertThat(qualifiedNames(fromString))
       .as("строковый литерал не является ОписаниеТипов — типы колонки не выводим")
       .containsExactly("Неопределено");
   }
@@ -263,13 +262,9 @@ class ValueTableColumnsFieldsInferenceTest extends AbstractServerContextAwareTes
     var documentContext = TestUtils.getDocumentContext(content);
 
     var types = inferAtMarker(documentContext, "А = Строка.Поле", "А = Строка.".length() + 1);
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("без указания типа — оставляем Неопределено")
       .contains("Неопределено");
-  }
-
-  private static List<String> refNames(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 
   private TypeSet inferAtMarker(DocumentContext documentContext, String marker, int offsetInMarker) {

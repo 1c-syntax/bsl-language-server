@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -32,9 +31,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.PATH_TO_METADATA;
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -70,7 +69,7 @@ class SeeMethodParameterRefInferenceTest extends AbstractServerContextAwareTest 
     var types = at(documentContext, "ТипИмени = ИмяМодуля", "ТипИмени = ".length());
 
     // then
-    assertThat(names(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -95,8 +94,8 @@ class SeeMethodParameterRefInferenceTest extends AbstractServerContextAwareTest 
     var element = at(documentContext, "ТипЭлемента = Элемент", "ТипЭлемента = ".length());
 
     // then: вместе с типом параметра приезжает и объявленный тип его элементов.
-    assertThat(names(parameter)).containsExactly("Массив");
-    assertThat(names(element)).containsExactly("Строка");
+    assertThat(qualifiedNames(parameter)).containsExactly("Массив");
+    assertThat(qualifiedNames(element)).containsExactly("Строка");
   }
 
   @Test
@@ -116,7 +115,7 @@ class SeeMethodParameterRefInferenceTest extends AbstractServerContextAwareTest 
     var types = at(documentContext, "ТипИмени = ИмяМодуля", "ТипИмени = ".length());
 
     // then
-    assertThat(names(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   private TypeSet at(DocumentContext documentContext, String marker, int offsetInMarker) {
@@ -127,9 +126,5 @@ class SeeMethodParameterRefInferenceTest extends AbstractServerContextAwareTest 
     var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
     var line = content.substring(0, targetOffset).split("\n").length - 1;
     return typeService.expressionTypesAt(documentContext, new Position(line, targetOffset - lineStart + 1));
-  }
-
-  private static List<String> names(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }

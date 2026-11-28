@@ -33,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -58,7 +59,7 @@ class ModuleBodyFlowTest extends AbstractServerContextAwareTest {
     var types = at("ИзКонструктора = Сохранённый", "ИзКонструктора = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Массив");
+    assertThat(qualifiedNames(types)).containsExactly("Массив");
   }
 
   @Test
@@ -71,7 +72,7 @@ class ModuleBodyFlowTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "ИзКонструктора = Сохранённый", "ИзКонструктора = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Массив");
+    assertThat(qualifiedNames(types)).containsExactly("Массив");
   }
 
   @Test
@@ -82,7 +83,7 @@ class ModuleBodyFlowTest extends AbstractServerContextAwareTest {
     var types = at("ИзУсловияКонструктора = ПодУсловиемВКонструкторе", "ИзУсловияКонструктора = ".length());
 
     // then: состояние от объявления остаётся наблюдаемым.
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Массив");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Неопределено", "Массив");
   }
 
   @Test
@@ -92,7 +93,7 @@ class ModuleBodyFlowTest extends AbstractServerContextAwareTest {
     var types = at("БезКонструктора = БезПрисваиванийВКонструкторе", "БезКонструктора = ".length());
 
     // then: объявление через «Перем» даёт значение «Неопределено».
-    assertThat(qnames(types)).containsExactly("Неопределено");
+    assertThat(qualifiedNames(types)).containsExactly("Неопределено");
   }
 
   @Test
@@ -101,7 +102,7 @@ class ModuleBodyFlowTest extends AbstractServerContextAwareTest {
     var types = at("ПослеЧисла = Значение", "ПослеЧисла = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -110,7 +111,7 @@ class ModuleBodyFlowTest extends AbstractServerContextAwareTest {
     var types = at("ПослеБулево = Значение", "ПослеБулево = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Булево");
+    assertThat(qualifiedNames(types)).containsExactly("Булево");
   }
 
   @Test
@@ -138,10 +139,6 @@ class ModuleBodyFlowTest extends AbstractServerContextAwareTest {
 
   private static DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile("./src/test/resources/types/ModuleBodyFlow.os");
-  }
-
-  private static List<String> qnames(TypeSet types) {
-    return types.refs().stream().map(ref -> ref.qualifiedName()).toList();
   }
 
   private static List<String> fieldNames(TypeSet types) {

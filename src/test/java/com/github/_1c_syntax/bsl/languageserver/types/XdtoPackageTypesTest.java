@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -32,9 +31,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.PATH_TO_METADATA;
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -62,7 +61,7 @@ class XdtoPackageTypesTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "ТипАдреса = Адрес", "ТипАдреса = ".length());
 
     // then
-    assertThat(names(types)).containsExactly("XDTOПакет.ПакетТест.Адрес");
+    assertThat(qualifiedNames(types)).containsExactly("XDTOПакет.ПакетТест.Адрес");
   }
 
   @Test
@@ -71,13 +70,13 @@ class XdtoPackageTypesTest extends AbstractServerContextAwareTest {
     var documentContext = documentWithReference();
 
     // then
-    assertThat(names(at(documentContext, "Страна = Адрес.Страна", "Страна = Адрес.".length())))
+    assertThat(qualifiedNames(at(documentContext, "Страна = Адрес.Страна", "Страна = Адрес.".length())))
       .as("xs:string — строка")
       .containsExactly("Строка");
-    assertThat(names(at(documentContext, "Актуальный = Адрес.Актуальный", "Актуальный = Адрес.".length())))
+    assertThat(qualifiedNames(at(documentContext, "Актуальный = Адрес.Актуальный", "Актуальный = Адрес.".length())))
       .as("xs:boolean — булево")
       .containsExactly("Булево");
-    assertThat(names(at(documentContext, "Индекс = Адрес.Индекс", "Индекс = Адрес.".length())))
+    assertThat(qualifiedNames(at(documentContext, "Индекс = Адрес.Индекс", "Индекс = Адрес.".length())))
       .as("простой тип пакета с базой xs:decimal — число")
       .containsExactly("Число");
   }
@@ -102,8 +101,8 @@ class XdtoPackageTypesTest extends AbstractServerContextAwareTest {
       "СтранаКонтакта = АдресКонтакта.".length());
 
     // then
-    assertThat(names(address)).containsExactly("XDTOПакет.ПакетТест.Адрес");
-    assertThat(names(country))
+    assertThat(qualifiedNames(address)).containsExactly("XDTOПакет.ПакетТест.Адрес");
+    assertThat(qualifiedNames(country))
       .as("через свойство-объект доступны свойства его типа")
       .containsExactly("Строка");
   }
@@ -126,8 +125,8 @@ class XdtoPackageTypesTest extends AbstractServerContextAwareTest {
     var country = at(documentContext, "СтранаАдреса = Адрес.Страна", "СтранаАдреса = Адрес.".length());
 
     // then
-    assertThat(names(address)).containsExactly("XDTOПакет.ПакетТест.Адрес");
-    assertThat(names(country))
+    assertThat(qualifiedNames(address)).containsExactly("XDTOПакет.ПакетТест.Адрес");
+    assertThat(qualifiedNames(country))
       .as("у созданного объекта доступны свойства его типа")
       .containsExactly("Строка");
   }
@@ -151,8 +150,8 @@ class XdtoPackageTypesTest extends AbstractServerContextAwareTest {
     var country = at(documentContext, "СтранаАдреса = Адрес.Страна", "СтранаАдреса = Адрес.".length());
 
     // then: расчётный тип рекомендация не заменяет, а дополняет — поэтому проверяется вхождение.
-    assertThat(names(address)).contains("XDTOПакет.ПакетТест.Адрес");
-    assertThat(names(country))
+    assertThat(qualifiedNames(address)).contains("XDTOПакет.ПакетТест.Адрес");
+    assertThat(qualifiedNames(country))
       .as("строчная ссылка даёт тип, и через него доступны свойства")
       .containsExactly("Строка");
   }
@@ -180,9 +179,5 @@ class XdtoPackageTypesTest extends AbstractServerContextAwareTest {
     var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
     var line = content.substring(0, targetOffset).split("\n").length - 1;
     return typeService.expressionTypesAt(documentContext, new Position(line, targetOffset - lineStart + 1));
-  }
-
-  private static List<String> names(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }

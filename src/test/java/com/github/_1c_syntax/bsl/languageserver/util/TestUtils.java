@@ -24,6 +24,8 @@ package com.github._1c_syntax.bsl.languageserver.util;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.SneakyThrows;
 import org.apache.commons.io.FileUtils;
@@ -35,6 +37,7 @@ import java.io.File;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 
 public class TestUtils {
 
@@ -192,6 +195,16 @@ public class TestUtils {
 
   public static TextDocumentIdentifier getTextDocumentIdentifier(URI uri) {
     return new TextDocumentIdentifier(uri.toString());
+  }
+
+  /**
+   * Полные имена типов набора в его порядке — удобная форма для сравнения в проверках.
+   *
+   * @param types набор типов
+   * @return {@link TypeRef#qualifiedName()} каждого типа набора
+   */
+  public static List<String> qualifiedNames(TypeSet types) {
+    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 
 }

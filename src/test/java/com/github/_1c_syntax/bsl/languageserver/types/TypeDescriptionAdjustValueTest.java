@@ -30,8 +30,8 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -51,7 +51,7 @@ class TypeDescriptionAdjustValueTest extends AbstractServerContextAwareTest {
     var types = at("Приведённое = ТипЧисло.ПривестиЗначение", "Приведённое = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -60,7 +60,7 @@ class TypeDescriptionAdjustValueTest extends AbstractServerContextAwareTest {
     var types = at("ПриведённоеИзДвух = ТипыЗначения.ПривестиЗначение", "ПриведённоеИзДвух = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Число", "Строка");
   }
 
   @Test
@@ -73,7 +73,7 @@ class TypeDescriptionAdjustValueTest extends AbstractServerContextAwareTest {
       "ПриведённоеБезЛитерала = ".length());
 
     // then
-    assertThat(qnames(types)).doesNotContain("Число", "Строка", "Дата");
+    assertThat(qualifiedNames(types)).doesNotContain("Число", "Строка", "Дата");
   }
 
   @Test
@@ -83,7 +83,7 @@ class TypeDescriptionAdjustValueTest extends AbstractServerContextAwareTest {
     var types = at("ГодПриведённой = ОписаниеДаты.ПривестиЗначение", "ГодПриведённой = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Дата");
+    assertThat(qualifiedNames(types)).containsExactly("Дата");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -99,9 +99,5 @@ class TypeDescriptionAdjustValueTest extends AbstractServerContextAwareTest {
 
   private static DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile("./src/test/resources/types/TypeDescriptionAdjustValue.bsl");
-  }
-
-  private static List<String> qnames(TypeSet types) {
-    return types.refs().stream().map(ref -> ref.qualifiedName()).toList();
   }
 }

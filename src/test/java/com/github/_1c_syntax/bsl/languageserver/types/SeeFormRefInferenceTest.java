@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -32,9 +31,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.PATH_TO_METADATA;
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -62,7 +61,7 @@ class SeeFormRefInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "ТипФормы = Форма", "ТипФормы = ".length());
 
     // then
-    assertThat(names(types))
+    assertThat(qualifiedNames(types))
       .containsExactly("ФормаКлиентскогоПриложения.Справочник.Справочник1.Форма.ФормаЭлемента");
   }
 
@@ -78,8 +77,8 @@ class SeeFormRefInferenceTest extends AbstractServerContextAwareTest {
       "ЭлементФормы = Форма.Элементы.".length());
 
     // then
-    assertThat(names(reference)).containsExactly("СправочникСсылка.Справочник1");
-    assertThat(names(item)).containsExactly("ПолеФормы");
+    assertThat(qualifiedNames(reference)).containsExactly("СправочникСсылка.Справочник1");
+    assertThat(qualifiedNames(item)).containsExactly("ПолеФормы");
   }
 
   @Test
@@ -104,9 +103,9 @@ class SeeFormRefInferenceTest extends AbstractServerContextAwareTest {
     // then: тот же тип, что и у «Форма.Объект», с реквизитами объекта. Он у этой формы
     // свой: она добавляет табличной части свои колонки (<AdditionalColumns>), и общими
     // данными прикладного типа такую форму уже не описать.
-    assertThat(names(attribute))
+    assertThat(qualifiedNames(attribute))
       .containsExactly("ДанныеФормыСтруктура.Справочник.Справочник1.Форма.ФормаЭлемента.Объект");
-    assertThat(names(value)).containsExactly("Строка");
+    assertThat(qualifiedNames(value)).containsExactly("Строка");
   }
 
   @Test
@@ -126,7 +125,7 @@ class SeeFormRefInferenceTest extends AbstractServerContextAwareTest {
     var item = at(documentContext, "ТипЭлемента = Элемент", "ТипЭлемента = ".length());
 
     // then
-    assertThat(names(item)).containsExactly("ПолеФормы");
+    assertThat(qualifiedNames(item)).containsExactly("ПолеФормы");
   }
 
   @Test
@@ -147,7 +146,7 @@ class SeeFormRefInferenceTest extends AbstractServerContextAwareTest {
 
     // then: строка таблицы, а не сама таблица — такую же строку даёт «Список.ТекущиеДанные».
     // Тип строки — этого конкретного списка: колонки у него из его основной таблицы.
-    assertThat(names(row))
+    assertThat(qualifiedNames(row))
       .containsExactly("ДанныеФормыСтруктура.ДинамическийСписок"
         + ".Справочник.Справочник1.Форма.ФормаСписка.Список");
   }
@@ -172,9 +171,9 @@ class SeeFormRefInferenceTest extends AbstractServerContextAwareTest {
       "ТипКолонки = СтрокаТаблицы.".length());
 
     // then: строка этого реквизита со своими колонками — та же, что у «ТаблицаПодбора.ТекущиеДанные».
-    assertThat(names(row))
+    assertThat(qualifiedNames(row))
       .containsExactly("ДанныеФормыЭлементКоллекции.Документ.Документ1.Форма.ФормаДокумента.ТаблицаПодбора");
-    assertThat(names(column)).containsExactly("СправочникСсылка.Справочник1");
+    assertThat(qualifiedNames(column)).containsExactly("СправочникСсылка.Справочник1");
   }
 
   private DocumentContext documentWithFormReference() {
@@ -199,9 +198,5 @@ class SeeFormRefInferenceTest extends AbstractServerContextAwareTest {
     var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
     var line = content.substring(0, targetOffset).split("\n").length - 1;
     return typeService.expressionTypesAt(documentContext, new Position(line, targetOffset - lineStart + 1));
-  }
-
-  private static List<String> names(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }

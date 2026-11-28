@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -32,9 +31,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.PATH_TO_METADATA;
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -63,7 +62,7 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "ЧастьТаблицы = ТабличнаяЧасть", "ЧастьТаблицы = ".length());
 
     // then
-    assertThat(names(types)).containsExactly("СправочникТабличнаяЧасть.Справочник1.ТабличнаяЧасть1");
+    assertThat(qualifiedNames(types)).containsExactly("СправочникТабличнаяЧасть.Справочник1.ТабличнаяЧасть1");
   }
 
   @Test
@@ -76,7 +75,7 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "КолонкаСтроки = СтрокаТЧ.Реквизит1", "КолонкаСтроки = СтрокаТЧ.".length());
 
     // then
-    assertThat(names(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -89,7 +88,7 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "РеквизитЧасти = РеквизитТЧ", "РеквизитЧасти = ".length());
 
     // then
-    assertThat(names(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -102,7 +101,7 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "РеквизитСправочника = РеквизитОбъекта", "РеквизитСправочника = ".length());
 
     // then
-    assertThat(names(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -117,8 +116,8 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
       "РеквизитПоАнглийски = ".length());
 
     // then
-    assertThat(names(section)).containsExactly("СправочникТабличнаяЧасть.Справочник1.ТабличнаяЧасть1");
-    assertThat(names(attribute)).containsExactly("Число");
+    assertThat(qualifiedNames(section)).containsExactly("СправочникТабличнаяЧасть.Справочник1.ТабличнаяЧасть1");
+    assertThat(qualifiedNames(attribute)).containsExactly("Число");
   }
 
   @Test
@@ -131,7 +130,7 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "ЗначениеЛишнегоПути = ЛишнийПуть", "ЗначениеЛишнегоПути = ".length());
 
     // then: хвост не отбрасывается — ссылка не разрешается вовсе.
-    assertThat(names(types)).isEmpty();
+    assertThat(qualifiedNames(types)).isEmpty();
   }
 
   @Test
@@ -145,7 +144,7 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
       "ЗначениеНеоднозначногоПути = НеоднозначныйПуть", "ЗначениеНеоднозначногоПути = ".length());
 
     // then
-    assertThat(names(types)).isEmpty();
+    assertThat(qualifiedNames(types)).isEmpty();
   }
 
   @Test
@@ -161,8 +160,8 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
       "КолонкаИзСсылки = СтрокаЧасти.Реквизит1", "КолонкаИзСсылки = СтрокаЧасти.".length());
 
     // then: параметр получает строку именно этой табличной части, с её колонками.
-    assertThat(names(row)).containsExactly("СправочникТабличнаяЧастьСтрока.Справочник1.ТабличнаяЧасть1");
-    assertThat(names(column)).containsExactly("Строка");
+    assertThat(qualifiedNames(row)).containsExactly("СправочникТабличнаяЧастьСтрока.Справочник1.ТабличнаяЧасть1");
+    assertThat(qualifiedNames(column)).containsExactly("Строка");
   }
 
   @Test
@@ -189,9 +188,5 @@ class MetadataSeeRefInferenceTest extends AbstractServerContextAwareTest {
     var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
     var line = content.substring(0, targetOffset).split("\n").length - 1;
     return typeService.expressionTypesAt(documentContext, new Position(line, targetOffset - lineStart + 1));
-  }
-
-  private static List<String> names(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }

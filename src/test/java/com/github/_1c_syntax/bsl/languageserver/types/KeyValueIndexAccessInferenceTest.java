@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -31,8 +30,8 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -59,7 +58,7 @@ class KeyValueIndexAccessInferenceTest extends AbstractServerContextAwareTest {
 
     var types = inferAtMarker(documentContext, "Y = Стр[\"X\"]", "Y = ".length());
 
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("Стр[\"X\"] — значение Число")
       .contains("Число");
   }
@@ -75,7 +74,7 @@ class KeyValueIndexAccessInferenceTest extends AbstractServerContextAwareTest {
 
     var types = inferAtMarker(documentContext, "Y = С[\"X\"]", "Y = ".length());
 
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("Соответствие[\"X\"] — значение Строка")
       .contains("Строка");
   }
@@ -109,7 +108,7 @@ class KeyValueIndexAccessInferenceTest extends AbstractServerContextAwareTest {
 
     var types = inferAtMarker(documentContext, "Z = Стр[Ключ]", "Z = ".length());
 
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("динамический индекс — union value-типов (Число + Строка)")
       .contains("Число", "Строка");
   }
@@ -127,7 +126,7 @@ class KeyValueIndexAccessInferenceTest extends AbstractServerContextAwareTest {
 
     var types = inferAtMarker(documentContext, "Y = Стр[\"X\"]", "Y = ".length());
 
-    assertThat(refNames(types))
+    assertThat(qualifiedNames(types))
       .as("Стр[\"X\"] — значение по ключу, не КлючИЗначение")
       .doesNotContain("КлючИЗначение");
   }
@@ -140,9 +139,5 @@ class KeyValueIndexAccessInferenceTest extends AbstractServerContextAwareTest {
     int line = content.substring(0, targetOffset).split("\n").length - 1;
     int charInLine = targetOffset - lineStart;
     return typeService.expressionTypesAt(documentContext, new Position(line, charInLine));
-  }
-
-  private static List<String> refNames(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }
