@@ -127,6 +127,9 @@ class CanonicalImplementationsTest {
       new Case("TypeSet.label(displayName)",
         Pattern.compile("\\.refs\\(\\)\\.stream\\(\\)[^;]*joining\\(\" \\| \"\\)"),
         Set.of("types/model/TypeSet.java")),
+      new Case("Keywords (двуязычные ключевые слова)",
+        Pattern.compile("\"(procedure|function|region)Keyword\""),
+        Set.of()),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

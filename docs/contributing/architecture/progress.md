@@ -2065,3 +2065,18 @@ signature help, hover).
 - **Проверка.** `*SignatureHelp*`, `types.registry`, `*FormTypes*`, `*CatalogOwner*`, `*EventHandler*`,
   `CanonicalImplementationsTest`, `ArchitectureTest` (98 классов, 900 тестов), `javadoc`,
   `spotlessCheck` зелёные.
+
+## Раунд 125. Свёртка — ключевые слова из `Keywords`, а не из своих `.properties`
+
+Источник — сканирование после раунда 118 (пункт 6).
+
+- **Дублирование.** `CodeBlockFoldingRangeSupplier` и `RegionFoldingRangeSupplier` брали
+  `Процедура`/`Procedure`, `Функция`/`Function`, `Область`/`Region` для свёрнутого текста из
+  четырёх собственных `.properties` — копий `Keywords.PROCEDURE`, `FUNCTION`, `REGION`.
+- **Сделано.** Ключевые слова — `Keywords.*.get(код языка исходников)`; четыре `.properties`
+  удалены вместе с чтением ресурсов.
+- **Тесты.** `CanonicalImplementationsTest` (случай «Keywords»: строковые ключи
+  `procedure/function/regionKeyword`) красный → зелёный; тесты свёртки (свёрнутый текст областей и
+  методов) — без изменений, зелёные.
+- **Проверка.** `*Folding*`, `folding`, `*Resources*`, `CanonicalImplementationsTest`, `ArchitectureTest`
+  (81 тест), `javadoc`, `spotlessCheck` зелёные.
