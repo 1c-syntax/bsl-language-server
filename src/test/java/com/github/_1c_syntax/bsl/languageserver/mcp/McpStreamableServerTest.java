@@ -61,12 +61,16 @@ class McpStreamableServerTest {
   void toolsAreRegisteredInTheMcpServer() {
     var toolNames = mcpSyncServer.listTools().stream().map(McpSchema.Tool::name).toList();
 
-    assertThat(toolNames)
-      .containsExactlyInAnyOrder(
-        "analyze_file", "document_symbols", "symbol_text", "find_references", "call_hierarchy", "hover", "definition",
-        "type_info", "type_at_position", "global_member_info", "global_member_search",
-        "list_workspace_folders", "register_workspace_folder", "unregister_workspace_folder",
-        "workspace_folder_symbol_search");
+    assertThat(toolNames).containsExactlyInAnyOrderElementsOf(McpToolsContract.names());
+  }
+
+  @Test
+  void toolsContractMatchesSnapshot() {
+    // Имена инструментов и схемы их параметров — контракт для агентов: переименованный параметр
+    // ломает уже написанные вызовы. Намеренная правка контракта — правка снимка.
+    var actual = McpToolsContract.describe(mcpSyncServer.listTools());
+
+    assertThat(actual).isEqualTo(McpToolsContract.snapshot());
   }
 
   @Test

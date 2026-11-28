@@ -159,5 +159,7 @@ aop               -> (рёбра AspectJ-weaving: client configuration context d
   `Trees.findInnermostEnclosing`, `MethodSymbol.hasAnnotation`, `cli/ParallelFiles`,
   `lsp/FileUris`, команда раннера тестов в линзах и др.).
 - Контракты внешнего интерфейса: `BSLLanguageServerTest.initializeDeclaresCapabilitiesSnapshot`
-  (возможности сервера — снимок JSON), `CommonCommandOptionsTest` (общие опции команд CLI).
+  (возможности сервера — снимок JSON), `McpStreamableServerTest.toolsContractMatchesSnapshot`
+  (инструменты MCP: имена, схемы параметров и аннотации — снимок `mcp/tools.json`),
+  `CommonCommandOptionsTest` (общие опции команд CLI).
 - Отдельный workflow CI `javadoc.yml` (`./gradlew javadoc`): `check` javadoc не запускает.
