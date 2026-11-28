@@ -36,6 +36,7 @@ import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex;
 import com.github._1c_syntax.bsl.languageserver.types.index.SymbolTypeIndex;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.apache.commons.io.FileUtils;
@@ -57,6 +58,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Lock;
 import java.util.function.Consumer;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -299,6 +301,39 @@ class ForeignContextDocumentLifetimeTest extends AbstractServerContextAwareTest 
     } finally {
       ReflectionTestUtils.setField(target, "workspacePopulated", previousPopulation);
     }
+  }
+
+  @Test
+  void busyRetainedSymbolsReturnAnIncompleteApproximation() throws Exception {
+    var documents = documents(NUMBER_CALLEE, "СерверныйМодуль", "ОбщегоНазначения");
+    var method = documents.callee().getSymbolTree().getMethodSymbol("Проверка").orElseThrow();
+    assertCleared(documents.callee());
+
+    var target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var lock = (Lock) ReflectionTestUtils.getField(documents.callee(), "computeLock");
+    var uri = context.getWorkspaceUri();
+    var mode = ExecutionContext.EXTERNAL_CONNECTION;
+
+    try (var reader = Executors.newSingleThreadExecutor()) {
+      lock.lock();
+      try {
+        var result = reader.submit(() -> WorkspaceContextHolder.call(uri, () -> {
+          var inference = new InferenceContext(documents.caller(), mode);
+          TypeSet returned = ReflectionTestUtils.invokeMethod(target, "methodReturnType", method, inference);
+          assertThat(inference.sawMissing()).isTrue();
+          return returned;
+        }));
+        assertThat(result.get(5, SECONDS).refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+      } finally {
+        lock.unlock();
+      }
+    }
+
+    var inference = new InferenceContext(documents.caller(), mode);
+    TypeSet returned = ReflectionTestUtils.invokeMethod(target, "methodReturnType", method, inference);
+    assertThat(returned.refs()).isEmpty();
+    assertThat(inference.sawMissing()).isFalse();
+    assertThat(context.getDocumentState(documents.callee())).isEqualTo(DocumentState.WITHOUT_CONTENT);
   }
 
   @Test
