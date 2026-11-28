@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
@@ -47,5 +48,20 @@ class BeginTransactionBeforeTryCatchDiagnosticTest extends AbstractDiagnosticTes
       .hasRange(77, 4, 77, 23)
       .hasRange(90, 4, 90, 23)
       .hasRange(102, 0, 102, 19);
+  }
+
+  @Test
+  void beginTransactionAtEndOfLastMethodIsReported() {
+    var documentContext = TestUtils.getDocumentContext("""
+      Процедура А()
+          НачатьТранзакцию();
+      КонецПроцедуры
+      """, context);
+
+    List<Diagnostic> diagnostics = getDiagnostics(documentContext);
+
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true)
+      .hasRange(1, 4, 1, 23);
   }
 }
