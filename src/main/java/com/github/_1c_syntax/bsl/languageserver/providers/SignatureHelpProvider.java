@@ -337,9 +337,7 @@ public final class SignatureHelpProvider {
       return Optional.empty();
     }
     // Try local module first: find any export/non-export method by name in current document
-    var local = documentContext.getSymbolTree().getMethods().stream()
-      .filter(m -> m.getName().equalsIgnoreCase(methodName))
-      .findFirst()
+    var local = documentContext.getSymbolTree().getMethodSymbol(methodName)
       .<MemberDescriptor>map(this::methodToDescriptor);
     if (local.isPresent()) {
       return local;
@@ -368,14 +366,10 @@ public final class SignatureHelpProvider {
     var memberToken = mc.methodName().IDENTIFIER().getSymbol();
     var memberPos = Positions.create(memberToken);
     var typeSet = typeService.receiverTypesAt(documentContext, memberPos);
-    for (TypeRef ref : typeSet.refs()) {
-      for (var member : typeService.getMembers(ref, documentContext.getFileType())) {
-        if (member.kind() == MemberKind.METHOD && member.matches(methodName)) {
-          return Optional.of(member);
-        }
-      }
-    }
-    return Optional.empty();
+    return typeSet.refs().stream()
+      .map(ref -> typeService.findMember(ref, MemberKind.METHOD, methodName, documentContext.getFileType()))
+      .flatMap(Optional::stream)
+      .findFirst();
   }
 
   private Optional<MemberDescriptor> resolveConstructor(DocumentContext documentContext, BSLParser.NewExpressionContext nex) {

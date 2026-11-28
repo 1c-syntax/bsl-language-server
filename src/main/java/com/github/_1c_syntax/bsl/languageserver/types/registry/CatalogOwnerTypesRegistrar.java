@@ -108,12 +108,9 @@ class CatalogOwnerTypesRegistrar {
       return List.of();
     }
     var ownerTypes = TypeSet.of(ownerRefs);
-    for (var member : typeRegistry.getMembers(generic, FileType.BSL)) {
-      if (member.kind() == MemberKind.PROPERTY && member.matches(OWNER_PROPERTY)) {
-        return List.of(member.withReturnTypes(ownerTypes));
-      }
-    }
-    return List.of();
+    return typeRegistry.findMember(generic, MemberKind.PROPERTY, OWNER_PROPERTY, FileType.BSL)
+      .map(member -> List.of(member.withReturnTypes(ownerTypes)))
+      .orElse(List.of());
   }
 
 }

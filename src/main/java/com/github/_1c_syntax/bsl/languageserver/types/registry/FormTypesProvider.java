@@ -614,12 +614,7 @@ public class FormTypesProvider {
     if (typeRef == null) {
       return null;
     }
-    for (var member : typeRegistry.getMembers(typeRef, FileType.BSL)) {
-      if (member.kind() == MemberKind.EVENT && member.matches(eventName)) {
-        return member;
-      }
-    }
-    return null;
+    return typeRegistry.findMember(typeRef, MemberKind.EVENT, eventName, FileType.BSL).orElse(null);
   }
 
   /**

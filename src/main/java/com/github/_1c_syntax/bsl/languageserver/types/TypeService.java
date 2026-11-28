@@ -187,7 +187,20 @@ public class TypeService implements SelfMemberClassifier {
    */
   public Optional<MemberDescriptor> findSelfMember(DocumentContext documentContext, String name, MemberKind kind) {
     return selfTypeRef(documentContext)
-      .flatMap(ref -> typeRegistry.findMember(ref, kind, name, documentContext.getFileType()));
+      .flatMap(ref -> findMember(ref, kind, name, documentContext.getFileType()));
+  }
+
+  /**
+   * Член типа заданного вида по имени (ru/en-написание, без учёта регистра).
+   *
+   * @param ref      тип-владелец.
+   * @param kind     требуемый вид члена.
+   * @param name     имя члена.
+   * @param fileType язык файла-потребителя.
+   * @return первый подходящий член; empty, если такого нет.
+   */
+  public Optional<MemberDescriptor> findMember(TypeRef ref, MemberKind kind, String name, FileType fileType) {
+    return typeRegistry.findMember(ref, kind, name, fileType);
   }
 
   /**
