@@ -103,6 +103,29 @@ class SignatureHelpProviderTest {
   }
 
   @Test
+  void unionParameterTypeIsJoinedLikeInHoverAndCompletion() {
+    // given — параметр с двумя объявленными типами
+    var content = """
+      // Параметры:
+      //   Значение - Число, Строка - что угодно из двух
+      Процедура МояПроцедура(Значение, Второй) Экспорт
+      КонецПроцедуры
+
+      МояПроцедура(1, 2);
+      """;
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new SignatureHelpParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(5, "МояПроцедура(".length()));
+
+    // when
+    var label = signatureHelpProvider.getSignatureHelp(documentContext, params).getSignatures().getFirst().getLabel();
+
+    // then — «|» между типами, как в hover и completion: запятая там же разделяет параметры
+    assertThat(label).contains("Значение: Число | Строка, Второй");
+  }
+
+  @Test
   void testGlobalMethodCallOfLocalMethod() {
     var content =
       "Процедура МояПроцедура(А, Б = 5, В) Экспорт\n"
@@ -602,17 +625,17 @@ class SignatureHelpProviderTest {
   }
 
   @ParameterizedTest
-  @CsvSource(delimiter = '|', value = {
-    "RU | Новый Массив | 1 | Выбрать(Условие): Массив, Число",
-    "RU | 1 | Новый Массив | Выбрать(Условие): Число, Массив",
-    "EN | Новый Массив | 1 | Выбрать(Условие): Array, Number",
-    "EN | 1 | Новый Массив | Выбрать(Условие): Number, Array",
-    "RU | 1 | 2 | Выбрать(Условие): Число",
-    "EN | 1 | 2 | Выбрать(Условие): Number",
-    "RU | НеизвестноеЗначение | НеизвестноеЗначение | Выбрать(Условие)",
-    "EN | НеизвестноеЗначение | НеизвестноеЗначение | Выбрать(Условие)",
-    "RU | Новый Массив | НеизвестноеЗначение | Выбрать(Условие): Массив",
-    "EN | Новый Массив | НеизвестноеЗначение | Выбрать(Условие): Array"
+  @CsvSource(delimiter = ';', value = {
+    "RU ; Новый Массив ; 1 ; Выбрать(Условие): Массив | Число",
+    "RU ; 1 ; Новый Массив ; Выбрать(Условие): Число | Массив",
+    "EN ; Новый Массив ; 1 ; Выбрать(Условие): Array | Number",
+    "EN ; 1 ; Новый Массив ; Выбрать(Условие): Number | Array",
+    "RU ; 1 ; 2 ; Выбрать(Условие): Число",
+    "EN ; 1 ; 2 ; Выбрать(Условие): Number",
+    "RU ; НеизвестноеЗначение ; НеизвестноеЗначение ; Выбрать(Условие)",
+    "EN ; НеизвестноеЗначение ; НеизвестноеЗначение ; Выбрать(Условие)",
+    "RU ; Новый Массив ; НеизвестноеЗначение ; Выбрать(Условие): Массив",
+    "EN ; Новый Массив ; НеизвестноеЗначение ; Выбрать(Условие): Array"
   })
   void localMethodSignaturePreservesInferredReturnTypeOrder(
     Language language, String firstReturn, String secondReturn, String expectedLabel
@@ -645,7 +668,7 @@ class SignatureHelpProviderTest {
   }
 
   @ParameterizedTest
-  @CsvSource(delimiter = '|', value = {"RU | Число, Массив", "EN | Number, Array"})
+  @CsvSource(delimiter = ';', value = {"RU ; Число | Массив", "EN ; Number | Array"})
   void localMethodSignatureListsDeclaredTypesBeforeInferredTypes(Language language, String expectedTypes) {
     var previousLanguage = languageServerConfiguration.getLanguage();
     languageServerConfiguration.setLanguage(language);
@@ -673,9 +696,9 @@ class SignatureHelpProviderTest {
   }
 
   @ParameterizedTest
-  @CsvSource(delimiter = '|', value = {
-    "RU | СтрокаТаблицыЗначений, Неопределено",
-    "EN | ValueTableRow, Undefined"
+  @CsvSource(delimiter = ';', value = {
+    "RU ; СтрокаТаблицыЗначений | Неопределено",
+    "EN ; ValueTableRow | Undefined"
   })
   void platformMethodSignatureListsAllReturnTypes(Language language, String expectedTypes) {
     var previousLanguage = languageServerConfiguration.getLanguage();

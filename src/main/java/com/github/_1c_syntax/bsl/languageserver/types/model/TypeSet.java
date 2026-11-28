@@ -29,8 +29,10 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 /**
  * Неизменяемый, hash-stable union типов.
@@ -115,6 +117,22 @@ public record TypeSet(
 
   public boolean isEmpty() {
     return refs.isEmpty();
+  }
+
+  /**
+   * Метка набора для показа пользователю: отображаемые имена типов через {@code " | "} — так
+   * объединение пишется во всех фичах (запятая в сигнатуре уже разделяет параметры). Пустые и
+   * повторяющиеся имена пропускаются.
+   *
+   * @param displayName отображаемое имя типа (язык и форма имени — на стороне вызывающего).
+   * @return метка; пустая строка для пустого набора.
+   */
+  public String label(Function<TypeRef, String> displayName) {
+    return refs.stream()
+      .map(displayName)
+      .filter(name -> name != null && !name.isEmpty())
+      .distinct()
+      .collect(Collectors.joining(" | "));
   }
 
   public int size() {

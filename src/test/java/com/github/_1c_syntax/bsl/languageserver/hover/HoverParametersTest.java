@@ -34,16 +34,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HoverParametersTest {
 
   private static final TypeRef NUMBER = new TypeRef(TypeKind.PRIMITIVE, "Число");
-  private static final TypeRef STRING = new TypeRef(TypeKind.PRIMITIVE, "Строка");
-
-  @Test
-  void typesLabelJoinsNonEmptyDisplayNames() {
-    var types = TypeSet.of(NUMBER, STRING);
-
-    assertThat(HoverParameters.typesLabel(types, TypeRef::qualifiedName)).isEqualTo("Число | Строка");
-    assertThat(HoverParameters.typesLabel(types, ref -> ref == NUMBER ? "" : "Строка")).isEqualTo("Строка");
-    assertThat(HoverParameters.typesLabel(TypeSet.EMPTY, TypeRef::qualifiedName)).isEmpty();
-  }
 
   @Test
   void parameterLineHasDefaultValueAndDescription() {

@@ -23,12 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.hover;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
 import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import lombok.experimental.UtilityClass;
-
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
  * Общие хелперы отрисовки параметров в hover-карточках платформенных членов
@@ -75,20 +70,6 @@ class HoverParameters {
       sb.append(" — ").append(description);
     }
     sb.append('\n');
-  }
-
-  /**
-   * Метка набора типов: отображаемые имена через {@code " | "}, пустые имена пропускаются.
-   *
-   * @param types       набор типов.
-   * @param displayName отображаемое имя типа.
-   * @return метка; пустая строка для пустого набора.
-   */
-  String typesLabel(TypeSet types, Function<TypeRef, String> displayName) {
-    return types.refs().stream()
-      .map(displayName)
-      .filter(name -> name != null && !name.isEmpty())
-      .collect(Collectors.joining(" | "));
   }
 
   /**

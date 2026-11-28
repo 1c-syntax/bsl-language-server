@@ -305,7 +305,7 @@ public class PlatformMemberHoverBuilder {
    * union-свойств в одиночном блоке кода hover'а.
    */
   private String renderTypeSet(TypeSet types, Language lang) {
-    return HoverParameters.typesLabel(types, ref -> typeRegistry.displayName(ref, lang));
+    return types.label(ref -> typeRegistry.displayName(ref, lang));
   }
 
   @Nullable

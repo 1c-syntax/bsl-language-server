@@ -544,18 +544,6 @@ public final class SignatureHelpProvider {
   }
 
   private String renderTypes(TypeSet types, Language lang) {
-    if (types == null || types.isEmpty()) {
-      return "";
-    }
-    var sb = new StringBuilder();
-    boolean first = true;
-    for (var ref : types.refs()) {
-      if (!first) {
-        sb.append(", ");
-      }
-      sb.append(typeService.displayName(ref, lang));
-      first = false;
-    }
-    return sb.toString();
+    return types.label(ref -> typeService.displayName(ref, lang));
   }
 }

@@ -123,6 +123,9 @@ class CanonicalImplementationsTest {
       new Case("ParameterDescriptor.of(definition, types)",
         Pattern.compile("\\w+\\.description\\(\\);\\s*if \\(\\w+ == null \\|\\| \\w+\\.isBlank\\(\\)\\)"),
         Set.of("types/model/ParameterDescriptor.java")),
+      new Case("TypeSet.label(displayName)",
+        Pattern.compile("\\.refs\\(\\)\\.stream\\(\\)[^;]*joining\\(\" \\| \"\\)"),
+        Set.of("types/model/TypeSet.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
         Set.of("diagnostics/SynchronousMethod.java"))

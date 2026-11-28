@@ -154,9 +154,7 @@ public class VariableSymbolMarkupContentBuilder implements MarkupContentBuilder 
     // Hover — элемент интерфейса, поэтому язык отображения берём из настроек
     // LS (configuration), а не из ScriptVariant (язык исходников).
     var lang = configuration.getLanguage();
-    String header = types.refs().stream()
-      .map(ref -> inlineTypeLabel(types, ref, lang, false))
-      .collect(Collectors.joining(" | "));
+    String header = types.label(ref -> inlineTypeLabel(types, ref, lang, false));
 
     var sb = new StringBuilder("%s: %s".formatted(getResourceString(TYPE_KEY), header));
 
@@ -349,9 +347,7 @@ public class VariableSymbolMarkupContentBuilder implements MarkupContentBuilder 
 
   /** markdown-метка типов значения поля: имена в кавычках, объединение через {@code |}. */
   private String fieldTypeLabel(TypeSet fieldTypes, Language lang) {
-    return fieldTypes.refs().stream()
-      .map(ref -> inlineTypeLabel(fieldTypes, ref, lang, true))
-      .collect(Collectors.joining(" | "));
+    return fieldTypes.label(ref -> inlineTypeLabel(fieldTypes, ref, lang, true));
   }
 
   /** Развернуть вложенные ключи, известные только из doc-комментария. */
@@ -387,9 +383,7 @@ public class VariableSymbolMarkupContentBuilder implements MarkupContentBuilder 
     var label = code ? ("`" + name + "`") : name;
     var elementTypes = owner.getElementTypes(ref);
     if (!elementTypes.isEmpty() && owner.getLocalFields(ref).isEmpty()) {
-      var elemJoined = elementTypes.refs().stream()
-        .map(r -> inlineTypeLabel(elementTypes, r, lang, code))
-        .collect(Collectors.joining(" | "));
+      var elemJoined = elementTypes.label(r -> inlineTypeLabel(elementTypes, r, lang, code));
       label = label + collectionOf(lang) + elemJoined;
     }
     return label;

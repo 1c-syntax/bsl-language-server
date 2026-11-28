@@ -131,6 +131,6 @@ public class ConstructorHoverBuilder {
    * пустая строка.
    */
   private String renderTypeSet(TypeSet types, Language lang) {
-    return HoverParameters.typesLabel(types, ref -> typeService.displayName(ref, lang));
+    return types.label(ref -> typeService.displayName(ref, lang));
   }
 }

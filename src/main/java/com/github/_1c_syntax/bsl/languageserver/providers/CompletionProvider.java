@@ -1539,18 +1539,7 @@ public final class CompletionProvider {
    * @return имена через «{@code  | }»; пустая строка, если показывать нечего.
    */
   private String formatTypeNames(TypeSet types, Language scriptVariant) {
-    var refs = types.refs();
-    if (refs.isEmpty()) {
-      return "";
-    }
-    if (refs.size() == 1) {
-      return formatTypeName(refs.iterator().next(), scriptVariant);
-    }
-    return refs.stream()
-      .map(ref -> formatTypeName(ref, scriptVariant))
-      .filter(name -> !name.isEmpty())
-      .distinct()
-      .collect(Collectors.joining(" | "));
+    return types.label(ref -> formatTypeName(ref, scriptVariant));
   }
 
   /**

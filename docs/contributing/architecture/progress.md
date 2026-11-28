@@ -2020,3 +2020,29 @@ HBK подключён на место автопоиска `bsl-context` (`/opt
 - **Проверка.** `types.registry`, `types.oscript`, `types.model`, `*SignatureHelp*`, `*Hover*`,
   `CanonicalImplementationsTest`, `ArchitectureTest` (147 классов, 1358 тестов), `javadoc`,
   `spotlessCheck` зелёные.
+
+## Раунд 123. Метка объединения типов — одна, `TypeSet.label`
+
+Источник — сканирование после раунда 118 (пункт 2: отрисовка параметров и типов в completion,
+signature help, hover).
+
+- **Дублирование с расхождением.** «Имена типов набора через разделитель» было написано шесть раз:
+  `HoverParameters.typesLabel`, `CompletionProvider.formatTypeNames`, `SignatureHelpProvider.renderTypes`,
+  `EventContractFormatter`, три места `VariableSymbolMarkupContentBuilder`. Signature help разделял
+  типы запятой — тем же знаком, что и параметры: `МояПроцедура(Значение: Число, Строка, Второй)`
+  читалось как три параметра; hover и completion писали `Число | Строка`.
+- **Сделано.** `TypeSet.label(отображаемое имя)` — имена через `" | "`, пустые и повторы
+  пропускаются; форма имени (язык, короткое имя, разметка) остаётся за вызывающим. Шесть мест
+  переведены, `HoverParameters.typesLabel` удалён (его тест перенесён в `TypeSetTest`).
+- **Видимое изменение.** В signature help объединение типов — и у параметров, и у типа возврата —
+  теперь пишется через `|`, как в hover: `Выбрать(Условие): Массив | Число`. Ожидания трёх
+  параметризованных тестов `SignatureHelpProviderTest` обновлены.
+- **Не сведено (осознанно).** Положение `?` (у имени в completion, у типа в signature help и hover),
+  развёртка вариативных параметров (нумерация в signature help, многоточие в hover) — форма своя у
+  каждого элемента интерфейса; склейка строк типов из комментария (`TypeDescription`) — другой вход.
+- **Тесты.** `SignatureHelpProviderTest.unionParameterTypeIsJoinedLikeInHoverAndCompletion` красный →
+  зелёный; `TypeSetTest.labelJoinsDistinctNonEmptyDisplayNamesWithBar`; `CanonicalImplementationsTest`
+  (случай `TypeSet.label`: на прежнем коде — три файла).
+- **Проверка.** `*SignatureHelp*`, `hover`, `*Hover*`, `*CompletionProvider*`, `completion`,
+  `types.model`, `mcp`, `CanonicalImplementationsTest`, `ArchitectureTest` (74 класса, 802 теста),
+  `javadoc`, `spotlessCheck` зелёные.

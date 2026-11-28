@@ -180,10 +180,9 @@
 
 - **Сканирование `completion/`, `utils/`, `providers/`, `folding/`, `color/`, `documentlink/`,
   `client/`, `jsonrpc/` (после раунда 118).** К разбору (по убыванию ценности):
-  1. «`MethodSymbol` → `MemberDescriptor`» — три копии с расхождением (`SignatureHelpProvider`,
-     `OScriptModuleMembersProvider`, `ConfigurationModuleMembersProvider`): описание (полное или
-     «назначение»), описания параметров (у общего модуля пустые — вызов через `Модуль.Метод(` без
-     документации параметров), тип возврата (объединение / первый резолвящийся / первый).
+  1. ~~«`MethodSymbol` → `MemberDescriptor`»: параметры~~ — закрыто, раунд 122
+     (`ParameterDescriptor.of`). Остаются осознанно: описание метода (полное / «назначение») и тип
+     возврата (ишью #5028, отложено).
   2. Отрисовка параметров и типа возврата в completion, signature help и hover — разная (`?` у
      имени или у типа, вариативные, умолчание, разделитель объединения, тип возврата completion —
      только первый).
