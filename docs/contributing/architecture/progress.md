@@ -3285,3 +3285,16 @@ UI у сервера нет; «дизайн-система» — это markdown
   `RegisterTypesRegistrarHelpers` 8, `RegisterCommonLibraryExpansion` 9 и др.), `spotlessCheck` —
   зелёные. HBK-тесты пропущены без синтакс-помощника; путь имени плана (`putChartName`) проходит
   только HBK-тест — там подставлено то же выражение.
+
+## Раунд 186. Поиск контекста-владельца события — один цикл (закрыт пункт бэклога раунда 181)
+
+- **Базовая линия.** Сначала тест `aop/EventPublisherAspectRoutingTest` без Spring: аспект с двумя
+  зарегистрированными мок-контекстами. Событие с `ServerContext`-источником уходит только во
+  «свой» контекст; событие без него — в контекст текущего workspace (`WorkspaceContextHolder`);
+  закрывающийся контекст (`getBean` бросает) пропускается. Зубы: с подменой «владелец не найден»
+  (рассылка во все) падают все три теста.
+- **Сделано.** Два цикла «найти Spring-контекст, чей `ServerContextProvider` подходит» (по identity
+  и по URI) сведены в `findContext(contexts, условие на рабочие области)`; правило «закрывающийся
+  контекст пропустить» — в одном месте. Пункт удалён из бэклога.
+- **Проверка.** `EventPublisherAspectRoutingTest` (3), `EventPublisherAspectListenerFailureTest`,
+  `ServerContextProviderTest` (15), `ArchitectureTest` (29), `spotlessCheck` — зелёные.

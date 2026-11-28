@@ -64,8 +64,10 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 /**
  * Аспект подсистемы событий.
@@ -304,33 +306,32 @@ public class EventPublisherAspect {
   ) {
     var serverContext = extractServerContext(event);
     if (serverContext != null) {
-      for (var ctx : contexts) {
-        try {
-          var provider = ctx.getBean(ServerContextProvider.class);
-          if (provider.getAllContexts().containsValue(serverContext)) {
-            return ctx;
-          }
-        } catch (RuntimeException ignored) {
-          // Бин может быть недоступен (контекст закрывается) — пропускаем.
-        }
-      }
       // Если identity-матч не сработал (workspace уже удалён, контекст в процессе закрытия),
       // не делаем фолбэка по URI: лучше отправить во все контексты (выше по стеку), чем
       // случайно попасть в чужой контекст с тем же URI.
-      return null;
+      return findContext(contexts, workspaces -> workspaces.containsValue(serverContext));
     }
     var workspaceUri = WorkspaceContextHolder.get();
     if (workspaceUri == null) {
       return null;
     }
+    return findContext(contexts, workspaces -> workspaces.containsKey(workspaceUri));
+  }
+
+  /**
+   * Первый контекст, чьи рабочие области ({@link ServerContextProvider#getAllContexts()})
+   * удовлетворяют условию. Контекст, бин которого недоступен (контекст закрывается), пропускается.
+   */
+  private static @Nullable ApplicationContext findContext(
+    ApplicationContext[] contexts, Predicate<Map<URI, ServerContext>> owns
+  ) {
     for (var ctx : contexts) {
       try {
-        var provider = ctx.getBean(ServerContextProvider.class);
-        if (provider.getAllContexts().containsKey(workspaceUri)) {
+        if (owns.test(ctx.getBean(ServerContextProvider.class).getAllContexts())) {
           return ctx;
         }
       } catch (RuntimeException ignored) {
-        // Бин может быть недоступен.
+        // Бин может быть недоступен (контекст закрывается) — пропускаем.
       }
     }
     return null;
