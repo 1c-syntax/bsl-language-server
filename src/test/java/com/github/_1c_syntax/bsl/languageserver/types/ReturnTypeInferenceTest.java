@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,31 +46,31 @@ class ReturnTypeInferenceTest extends AbstractServerContextAwareTest {
   @Test
   void numberReturnType() {
     var t = at("Ч = ВернутьЧисло()", "Ч = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void stringReturnType() {
     var t = at("С1 = ВернутьСтроку()", "С1 = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void booleanReturnType() {
     var t = at("Б = ВернутьБулево()", "Б = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void arrayReturnType() {
     var t = at("М = ВернутьМассив()", "М = ".length());
-    assertThat(qnames(t)).contains("Массив");
+    assertThat(qualifiedNames(t)).contains("Массив");
   }
 
   @Test
   void structureReturnType() {
     var t = at("Стр = ВернутьСтруктуру()", "Стр = ".length());
-    assertThat(qnames(t)).contains("Структура");
+    assertThat(qualifiedNames(t)).contains("Структура");
   }
 
   @Test
@@ -99,9 +100,5 @@ class ReturnTypeInferenceTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ReturnTypeInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

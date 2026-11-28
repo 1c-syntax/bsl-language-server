@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,21 +46,21 @@ class TypeDescriptionPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void typeDescriptionNoArgs() {
     var t = at("ОТ_БезАргов = Новый ОписаниеТипов", "ОТ_БезАргов = ".length());
-    assertThat(qnames(t)).contains("ОписаниеТипов");
+    assertThat(qualifiedNames(t)).contains("ОписаниеТипов");
   }
 
   @Test
   void typeDescriptionSingleType() {
     var t = at("ОТ_ОдинТип = Новый ОписаниеТипов(\"Число\")",
       "ОТ_ОдинТип = ".length());
-    assertThat(qnames(t)).contains("ОписаниеТипов");
+    assertThat(qualifiedNames(t)).contains("ОписаниеТипов");
   }
 
   @Test
   void typeDescriptionMultipleTypes() {
     var t = at("ОТ_НесколькоТипов = Новый ОписаниеТипов(\"Число, Строка\")",
       "ОТ_НесколькоТипов = ".length());
-    assertThat(qnames(t)).contains("ОписаниеТипов");
+    assertThat(qualifiedNames(t)).contains("ОписаниеТипов");
   }
 
   @Test
@@ -67,31 +68,31 @@ class TypeDescriptionPatternsTest extends AbstractServerContextAwareTest {
     var t = at(
       "ОТ_СКвалиф = Новый ОписаниеТипов(\"Число\", Новый КвалификаторыЧисла(10, 2))",
       "ОТ_СКвалиф = ".length());
-    assertThat(qnames(t)).contains("ОписаниеТипов");
+    assertThat(qualifiedNames(t)).contains("ОписаниеТипов");
   }
 
   @Test
   void numberQualifierConstructor() {
     var t = at("КвЧ = Новый КвалификаторыЧисла(10, 2)", "КвЧ = ".length());
-    assertThat(qnames(t)).contains("КвалификаторыЧисла");
+    assertThat(qualifiedNames(t)).contains("КвалификаторыЧисла");
   }
 
   @Test
   void numberQualifierEmpty() {
     var t = at("КвЧ2 = Новый КвалификаторыЧисла", "КвЧ2 = ".length());
-    assertThat(qnames(t)).contains("КвалификаторыЧисла");
+    assertThat(qualifiedNames(t)).contains("КвалификаторыЧисла");
   }
 
   @Test
   void stringQualifier() {
     var t = at("КвС = Новый КвалификаторыСтроки(50)", "КвС = ".length());
-    assertThat(qnames(t)).contains("КвалификаторыСтроки");
+    assertThat(qualifiedNames(t)).contains("КвалификаторыСтроки");
   }
 
   @Test
   void dateQualifier() {
     var t = at("КвД = Новый КвалификаторыДаты", "КвД = ".length());
-    assertThat(qnames(t)).contains("КвалификаторыДаты");
+    assertThat(qualifiedNames(t)).contains("КвалификаторыДаты");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -108,9 +109,5 @@ class TypeDescriptionPatternsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/TypeDescriptionPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

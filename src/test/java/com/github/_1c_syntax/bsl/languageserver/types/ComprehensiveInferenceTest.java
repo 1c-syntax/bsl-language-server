@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -47,7 +48,7 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
     var types = at("ФиксСтр = Новый ФиксированнаяСтруктура(Стр1)",
       "ФиксСтр = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("ФиксированнаяСтруктура", "FixedStructure");
+    assertThat(qualifiedNames(types)).containsAnyOf("ФиксированнаяСтруктура", "FixedStructure");
   }
 
   @Test
@@ -55,7 +56,7 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
     var types = at("ФиксСоо = Новый ФиксированноеСоответствие(Со1)",
       "ФиксСоо = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("ФиксированноеСоответствие", "FixedMap");
+    assertThat(qualifiedNames(types)).containsAnyOf("ФиксированноеСоответствие", "FixedMap");
   }
 
   @Test
@@ -63,14 +64,14 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
     var types = at("ФиксМасс = Новый ФиксированныйМассив(Новый Массив(1, 2))",
       "ФиксМасс = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("ФиксированныйМассив", "FixedArray");
+    assertThat(qualifiedNames(types)).containsAnyOf("ФиксированныйМассив", "FixedArray");
   }
 
   @Test
   void dateConstructorTypedAsDate() {
     var types = at("Д1 = Новый Дата(2020, 1, 1)", "Д1 = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("Дата", "Date");
+    assertThat(qualifiedNames(types)).containsAnyOf("Дата", "Date");
   }
 
   @Test
@@ -78,7 +79,7 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
     var types = at("УИД1 = Новый УникальныйИдентификатор",
       "УИД1 = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("УникальныйИдентификатор", "UUID");
+    assertThat(qualifiedNames(types)).containsAnyOf("УникальныйИдентификатор", "UUID");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -95,9 +96,5 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ComprehensiveInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

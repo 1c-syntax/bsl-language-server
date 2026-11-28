@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -57,13 +58,13 @@ class OScriptDirectivesTest extends AbstractServerContextAwareTest {
   @Test
   void arrayConstructorInOScript() {
     var t = at("М = Новый Массив", "М = ".length());
-    assertThat(qnames(t)).contains("Массив");
+    assertThat(qualifiedNames(t)).contains("Массив");
   }
 
   @Test
   void structureConstructorInOScript() {
     var t = at("С = Новый Структура", "С = ".length());
-    assertThat(qnames(t)).contains("Структура");
+    assertThat(qualifiedNames(t)).contains("Структура");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -80,9 +81,5 @@ class OScriptDirectivesTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/OScriptDirectives.os");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

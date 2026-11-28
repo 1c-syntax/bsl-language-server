@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -56,21 +57,21 @@ class ArrayChainAccessTest extends AbstractServerContextAwareTest {
     // Объект.Имя — после Объект.Вставить("Имя", "Иван") тип — Строка.
     var types = at("ИмяОбъекта = Объект.Имя", "ИмяОбъекта = ".length());
 
-    assertThat(qnames(types)).contains("Строка");
+    assertThat(qualifiedNames(types)).contains("Строка");
   }
 
   @Test
   void structureFieldAccessReturnsNumberValueType() {
     var types = at("ВозрастОбъекта = Объект.Возраст", "ВозрастОбъекта = ".length());
 
-    assertThat(qnames(types)).contains("Число");
+    assertThat(qualifiedNames(types)).contains("Число");
   }
 
   @Test
   void mapKvAccessWithStringLiteralKeyReturnsValueType() {
     var types = at("КлючНайден = Карта[\"К1\"]", "КлючНайден = ".length());
 
-    assertThat(qnames(types)).contains("Число");
+    assertThat(qualifiedNames(types)).contains("Число");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -87,9 +88,5 @@ class ArrayChainAccessTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ArrayChainAccess.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

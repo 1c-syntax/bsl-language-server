@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -47,15 +48,15 @@ class MixedAssignmentsTest extends AbstractServerContextAwareTest {
     var t1 = at("У1 = 100", "У1 = ".length());
     var t2 = at("У2 = \"string\"", "У2 = ".length());
     var t3 = at("У3 = Истина", "У3 = ".length());
-    assertThat(qnames(t1)).contains("Число");
-    assertThat(qnames(t2)).contains("Строка");
-    assertThat(qnames(t3)).contains("Булево");
+    assertThat(qualifiedNames(t1)).contains("Число");
+    assertThat(qualifiedNames(t2)).contains("Строка");
+    assertThat(qualifiedNames(t3)).contains("Булево");
   }
 
   @Test
   void variableReassignedInsideIf() {
     var t = at("А = 100", "А = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -67,7 +68,7 @@ class MixedAssignmentsTest extends AbstractServerContextAwareTest {
   @Test
   void variableReassignedInCatch() {
     var t = at("В = \"ошибка\"", "В = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -79,7 +80,7 @@ class MixedAssignmentsTest extends AbstractServerContextAwareTest {
   @Test
   void multipleSequentialAssignmentsLastWins() {
     var t = at("Г = \"third\"", "Г = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -102,9 +103,5 @@ class MixedAssignmentsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/MixedAssignments.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

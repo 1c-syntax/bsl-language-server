@@ -100,8 +100,4 @@ class AccessChainOnUnionTest extends AbstractServerContextAwareTest {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/AccessChainOnUnion.bsl");
   }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
-  }
 }

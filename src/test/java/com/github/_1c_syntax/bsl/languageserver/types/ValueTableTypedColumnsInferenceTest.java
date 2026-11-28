@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,19 +46,19 @@ class ValueTableTypedColumnsInferenceTest extends AbstractServerContextAwareTest
 
   @Test
   void numericColumnAccessYieldsNumber() {
-    assertThat(qnames(at("Сумма = СтрокаТЗ.Сумма", "Сумма = ".length())))
+    assertThat(qualifiedNames(at("Сумма = СтрокаТЗ.Сумма", "Сумма = ".length())))
       .contains("Число");
   }
 
   @Test
   void stringColumnAccessYieldsString() {
-    assertThat(qnames(at("Имя = СтрокаТЗ.Имя", "Имя = ".length())))
+    assertThat(qualifiedNames(at("Имя = СтрокаТЗ.Имя", "Имя = ".length())))
       .contains("Строка");
   }
 
   @Test
   void typelessColumnAccessYieldsUndefined() {
-    assertThat(qnames(at("БезТипа = СтрокаТЗ.Колонка_БезТипа",
+    assertThat(qualifiedNames(at("БезТипа = СтрокаТЗ.Колонка_БезТипа",
       "БезТипа = ".length())))
       .contains("Неопределено");
   }
@@ -76,9 +77,5 @@ class ValueTableTypedColumnsInferenceTest extends AbstractServerContextAwareTest
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ValueTableTypedColumns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

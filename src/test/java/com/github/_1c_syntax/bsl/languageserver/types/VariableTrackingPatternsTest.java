@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,50 +46,50 @@ class VariableTrackingPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void localVariableNumber() {
     var t = at("Парам = 42", "Парам = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void localVariableString() {
     var t = at("Локал = \"строка\"", "Локал = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void variableDeclaredWithPerem() {
     var t = at("ОтлЛокал = 100", "ОтлЛокал = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void retypedVariableUnion() {
     // У = 1 потом У = "стало строкой" — union типов.
     var t = at("У = \"стало строкой\"", "У = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void conditionalAssignmentBranch1() {
     var t = at("Условн = \"ветка1\"", "Условн = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void conditionalAssignmentBranch2() {
     var t = at("Условн = 100", "Условн = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void tryCatchAssignmentInTryBranch() {
     var t = at("Х = 10", "Х = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void tryCatchAssignmentInCatchBranch() {
     var t = at("Х = \"ошибка\"", "Х = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -117,9 +118,5 @@ class VariableTrackingPatternsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/VariableTrackingPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

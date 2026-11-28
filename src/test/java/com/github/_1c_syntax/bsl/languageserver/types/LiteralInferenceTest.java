@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -44,46 +45,46 @@ class LiteralInferenceTest extends AbstractServerContextAwareTest {
 
   @Test
   void stringLiteralIsString() {
-    assertThat(qnames(at("СтроковыйЛитерал = \"строка\"",
+    assertThat(qualifiedNames(at("СтроковыйЛитерал = \"строка\"",
       "СтроковыйЛитерал = ".length())))
       .containsExactly("Строка");
   }
 
   @Test
   void numericLiteralIsNumber() {
-    assertThat(qnames(at("ЧисловойЛитерал = 12345",
+    assertThat(qualifiedNames(at("ЧисловойЛитерал = 12345",
       "ЧисловойЛитерал = ".length())))
       .containsExactly("Число");
   }
 
   @Test
   void booleanTrueIsBoolean() {
-    assertThat(qnames(at("ЛогическийИстина = Истина", "ЛогическийИстина = ".length())))
+    assertThat(qualifiedNames(at("ЛогическийИстина = Истина", "ЛогическийИстина = ".length())))
       .containsExactly("Булево");
   }
 
   @Test
   void booleanFalseIsBoolean() {
-    assertThat(qnames(at("ЛогическийЛожь = Ложь", "ЛогическийЛожь = ".length())))
+    assertThat(qualifiedNames(at("ЛогическийЛожь = Ложь", "ЛогическийЛожь = ".length())))
       .containsExactly("Булево");
   }
 
   @Test
   void dateLiteralIsDate() {
-    assertThat(qnames(at("ДатаЛитерал = '20200101'", "ДатаЛитерал = ".length())))
+    assertThat(qualifiedNames(at("ДатаЛитерал = '20200101'", "ДатаЛитерал = ".length())))
       .containsExactly("Дата");
   }
 
   @Test
   void undefinedLiteralIsUndefined() {
-    assertThat(qnames(at("ЛитералНеопределено = Неопределено",
+    assertThat(qualifiedNames(at("ЛитералНеопределено = Неопределено",
       "ЛитералНеопределено = ".length())))
       .containsExactly("Неопределено");
   }
 
   @Test
   void nullLiteralIsNull() {
-    assertThat(qnames(at("ЛитералNull = NULL", "ЛитералNull = ".length())))
+    assertThat(qualifiedNames(at("ЛитералNull = NULL", "ЛитералNull = ".length())))
       .containsExactly("Null");
   }
 
@@ -94,7 +95,7 @@ class LiteralInferenceTest extends AbstractServerContextAwareTest {
       "ЗначениеПоДинамКлючу = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Число", "Строка");
   }
 
   @Test
@@ -109,13 +110,13 @@ class LiteralInferenceTest extends AbstractServerContextAwareTest {
 
   @Test
   void unaryPlusIsNumber() {
-    assertThat(qnames(at("ПозитивноеЧисло = +100", "ПозитивноеЧисло = ".length())))
+    assertThat(qualifiedNames(at("ПозитивноеЧисло = +100", "ПозитивноеЧисло = ".length())))
       .containsExactly("Число");
   }
 
   @Test
   void floatLiteralIsNumber() {
-    assertThat(qnames(at("ДробноеЧисло = 12.345", "ДробноеЧисло = ".length())))
+    assertThat(qualifiedNames(at("ДробноеЧисло = 12.345", "ДробноеЧисло = ".length())))
       .containsExactly("Число");
   }
 
@@ -133,9 +134,5 @@ class LiteralInferenceTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/LiteralInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

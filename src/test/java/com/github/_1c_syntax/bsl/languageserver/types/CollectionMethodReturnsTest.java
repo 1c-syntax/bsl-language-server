@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,13 +46,13 @@ class CollectionMethodReturnsTest extends AbstractServerContextAwareTest {
   @Test
   void arrayCountReturnsNumber() {
     var t = at("Кол = М.Количество()", "Кол = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void arrayUpperBoundReturnsNumber() {
     var t = at("Граница = М.ВГраница()", "Граница = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -69,37 +70,37 @@ class CollectionMethodReturnsTest extends AbstractServerContextAwareTest {
   @Test
   void structureCountReturnsNumber() {
     var t = at("КолС = С.Количество()", "КолС = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void structurePropertyReturnsBoolean() {
     var t = at("Свой = С.Свойство(\"X\")", "Свой = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void mapCountReturnsNumber() {
     var t = at("КолКарт = Карта.Количество()", "КолКарт = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void valueTableCountReturnsNumber() {
     var t = at("КолТЗ = ТЗ.Количество()", "КолТЗ = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void valueTableColumnsCount() {
     var t = at("КолКол = ТЗ.Колонки.Количество()", "КолКол = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void valueListCountReturnsNumber() {
     var t = at("КолСЗ = СЗ.Количество()", "КолСЗ = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -116,9 +117,5 @@ class CollectionMethodReturnsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/CollectionMethodReturns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

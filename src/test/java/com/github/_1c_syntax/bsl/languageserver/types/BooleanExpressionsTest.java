@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,13 +46,13 @@ class BooleanExpressionsTest extends AbstractServerContextAwareTest {
   @Test
   void booleanTrue() {
     var t = at("А = Истина", "А = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void booleanFalse() {
     var t = at("Б = Ложь", "Б = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
@@ -69,7 +70,7 @@ class BooleanExpressionsTest extends AbstractServerContextAwareTest {
   @Test
   void logicalNot() {
     var t = at("НА = НЕ А", "НА = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
@@ -128,9 +129,5 @@ class BooleanExpressionsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/BooleanExpressions.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

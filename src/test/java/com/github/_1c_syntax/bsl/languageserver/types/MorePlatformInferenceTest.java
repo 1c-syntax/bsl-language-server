@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,13 +46,13 @@ class MorePlatformInferenceTest extends AbstractServerContextAwareTest {
   @Test
   void structureCountReturnsNumber() {
     var types = at("КолС = С.Количество()", "КолС = ".length());
-    assertThat(qnames(types)).contains("Число");
+    assertThat(qualifiedNames(types)).contains("Число");
   }
 
   @Test
   void mapCountReturnsNumber() {
     var types = at("КолМ = М.Количество()", "КолМ = ".length());
-    assertThat(qnames(types)).contains("Число");
+    assertThat(qualifiedNames(types)).contains("Число");
   }
 
   @Test
@@ -80,9 +81,5 @@ class MorePlatformInferenceTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/MorePlatformInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

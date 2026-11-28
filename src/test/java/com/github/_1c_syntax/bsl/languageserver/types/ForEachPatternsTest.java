@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -57,13 +58,13 @@ class ForEachPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void forEachValueTableTypedColumns() {
     var t = at("ТекИмя = СтрокаТЗ.Имя", "ТекИмя = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void forEachValueTableNumberColumn() {
     var t = at("ТекСумма = СтрокаТЗ.Сумма", "ТекСумма = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -105,9 +106,5 @@ class ForEachPatternsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ForEachPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

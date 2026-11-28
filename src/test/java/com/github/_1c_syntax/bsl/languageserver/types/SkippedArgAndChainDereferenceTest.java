@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -47,7 +48,7 @@ class SkippedArgAndChainDereferenceTest extends AbstractServerContextAwareTest {
     // Стр.Поле возвращает Массив (через accumulateStructureInsertFields).
     var types = at("Массив2 = Стр.Поле", "Массив2 = ".length());
 
-    assertThat(qnames(types)).contains("Массив");
+    assertThat(qualifiedNames(types)).contains("Массив");
   }
 
   @Test
@@ -57,7 +58,7 @@ class SkippedArgAndChainDereferenceTest extends AbstractServerContextAwareTest {
 
     // accumulateValueTableColumnFields зарегистрировал колонку без типа →
     // Неопределено.
-    assertThat(qnames(types)).contains("Неопределено");
+    assertThat(qualifiedNames(types)).contains("Неопределено");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -74,9 +75,5 @@ class SkippedArgAndChainDereferenceTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/SkippedArgAndChainDereference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

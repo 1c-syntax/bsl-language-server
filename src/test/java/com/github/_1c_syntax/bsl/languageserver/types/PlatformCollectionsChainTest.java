@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -65,25 +66,25 @@ class PlatformCollectionsChainTest extends AbstractServerContextAwareTest {
   @Test
   void mapValueNumber() {
     var t = at("ЗнЧисло = К[\"Число\"]", "ЗнЧисло = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void mapValueString() {
     var t = at("ЗнСтрока = К[\"Строка\"]", "ЗнСтрока = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void mapValueBoolean() {
     var t = at("ЗнБул = К[\"Булево\"]", "ЗнБул = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void mapValueDate() {
     var t = at("ЗнДата = К[\"Дата\"]", "ЗнДата = ".length());
-    assertThat(qnames(t)).contains("Дата");
+    assertThat(qualifiedNames(t)).contains("Дата");
   }
 
   @Test
@@ -95,7 +96,7 @@ class PlatformCollectionsChainTest extends AbstractServerContextAwareTest {
   @Test
   void valueListCountIsNumber() {
     var t = at("КолСписка = СписокЗн.Количество()", "КолСписка = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -112,9 +113,5 @@ class PlatformCollectionsChainTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/PlatformCollectionsChain.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

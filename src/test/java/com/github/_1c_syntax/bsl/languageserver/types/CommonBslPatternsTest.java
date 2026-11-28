@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -83,7 +84,7 @@ class CommonBslPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void nestedStructureFieldAccess() {
     var t = at("ВнутрЗнач = Внешняя.Внутр", "ВнутрЗнач = ".length());
-    assertThat(qnames(t)).contains("Структура");
+    assertThat(qualifiedNames(t)).contains("Структура");
   }
 
   @Test
@@ -106,9 +107,5 @@ class CommonBslPatternsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/CommonBslPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

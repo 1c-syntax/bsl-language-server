@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -53,7 +54,7 @@ class OScriptPatternsTest extends AbstractServerContextAwareTest {
     // "Hello, " + X где X — Строка → Строка.
     // Тут не тестируем напрямую, но supplier должен пройти.
     var t = at("Имя = \"Иван\"", "Имя = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -79,7 +80,7 @@ class OScriptPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void dateConstructorInOScript() {
     var t = at("Сегодня = Новый Дата(2020, 1, 1)", "Сегодня = ".length());
-    assertThat(qnames(t)).contains("Дата");
+    assertThat(qualifiedNames(t)).contains("Дата");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -96,9 +97,5 @@ class OScriptPatternsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/OScriptPatterns.os");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

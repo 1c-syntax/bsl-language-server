@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -53,8 +54,8 @@ class MapAndFixedStructureInferenceTest extends AbstractServerContextAwareTest {
     var secondKey = infer(documentContext, "Б = Карта[\"Ключ2\"]", "Б = ".length());
 
     // then
-    assertThat(qnames(firstKey)).contains("Строка");
-    assertThat(qnames(secondKey)).contains("Число");
+    assertThat(qualifiedNames(firstKey)).contains("Строка");
+    assertThat(qualifiedNames(secondKey)).contains("Число");
   }
 
   @Test
@@ -67,7 +68,7 @@ class MapAndFixedStructureInferenceTest extends AbstractServerContextAwareTest {
       "Г = ".length());
 
     // then
-    assertThat(qnames(byNameKey)).contains("Строка");
+    assertThat(qualifiedNames(byNameKey)).contains("Строка");
   }
 
   private DocumentContext doc() {
@@ -83,9 +84,5 @@ class MapAndFixedStructureInferenceTest extends AbstractServerContextAwareTest {
     int line = content.substring(0, targetOffset).split("\n").length - 1;
     int charInLine = targetOffset - lineStart;
     return typeService.expressionTypesAt(documentContext, new Position(line, charInLine + 1));
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -48,7 +49,7 @@ class ChainAndIndexAccessInferenceTest extends AbstractServerContextAwareTest {
     var types = at("ПерваяСтрока = ТЗ[0]", "ПерваяСтрока = ".length());
 
     // then — ТЗ[0] возвращает СтрокаТаблицыЗначений.
-    assertThat(qnames(types)).contains("СтрокаТаблицыЗначений");
+    assertThat(qualifiedNames(types)).contains("СтрокаТаблицыЗначений");
   }
 
   @Test
@@ -66,7 +67,7 @@ class ChainAndIndexAccessInferenceTest extends AbstractServerContextAwareTest {
     var types = at("Прив = \"X\" + ТЗ.Количество()", "Прив = ".length());
 
     // then
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -75,7 +76,7 @@ class ChainAndIndexAccessInferenceTest extends AbstractServerContextAwareTest {
     var types = at("Список = ПолучитьМассив()", "Список = ".length());
 
     // then
-    assertThat(qnames(types)).contains("Массив");
+    assertThat(qualifiedNames(types)).contains("Массив");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -92,9 +93,5 @@ class ChainAndIndexAccessInferenceTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ChainAndIndexAccess.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

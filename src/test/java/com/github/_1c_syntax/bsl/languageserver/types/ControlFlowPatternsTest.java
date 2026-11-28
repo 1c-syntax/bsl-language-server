@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -44,13 +45,13 @@ class ControlFlowPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void variableAssignedInIfBranches() {
     var t = at("Результат = \"большое\"", "Результат = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void variableAssignedInElseIfBranch() {
     var t = at("Результат = \"малое\"", "Результат = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -63,7 +64,7 @@ class ControlFlowPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void forLoopCounterIsNumber() {
     var t = at("Сумма = Сумма + Сч", "Сумма = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
@@ -81,7 +82,7 @@ class ControlFlowPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void chainedIfWithStringDescription() {
     var t = at("Описание = \"OK\"", "Описание = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -98,9 +99,5 @@ class ControlFlowPatternsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ControlFlowPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

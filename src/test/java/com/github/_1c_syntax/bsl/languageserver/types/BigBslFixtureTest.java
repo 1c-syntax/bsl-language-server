@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -47,43 +48,43 @@ class BigBslFixtureTest extends AbstractServerContextAwareTest {
   @Test
   void structureKeyAsStringIsString() {
     var t = at("ИмяПар = ПараметрыЗапроса.Имя", "ИмяПар = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void structureKeyAsNumberIsNumber() {
     var t = at("ВозрастПар = ПараметрыЗапроса.Возраст", "ВозрастПар = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void structureKeyAsBooleanIsBoolean() {
     var t = at("АктивПар = ПараметрыЗапроса.Активен", "АктивПар = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void valueTableRowColumnNumberAccess() {
     var t = at("ТекСумма = СтрокаТЗ.Сумма", "ТекСумма = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void valueTableRowColumnStringAccess() {
     var t = at("Назв = СтрокаТЗ.Название", "Назв = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void mapValueByStringKey() {
     var t = at("ТекстИзКарты = Карта[\"text\"]", "ТекстИзКарты = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void mapValueByNumberKey() {
     var t = at("СчётчикИзКарты = Карта[\"count\"]", "СчётчикИзКарты = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -99,14 +100,14 @@ class BigBslFixtureTest extends AbstractServerContextAwareTest {
     var t = at("Ветка = ?(КолВо > 0, ПараметрыЗапроса, Новый Структура)",
       "Ветка = ".length());
     assertThat(t).isNotNull();
-    assertThat(qnames(t)).contains("Структура");
+    assertThat(qualifiedNames(t)).contains("Структура");
   }
 
   @Test
   void localFunctionReturnTypeFromJsDoc() {
     var t = at("КопияСписка = СоздатьСписокЧисел()",
       "КопияСписка = ".length());
-    assertThat(qnames(t)).contains("Массив");
+    assertThat(qualifiedNames(t)).contains("Массив");
   }
 
   @Test
@@ -137,7 +138,7 @@ class BigBslFixtureTest extends AbstractServerContextAwareTest {
   @Test
   void dateConstructorReturnsDate() {
     var t = at("Дата1 = Новый Дата(2020, 1, 1)", "Дата1 = ".length());
-    assertThat(qnames(t)).contains("Дата");
+    assertThat(qualifiedNames(t)).contains("Дата");
   }
 
   private TypeSet at(String marker, int offsetInMarker) {
@@ -154,9 +155,5 @@ class BigBslFixtureTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/BigBslFixture.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

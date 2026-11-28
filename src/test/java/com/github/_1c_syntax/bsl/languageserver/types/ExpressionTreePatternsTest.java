@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,25 +46,25 @@ class ExpressionTreePatternsTest extends AbstractServerContextAwareTest {
   @Test
   void unaryMinus() {
     var t = at("А = -10", "А = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
   void unaryPlus() {
     var t = at("Б = +5", "Б = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
   void unaryNot() {
     var t = at("В = НЕ Истина", "В = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void doubleUnaryMinusInParens() {
     var t = at("Г = -(-7)", "Г = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
@@ -75,79 +76,79 @@ class ExpressionTreePatternsTest extends AbstractServerContextAwareTest {
   @Test
   void addition() {
     var t = at("Е = 10 + 5", "Е = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void subtraction() {
     var t = at("Ж = 10 - 5", "Ж = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void multiplication() {
     var t = at("З = 10 * 5", "З = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void division() {
     var t = at("И1 = 10 / 5", "И1 = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void modulo() {
     var t = at("К = 10 % 3", "К = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void comparisonGreater() {
     var t = at("Л = 10 > 5", "Л = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void comparisonNotEqual() {
     var t = at("Р = 10 <> 5", "Р = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void logicalAnd() {
     var t = at("С = Истина И Ложь", "С = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void logicalOr() {
     var t = at("Т = Истина ИЛИ Ложь", "Т = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void ternaryNumbers() {
     var t = at("Ф = ?(Истина, 1, 2)", "Ф = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void ternaryStrings() {
     var t = at("Х = ?(10 > 5, \"большое\", \"малое\")", "Х = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void nestedTernary() {
     var t = at("Ц = ?(Ложь, ?(Истина, 1, 2), 3)", "Ц = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void stringConcatenation() {
     var t = at("Ч = \"a\" + \"b\"", "Ч = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -159,13 +160,13 @@ class ExpressionTreePatternsTest extends AbstractServerContextAwareTest {
   @Test
   void parenthesized() {
     var t = at("Э = (1 + 2) * 3", "Э = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void deepNestedParens() {
     var t = at("Ю = ((1 + 2) * 3) / 2", "Ю = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -188,9 +189,5 @@ class ExpressionTreePatternsTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/ExpressionTreePatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

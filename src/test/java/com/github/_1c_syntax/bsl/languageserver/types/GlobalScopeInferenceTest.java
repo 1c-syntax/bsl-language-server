@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -68,7 +69,7 @@ class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
   void doubleUnaryMinusIsNumber() {
     var types = at("ДвойнойМинус = --10", "ДвойнойМинус = ".length());
 
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -95,20 +96,20 @@ class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
   @Test
   void datePlusNumberIsDate() {
     var types = at("ДатаПлюсЧисло = '20200101' + 3600", "ДатаПлюсЧисло = ".length());
-    assertThat(qnames(types)).containsExactly("Дата");
+    assertThat(qualifiedNames(types)).containsExactly("Дата");
   }
 
   @Test
   void stringComparisonIsBoolean() {
     var types = at("СравнСтрок = \"abc\" = \"abc\"", "СравнСтрок = ".length());
-    assertThat(qnames(types)).containsExactly("Булево");
+    assertThat(qualifiedNames(types)).containsExactly("Булево");
   }
 
   @Test
   void nestedLogicalIsBoolean() {
     var types = at("СложноеЛог = (1 > 0) И (Истина ИЛИ Ложь)",
       "СложноеЛог = ".length());
-    assertThat(qnames(types)).containsExactly("Булево");
+    assertThat(qualifiedNames(types)).containsExactly("Булево");
   }
 
   @Test
@@ -116,7 +117,7 @@ class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
     // `?(Истина, "string", 42)` → union(Строка, Число).
     var types = at("Тернарный = ?(Истина, \"string\", 42)", "Тернарный = ".length());
 
-    assertThat(qnames(types))
+    assertThat(qualifiedNames(types))
       .as("Тернарный возвращает union обеих веток")
       .containsExactlyInAnyOrder("Строка", "Число");
   }
@@ -135,9 +136,5 @@ class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/GlobalScopeInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }
