@@ -66,7 +66,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -302,26 +301,30 @@ public class EventPublisherAspect {
 
   /**
    * Найти Spring-контекст, чей {@link ServerContextProvider} владеет источником
-   * события. Сначала пробуем матч по identity {@link ServerContext} (источник
-   * для большинства workspace-событий) — это надёжнее, чем по URI, потому что
-   * разные Spring-контексты могут зарегистрировать workspace с одним и тем же
+   * события. Событие, источник которого — сам провайдер (жизненный цикл рабочих областей),
+   * принадлежит контексту этого провайдера. Иначе пробуем матч по identity
+   * {@link ServerContext} (источник большинства workspace-событий) — это надёжнее, чем по URI,
+   * потому что разные Spring-контексты могут зарегистрировать workspace с одним и тем же
    * URI. Фолбэк — по URI из WorkspaceContextHolder. Возвращает {@code null},
    * если владелец не определяется.
    */
   private static @Nullable ApplicationContext findOwningContext(
     ApplicationContext[] contexts, ApplicationEvent event
   ) {
+    if (event.getSource() instanceof ServerContextProvider source) {
+      return findContext(contexts, provider -> provider == source);
+    }
     var serverContext = extractServerContext(event);
     if (serverContext != null) {
       // Если identity-матч не сработал (workspace уже удалён, контекст в процессе закрытия),
       // не делаем фолбэка по URI провайдера: можно случайно попасть в чужой контекст с тем же URI.
-      return findContext(contexts, workspaces -> workspaces.containsValue(serverContext));
+      return findContext(contexts, provider -> provider.getAllContexts().containsValue(serverContext));
     }
     var workspaceUri = WorkspaceContextHolder.get();
     if (workspaceUri == null) {
       return null;
     }
-    return findContext(contexts, workspaces -> workspaces.containsKey(workspaceUri));
+    return findContext(contexts, provider -> provider.getAllContexts().containsKey(workspaceUri));
   }
 
   /**
@@ -349,15 +352,15 @@ public class EventPublisherAspect {
   }
 
   /**
-   * Первый контекст, чьи рабочие области ({@link ServerContextProvider#getAllContexts()})
-   * удовлетворяют условию. Контекст, бин которого недоступен (контекст закрывается), пропускается.
+   * Первый контекст, чей {@link ServerContextProvider} удовлетворяет условию. Контекст, бин
+   * которого недоступен (контекст закрывается), пропускается.
    */
   private static @Nullable ApplicationContext findContext(
-    ApplicationContext[] contexts, Predicate<Map<URI, ServerContext>> owns
+    ApplicationContext[] contexts, Predicate<ServerContextProvider> owns
   ) {
     for (var ctx : contexts) {
       try {
-        if (owns.test(ctx.getBean(ServerContextProvider.class).getAllContexts())) {
+        if (owns.test(ctx.getBean(ServerContextProvider.class))) {
           return ctx;
         }
       } catch (RuntimeException ignored) {
@@ -382,10 +385,8 @@ public class EventPublisherAspect {
     if (src instanceof ServerContext serverContext) {
       return serverContext;
     }
-    // Workspace-события жизненного цикла контекст в payload не несут (source =
-    // ServerContextProvider). WorkspaceAddedEvent роутится по URI из WorkspaceContextHolder
-    // (аспект выставляет его на время публикации); события удаления контекст-привязки не имеют
-    // и рассылаются во все контексты — их подписчики идемпотентны по URI.
+    // Workspace-события жизненного цикла (source = ServerContextProvider) сюда не доходят:
+    // их владелец — контекст провайдера (см. findOwningContext).
     if (event instanceof OScriptLibraryIndexedEvent indexed) {
       return indexed.getServerContext();
     }

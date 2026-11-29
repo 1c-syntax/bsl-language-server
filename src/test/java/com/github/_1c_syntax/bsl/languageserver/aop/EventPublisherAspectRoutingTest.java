@@ -26,9 +26,11 @@ import com.github._1c_syntax.bsl.languageserver.configuration.events.LanguageSer
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentAddedEvent;
+import com.github._1c_syntax.bsl.languageserver.events.WorkspaceRemovedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceBeanScope;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import org.aspectj.lang.JoinPoint;
+import org.eclipse.lsp4j.WorkspaceFolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -135,6 +137,26 @@ class EventPublisherAspectRoutingTest {
 
     // then
     verify(holding).publishEvent(any(ServerContextDocumentAddedEvent.class));
+    verify(foreign, never()).publishEvent(any(ApplicationEvent.class));
+  }
+
+  @Test
+  void workspaceLifecycleEventGoesToContextOfItsProvider() {
+    // given: событие жизненного цикла публикует сам провайдер; текущая рабочая область потока
+    // к нему не относится, и её бины держит чужой контекст.
+    var holdingScope = new WorkspaceBeanScope();
+    WorkspaceContextHolder.run(OWN_WORKSPACE, () -> holdingScope.get("bean", Object::new));
+    var foreign = contextWith(Map.of(), holdingScope);
+    var own = contextWith(Map.of());
+    var aspect = aspectWith(foreign, own);
+    var removed = new WorkspaceFolder(FOREIGN_WORKSPACE.toString(), "removed");
+
+    // when
+    WorkspaceContextHolder.run(OWN_WORKSPACE,
+      () -> aspect.workspaceRemoved(joinPointOn(own.getBean(ServerContextProvider.class)), removed));
+
+    // then
+    verify(own).publishEvent(any(WorkspaceRemovedEvent.class));
     verify(foreign, never()).publishEvent(any(ApplicationEvent.class));
   }
 

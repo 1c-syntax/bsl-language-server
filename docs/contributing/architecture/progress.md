@@ -3326,8 +3326,15 @@ UI у сервера нет; «дизайн-система» — это markdown
   `WorkspaceBeanScope.holds(URI)` и правило: без провайдера-владельца событие идёт в контексты,
   чья область держит бины текущей рабочей области; во все — только если таких нет (или
   рабочая область не задана). В боевом режиме контекст один — поведение не меняется.
-- **Проверка.** `EventPublisherAspectRoutingTest` (6), `EventPublisherAspectListenerFailureTest`,
-  `WorkspaceBeanScopeTest`, `ArchitectureTest` (29), `SourceImportsTest` — зелёные. Зонд на
+- **Догонка (CI `44a0ad90`).** На Java 21 упали три теста `WorkspaceEventsTest`: события
+  жизненного цикла рабочих областей (источник — сам `ServerContextProvider`) раньше рассылались во
+  все контексты, а с новым правилом ушли в держателей виртуальной `file:///test-workspace`, среди
+  которых не было контекста теста. Сначала красный тест маршрутизации, затем: владелец такого
+  события — контекст его провайдера. `findContext` принимает условие на провайдера.
+- **Проверка.** `EventPublisherAspectRoutingTest` (7), `EventPublisherAspectListenerFailureTest`,
+  `WorkspaceEventsTest` (4), `WorkspaceBeanScopeTest`, `ServerContextProvider*Test` (25),
+  `BSLWorkspaceServiceTest` (33), `McpWorkspace*Test` (33), `ArchitectureTest` (29),
+  `SourceImportsTest` — зелёные. На CI весь набор на Java 21 шёл 10 минут вместо прежних ~25. Зонд на
   пакете `providers`: сиротских областей до правки — 53 (максимум 10 на класс), после — 26, и все
   они — виртуальная `file:///test-workspace`, которую убирает следующая очистка. Пункт бэклога о
   запасе кучи на CI закрыт.
