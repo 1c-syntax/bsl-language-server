@@ -49,9 +49,12 @@ import java.net.URI;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -94,21 +97,25 @@ class ReferenceTargetLookupTest {
 
     try (var outer = ReferenceIndex.openDiagnosticTargetLookups(document)) {
       assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isTrue();
-      assertThatThrownBy(() -> {
-        try (var nested = ReferenceIndex.openDiagnosticTargetLookups(foreign)) {
-          assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isFalse();
-          assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(foreign)).isFalse();
-          throw new IllegalStateException("diagnostic failure");
-        }
-      }).isInstanceOf(IllegalStateException.class);
+      assertThatThrownBy(this::failInsideNestedDiagnosticScope)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("diagnostic failure");
       assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isTrue();
     }
 
     assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isFalse();
   }
 
+  private void failInsideNestedDiagnosticScope() {
+    try (var nested = ReferenceIndex.openDiagnosticTargetLookups(foreign)) {
+      assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isFalse();
+      assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(foreign)).isFalse();
+      throw new IllegalStateException("diagnostic failure");
+    }
+  }
+
   @Test
-  void localTerminalBindingTracksOccurrencesTreeAndMetadataOwner() {
+  void localTerminalBindingTracksOccurrencesTreeAndMetadataOwner() throws Exception {
     var live = new LocationRepository();
     var lookup = new ReferenceIndex(provider, mock(StringInterner.class), new GenericInterner<>(),
       live, mock(SymbolOccurrenceRepository.class), self);
@@ -147,8 +154,25 @@ class ReferenceTargetLookupTest {
       token.setCharPositionInLine(2);
       assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(first);
 
-      live.replaceOccurrences(uri, List.of(methodOccurrence("Second")));
-      assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(second);
+      var checkingTree = new CountDownLatch(1);
+      var published = new CountDownLatch(1);
+      when(document.getSymbolTree()).thenAnswer(ignored -> {
+        checkingTree.countDown();
+        assertThat(published.await(5, SECONDS)).isTrue();
+        return tree;
+      });
+
+      try (var publisher = Executors.newSingleThreadExecutor()) {
+        var replacement = publisher.submit(() -> {
+          assertThat(checkingTree.await(5, SECONDS)).isTrue();
+          live.replaceOccurrences(uri, List.of(methodOccurrence("Second")));
+          published.countDown();
+          return null;
+        });
+
+        assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(second);
+        replacement.get(5, SECONDS);
+      }
       var nextTree = mock(SymbolTree.class);
       when(nextTree.getMethodSymbol("Second")).thenReturn(Optional.of(rebuilt));
       when(document.getSymbolTree()).thenReturn(nextTree);

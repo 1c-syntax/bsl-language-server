@@ -45,6 +45,31 @@ public class LocationRepository {
 
   private static final SymbolOccurrence[] EMPTY_OCCURRENCES = new SymbolOccurrence[0];
 
+  /**
+   * Порядок вхождений по началу диапазона. Диапазоны вхождений непересекающиеся,
+   * поэтому порядок тотален и однозначен.
+   */
+  private static final Comparator<SymbolOccurrence> BY_RANGE_START = Comparator
+    .comparingInt(SymbolOccurrence::startLine)
+    .thenComparingInt(SymbolOccurrence::startCharacter);
+
+  /**
+   * Вхождения документа, сгруппированные по URI.
+   * <p>
+   * Значение — неизменяемый массив {@code SymbolOccurrence[]}, а не concurrent-множество:
+   * вхождения одного документа пишутся одним потоком (перестроение документа сериализовано),
+   * а полный набор заменяется атомарным swap-ом ссылки ({@link #replaceOccurrences}), поэтому
+   * конкурентные читатели всегда видят согласованный снимок. Массив вместо
+   * {@code ConcurrentHashMap.newKeySet()} убирает ~1 Node на каждое вхождение (на больших
+   * проектах — миллионы узлов и сотни МБ).
+   * <p>
+   * Массив отсортирован по началу диапазона ({@link #BY_RANGE_START}): по нему же
+   * {@link #findByPosition} ищет вхождение бинарным поиском, без второй, отсортированной
+   * копии массива и без карты «строка → множество вхождений» (карта с per-строчными
+   * множествами на больших проектах доминировала в потреблении памяти индексом ссылок).
+   */
+  private final Map<URI, SymbolOccurrence[]> locations = new ConcurrentHashMap<>();
+
   /** Снимок ненулевого набора вхождений, не открывающий массив для изменения. */
   public static final class OccurrenceSnapshot {
     private final URI uri;
@@ -72,31 +97,6 @@ public class LocationRepository {
   public boolean isCurrent(OccurrenceSnapshot snapshot) {
     return locations.get(snapshot.uri) == snapshot.occurrences;
   }
-
-  /**
-   * Порядок вхождений по началу диапазона. Диапазоны вхождений непересекающиеся,
-   * поэтому порядок тотален и однозначен.
-   */
-  private static final Comparator<SymbolOccurrence> BY_RANGE_START = Comparator
-    .comparingInt(SymbolOccurrence::startLine)
-    .thenComparingInt(SymbolOccurrence::startCharacter);
-
-  /**
-   * Вхождения документа, сгруппированные по URI.
-   * <p>
-   * Значение — неизменяемый массив {@code SymbolOccurrence[]}, а не concurrent-множество:
-   * вхождения одного документа пишутся одним потоком (перестроение документа сериализовано),
-   * а полный набор заменяется атомарным swap-ом ссылки ({@link #replaceOccurrences}), поэтому
-   * конкурентные читатели всегда видят согласованный снимок. Массив вместо
-   * {@code ConcurrentHashMap.newKeySet()} убирает ~1 Node на каждое вхождение (на больших
-   * проектах — миллионы узлов и сотни МБ).
-   * <p>
-   * Массив отсортирован по началу диапазона ({@link #BY_RANGE_START}): по нему же
-   * {@link #findByPosition} ищет вхождение бинарным поиском, без второй, отсортированной
-   * копии массива и без карты «строка → множество вхождений» (карта с per-строчными
-   * множествами на больших проектах доминировала в потреблении памяти индексом ссылок).
-   */
-  private final Map<URI, SymbolOccurrence[]> locations = new ConcurrentHashMap<>();
 
   /**
    * Получить все обращения к символам в указанном URI.

@@ -81,6 +81,7 @@ public class ReferenceIndex {
    * охватывающего метода либо пусто).
    */
   public static final String SELF_MEMBER_SCOPE = "$self";
+  private static final ThreadLocal<DocumentContext> DIAGNOSTIC_DOCUMENT = new ThreadLocal<>();
 
   private final ServerContextProvider serverContextProvider;
   private final StringInterner stringInterner;
@@ -89,7 +90,6 @@ public class ReferenceIndex {
   private final SymbolOccurrenceRepository symbolOccurrenceRepository;
   private final SelfMemberResolver selfMemberResolver;
   private final ThreadLocal<LocalTargets> localTargets = new ThreadLocal<>();
-  private static final ThreadLocal<DocumentContext> DIAGNOSTIC_DOCUMENT = new ThreadLocal<>();
 
   /** Время жизни локальных привязок одного запроса вывода типов. */
   public interface LocalTargetScope extends AutoCloseable {
@@ -134,8 +134,13 @@ public class ReferenceIndex {
     if (localTargets.get() != null) {
       return null;
     }
-    localTargets.set(new LocalTargets(document));
-    return localTargets::remove;
+    var targets = new LocalTargets(document);
+    localTargets.set(targets);
+    return () -> {
+      if (localTargets.get() == targets) {
+        localTargets.remove();
+      }
+    };
   }
 
   /**
@@ -220,39 +225,49 @@ public class ReferenceIndex {
       && binding.column() == column && isCurrent(uri, cache.document, snapshot, binding)) {
       return Optional.of(binding.target());
     }
-    if (snapshot == null || !locationRepository.isCurrent(snapshot)) {
-      snapshot = locationRepository.occurrenceSnapshot(uri);
-      cache.reset(snapshot);
-    }
-    if (snapshot == null) {
+    var current = currentOccurrenceSnapshot(uri, cache);
+    if (current == null) {
       return getTargetSymbol(uri, Positions.create(terminal));
     }
 
     cache.bindings.remove(terminal);
-    var expected = snapshot;
     return locationRepository.findByPosition(uri, Positions.create(line - 1, column)).flatMap(occurrence ->
-      targetSymbolOf(occurrence, resolved -> {
+      targetSymbolOf(occurrence, (ResolvedTarget resolved) -> {
         if (occurrence.uri().equals(uri) && resolved.target().getOwner() == cache.document
-          && cache.bindings.size() < LocalTargets.MAX_TERMINALS && locationRepository.isCurrent(expected)) {
+          && cache.bindings.size() < LocalTargets.MAX_TERMINALS && locationRepository.isCurrent(current)) {
           cache.bindings.put(terminal, new LocalBinding(resolved.entity(), resolved.tree(), resolved.target(),
             line, column));
         }
       }));
   }
 
+  private @Nullable OccurrenceSnapshot currentOccurrenceSnapshot(URI uri, LocalTargets cache) {
+    var snapshot = cache.snapshot;
+    if (snapshot == null || !locationRepository.isCurrent(snapshot)) {
+      snapshot = locationRepository.occurrenceSnapshot(uri);
+      cache.reset(snapshot);
+    }
+    return snapshot;
+  }
+
   private boolean isCurrent(URI uri, DocumentContext owner, OccurrenceSnapshot snapshot, LocalBinding binding) {
     var server = serverContextProvider.getServerContext(uri).orElse(null);
     return server != null && server.getDocumentNoLock(uri) == owner
-      && sourceDocument(server, binding.entity()).orElse(null) == owner && owner.getSymbolTree() == binding.tree()
+      && sourceDocument(server, binding.entity()).orElse(null) == owner
+      && owner.getSymbolTree() == binding.tree()
       && locationRepository.isCurrent(snapshot);
   }
 
   private static final class LocalTargets {
     private static final int MAX_TERMINALS = 4096;
     private final DocumentContext document;
+    // Привязка принадлежит конкретному узлу AST. Карта сравнивает ключи по идентичности.
+    @SuppressWarnings("java:S6411")
     private final IdentityHashMap<TerminalNode, LocalBinding> bindings = new IdentityHashMap<>(0);
     private @Nullable OccurrenceSnapshot snapshot;
 
+    // Область запроса создаётся вручную в openLocalTargets, без внедрения зависимостей Spring.
+    @SuppressWarnings("java:S6832")
     private LocalTargets(DocumentContext document) {
       this.document = document;
     }
@@ -283,7 +298,11 @@ public class ReferenceIndex {
       return selfMemberResolver.resolveSelfMember(fromOwner, occurrence.symbol().symbolKind(),
         occurrence.symbol().symbolName());
     }
-    var entity = occurrence.symbol();
+    return availableSourceTarget(server, fromOwner, occurrence.symbol(), remember);
+  }
+
+  private Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> availableSourceTarget(
+    ServerContext server, DocumentContext fromOwner, Symbol entity, @Nullable Consumer<ResolvedTarget> remember) {
     var targetOwner = sourceDocument(server, entity).orElse(null);
     if (targetOwner == null) {
       return Optional.empty();
