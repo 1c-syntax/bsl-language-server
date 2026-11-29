@@ -150,8 +150,8 @@ public class WorkspaceBeanScope implements Scope {
   }
 
   /**
-   * @return URI всех зарегистрированных в scope workspace'ов. Полезно для test-cleanup'а,
-   * который должен пройтись по каждому scope для сброса состояния workspace-scoped beans.
+   * @return снимок URI рабочих областей, чьи бины держит область (см. {@link #holds(URI)});
+   * последующие изменения области на него не влияют
    */
   public Collection<URI> getRegisteredWorkspaceUris() {
     return java.util.List.copyOf(store.keySet());
