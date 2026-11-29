@@ -3484,3 +3484,19 @@ UI у сервера нет; «дизайн-система» — это markdown
 - **Оформлено** ишью #5047 (дефект текущего кода — по правилу мейнтейнера не исправляется здесь).
   Перевод десяти тестов на лёгкую очистку ждёт исправления.
 - **CI** на `35767eaf` — зелёный на всех шести сборках (Java 21/25 × ubuntu/macOS/windows).
+
+## Раунд 197. Пересоздание контекста в тестах — разбор причин и охрана
+
+- **Разобраны девять `@DirtiesContext` вне тестов диагностик** — все оправданы:
+  своя конфигурация контекста (`@ActiveProfiles("measures")` у `MeasuresSubsystemTest` и
+  `MeasureCollectorTest` — профиль ещё и связывает `MeasureCollector` с синглтоном-аспектом;
+  свои бины у `OScriptLibraryFileSystemWatcherTest`, `ConfigurationFileSystemWatcherTest`,
+  `VersionCommandTest`) либо изменение синглтонов, которые лёгкая очистка рабочих областей не
+  сбрасывает: глобальная конфигурация (`setUseDevSite`, `setLanguage` —
+  `DiagnosticDescriptionDocumentLinkSupplierTest`), `ClientCapabilitiesHolder` и
+  `LanguageClientHolder` (`CodeLensProviderTest`, `InlayHintRefreshTest`,
+  `SemanticTokensRefreshTest`).
+- **Десять тестов диагностик** ждут ишью #5047 (раунд 196).
+- **Защита.** `CanonicalImplementationsTest.testCases`: `@DirtiesContext` — только у этих 19
+  классов; новый требует обоснования в списке.
+- **Проверка.** `CanonicalImplementationsTest` (43), `spotlessCheck` — зелёные.

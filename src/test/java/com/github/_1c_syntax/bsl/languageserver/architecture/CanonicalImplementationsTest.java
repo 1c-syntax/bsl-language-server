@@ -226,7 +226,28 @@ class CanonicalImplementationsTest {
       new Case("TestUtils.positionOfLastSegmentOfRhs (каретка на последнем сегменте правой части)",
         // точка внутри строкового литерала не делит цепочку: правило обхода литерала — одно
         Pattern.compile("inLiteral = ![i]nLiteral"),
-        Set.of("util/TestUtils.java"))
+        Set.of("util/TestUtils.java")),
+      new Case("@CleanupContext… (лёгкая очистка рабочих областей вместо пересоздания контекста)",
+        // @DirtiesContext уничтожает общий контекст, и следующий класс поднимает его заново.
+        // Оправдан, если класс меняет синглтоны (глобальная конфигурация, сведения о клиенте) или
+        // поднимает свою конфигурацию контекста. Десять тестов диагностик ждут ишью #5047: без
+        // пересоздания контекста остаются рабочие папки с удалённым каталогом.
+        Pattern.compile("(?m)^@DirtiesContext"),
+        Set.of(
+          "aop/measures/MeasuresSubsystemTest.java", "aop/measures/MeasureCollectorTest.java",
+          "types/oscript/OScriptLibraryFileSystemWatcherTest.java",
+          "configuration/watcher/ConfigurationFileSystemWatcherTest.java", "cli/VersionCommandTest.java",
+          "documentlink/DiagnosticDescriptionDocumentLinkSupplierTest.java",
+          "providers/CodeLensProviderTest.java", "providers/InlayHintRefreshTest.java",
+          "providers/SemanticTokensRefreshTest.java",
+          "diagnostics/CachedPublicDiagnosticTest.java",
+          "diagnostics/ExecuteExternalCodeInCommonModuleDiagnosticTest.java",
+          "diagnostics/MetadataObjectNameLengthDiagnosticTest.java",
+          "diagnostics/MissingEventSubscriptionHandlerDiagnosticTest.java",
+          "diagnostics/NonStandardRegionDiagnosticTest.java", "diagnostics/OrdinaryAppSupportDiagnosticTest.java",
+          "diagnostics/TimeoutsInExternalResourcesDiagnosticTest.java",
+          "diagnostics/UsingModalWindowsDiagnosticTest.java", "diagnostics/UsingSynchronousCallsDiagnosticTest.java",
+          "diagnostics/WrongDataPathForFormElementsDiagnosticTest.java"))
     );
   }
 
