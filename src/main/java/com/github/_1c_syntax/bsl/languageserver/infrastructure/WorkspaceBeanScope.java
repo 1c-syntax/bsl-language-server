@@ -139,6 +139,17 @@ public class WorkspaceBeanScope implements Scope {
   }
 
   /**
+   * Держит ли область бины рабочей области.
+   *
+   * @param workspaceUri URI рабочей области
+   * @return {@code true}, если в области создан хотя бы один бин этой рабочей области и она ещё
+   * не удалена {@link #removeWorkspace(URI)}
+   */
+  public boolean holds(URI workspaceUri) {
+    return store.containsKey(workspaceUri);
+  }
+
+  /**
    * @return URI всех зарегистрированных в scope workspace'ов. Полезно для test-cleanup'а,
    * который должен пройтись по каждому scope для сброса состояния workspace-scoped beans.
    */

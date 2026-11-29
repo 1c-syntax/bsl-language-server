@@ -41,6 +41,7 @@ import com.github._1c_syntax.bsl.languageserver.events.BeforeWorkspaceRemovedEve
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import com.github._1c_syntax.bsl.languageserver.events.WorkspaceAddedEvent;
 import com.github._1c_syntax.bsl.languageserver.events.WorkspaceRemovedEvent;
+import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceBeanScope;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.events.OScriptLibraryIndexedEvent;
@@ -61,6 +62,7 @@ import org.springframework.context.ApplicationEvent;
 import java.io.File;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -272,9 +274,13 @@ public class EventPublisherAspect {
     // аспекте. Если рассылать во ВСЕ, listener'ы non-owning контекстов создают
     // workspace-scoped beans под текущий WSCH-URI и затрагивают чужое состояние —
     // в боевом сценарии это маловероятно (один LS = один контекст), но в тестах
-    // ломает соседние тест-классы. Когда WSCH не установлен (глобальные события
-    // вроде {@link GlobalLanguageServerConfigurationChangedEvent} или Initialize),
-    // рассылаем во все — у них нет workspace-привязки.
+    // ломает соседние тест-классы. Если ни один провайдер не владеет рабочей областью
+    // (она уже снята с провайдера, но её бины ещё живы, или не регистрировалась в нём),
+    // событие идёт в контексты, чья область держит её бины: чужой контекст создал бы
+    // под неё собственный набор workspace-scoped бинов, который никто не удалит.
+    // Когда WSCH не установлен (глобальные события вроде
+    // {@link GlobalLanguageServerConfigurationChangedEvent} или Initialize) или бины
+    // рабочей области не держит никто, рассылаем во все — у них нет workspace-привязки.
     var owner = findOwningContext(contexts, event);
     if (owner != null) {
       try {
@@ -284,7 +290,8 @@ public class EventPublisherAspect {
       }
       return;
     }
-    for (var ctx : contexts) {
+    var holders = scopeHolders(contexts, WorkspaceContextHolder.get());
+    for (var ctx : holders.length > 0 ? holders : contexts) {
       try {
         ctx.publishEvent(event);
       } catch (RuntimeException e) {
@@ -299,7 +306,7 @@ public class EventPublisherAspect {
    * для большинства workspace-событий) — это надёжнее, чем по URI, потому что
    * разные Spring-контексты могут зарегистрировать workspace с одним и тем же
    * URI. Фолбэк — по URI из WorkspaceContextHolder. Возвращает {@code null},
-   * если владелец не определяется (тогда вызывающий рассылает во все контексты).
+   * если владелец не определяется.
    */
   private static @Nullable ApplicationContext findOwningContext(
     ApplicationContext[] contexts, ApplicationEvent event
@@ -307,8 +314,7 @@ public class EventPublisherAspect {
     var serverContext = extractServerContext(event);
     if (serverContext != null) {
       // Если identity-матч не сработал (workspace уже удалён, контекст в процессе закрытия),
-      // не делаем фолбэка по URI: лучше отправить во все контексты (выше по стеку), чем
-      // случайно попасть в чужой контекст с тем же URI.
+      // не делаем фолбэка по URI провайдера: можно случайно попасть в чужой контекст с тем же URI.
       return findContext(contexts, workspaces -> workspaces.containsValue(serverContext));
     }
     var workspaceUri = WorkspaceContextHolder.get();
@@ -316,6 +322,30 @@ public class EventPublisherAspect {
       return null;
     }
     return findContext(contexts, workspaces -> workspaces.containsKey(workspaceUri));
+  }
+
+  /**
+   * Контексты, чья {@link WorkspaceBeanScope} держит бины рабочей области.
+   *
+   * @return пустой массив, если рабочая область не задана или её бины не держит ни один контекст
+   */
+  private static ApplicationContext[] scopeHolders(ApplicationContext[] contexts, @Nullable URI workspaceUri) {
+    if (workspaceUri == null) {
+      return new ApplicationContext[0];
+    }
+    return Arrays.stream(contexts)
+      .filter(ctx -> holdsWorkspace(ctx, workspaceUri))
+      .toArray(ApplicationContext[]::new);
+  }
+
+  private static boolean holdsWorkspace(ApplicationContext ctx, URI workspaceUri) {
+    try {
+      var scope = ctx.getBean(WorkspaceBeanScope.class);
+      return scope != null && scope.holds(workspaceUri);
+    } catch (RuntimeException ignored) {
+      // Бин может быть недоступен (контекст закрывается) — пропускаем.
+      return false;
+    }
   }
 
   /**

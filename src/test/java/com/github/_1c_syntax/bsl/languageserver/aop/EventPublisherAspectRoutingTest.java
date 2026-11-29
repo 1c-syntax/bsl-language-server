@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.configuration.events.LanguageSer
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentAddedEvent;
+import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceBeanScope;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import org.aspectj.lang.JoinPoint;
 import org.junit.jupiter.api.AfterEach;
@@ -45,8 +46,9 @@ import static org.mockito.Mockito.when;
 
 /**
  * Маршрутизация событий между несколькими Spring-контекстами: событие уходит только в контекст,
- * чей {@link ServerContextProvider} владеет источником события, а закрывающийся контекст
- * пропускается.
+ * чей {@link ServerContextProvider} владеет источником события (а если ни один не владеет —
+ * в контекст, чья {@link WorkspaceBeanScope} держит бины текущей рабочей области), а
+ * закрывающийся контекст пропускается.
  */
 class EventPublisherAspectRoutingTest {
 
@@ -99,6 +101,60 @@ class EventPublisherAspectRoutingTest {
   }
 
   @Test
+  void eventOfWorkspaceOutsideProvidersGoesOnlyToContextHoldingItsBeans() {
+    // given: рабочая область уже снята с провайдеров (или не регистрировалась в них),
+    // но её workspace-scoped бины ещё живут в области одного из контекстов.
+    var foreign = contextWith(Map.of(), new WorkspaceBeanScope());
+    var holdingScope = new WorkspaceBeanScope();
+    WorkspaceContextHolder.run(OWN_WORKSPACE, () -> holdingScope.get("bean", Object::new));
+    var holding = contextWith(Map.of(), holdingScope);
+    var aspect = aspectWith(foreign, holding);
+
+    // when
+    WorkspaceContextHolder.run(OWN_WORKSPACE,
+      () -> aspect.languageServerConfigurationUpdated(joinPointOn(mock(LanguageServerConfiguration.class))));
+
+    // then: чужой контекст не получает событие и не заводит бины под чужую рабочую область
+    verify(holding).publishEvent(any(LanguageServerConfigurationChangedEvent.class));
+    verify(foreign, never()).publishEvent(any(ApplicationEvent.class));
+  }
+
+  @Test
+  void eventOfServerContextBeingRemovedGoesOnlyToContextsHoldingItsBeans() {
+    // given: при удалении рабочей области провайдер уже забыл её ServerContext, а очистка
+    // документов публикует события от его имени, пока бины ещё живут в области.
+    var foreign = contextWith(Map.of(FOREIGN_WORKSPACE, foreignServerContext));
+    var holdingScope = new WorkspaceBeanScope();
+    WorkspaceContextHolder.run(OWN_WORKSPACE, () -> holdingScope.get("bean", Object::new));
+    var holding = contextWith(Map.of(), holdingScope);
+    var aspect = aspectWith(foreign, holding);
+
+    // when
+    WorkspaceContextHolder.run(OWN_WORKSPACE,
+      () -> aspect.serverContextAddDocument(joinPointOn(ownServerContext), OWN_WORKSPACE.resolve("Module.bsl")));
+
+    // then
+    verify(holding).publishEvent(any(ServerContextDocumentAddedEvent.class));
+    verify(foreign, never()).publishEvent(any(ApplicationEvent.class));
+  }
+
+  @Test
+  void eventOfWorkspaceUnknownToEveryContextGoesToAllContexts() {
+    // given
+    var first = contextWith(Map.of(), new WorkspaceBeanScope());
+    var second = contextWith(Map.of(), new WorkspaceBeanScope());
+    var aspect = aspectWith(first, second);
+
+    // when
+    WorkspaceContextHolder.run(OWN_WORKSPACE,
+      () -> aspect.languageServerConfigurationUpdated(joinPointOn(mock(LanguageServerConfiguration.class))));
+
+    // then
+    verify(first).publishEvent(any(LanguageServerConfigurationChangedEvent.class));
+    verify(second).publishEvent(any(LanguageServerConfigurationChangedEvent.class));
+  }
+
+  @Test
   void closingContextIsSkippedWhenLookingForOwner() {
     // given
     var closing = mock(ApplicationContext.class);
@@ -126,10 +182,15 @@ class EventPublisherAspectRoutingTest {
   }
 
   private static ApplicationContext contextWith(Map<URI, ServerContext> workspaces) {
+    return contextWith(workspaces, new WorkspaceBeanScope());
+  }
+
+  private static ApplicationContext contextWith(Map<URI, ServerContext> workspaces, WorkspaceBeanScope scope) {
     var provider = mock(ServerContextProvider.class);
     when(provider.getAllContexts()).thenReturn(workspaces);
     var context = mock(ApplicationContext.class);
     when(context.getBean(ServerContextProvider.class)).thenReturn(provider);
+    when(context.getBean(WorkspaceBeanScope.class)).thenReturn(scope);
     return context;
   }
 
