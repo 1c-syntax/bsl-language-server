@@ -3334,7 +3334,10 @@ UI у сервера нет; «дизайн-система» — это markdown
 - **Проверка.** `EventPublisherAspectRoutingTest` (7), `EventPublisherAspectListenerFailureTest`,
   `WorkspaceEventsTest` (4), `WorkspaceBeanScopeTest`, `ServerContextProvider*Test` (25),
   `BSLWorkspaceServiceTest` (33), `McpWorkspace*Test` (33), `ArchitectureTest` (29),
-  `SourceImportsTest` — зелёные. На CI весь набор на Java 21 шёл 10 минут вместо прежних ~25. Зонд на
+  `SourceImportsTest` — зелёные. На CI весь набор на Java 21 шёл 10 минут вместо прежних ~25.
+  Полный `test` на JDK 25 с `CI=true` (один форк, 4g) на `7356590f` — зелёный за 16 мин 18 с;
+  максимум живой кучи после полной сборки — 1980 МБ (до правки — рост за 4 ГБ и OOM, на базе
+  PR — 2,6 ГБ). Зонд на
   пакете `providers`: сиротских областей до правки — 53 (максимум 10 на класс), после — 26, и все
   они — виртуальная `file:///test-workspace`, которую убирает следующая очистка. Пункт бэклога о
   запасе кучи на CI закрыт.
