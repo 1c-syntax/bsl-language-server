@@ -135,7 +135,7 @@ class SymbolTypeIndexDeclaredTypesTest {
     var formItems = new TypeRef(TypeKind.PLATFORM, "FormItems");
     var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
     when(typeRegistry.resolveDocumentedHomonyms("ЭлементыФормы")).thenReturn(Optional.of(TypeSet.of(controls, formItems)));
-    when(typeRegistry.resolveDocumentedTypes("Строка")).thenReturn(TypeSet.of(string));
+    when(typeRegistry.resolveSet("Строка")).thenReturn(TypeSet.of(string));
     documentContext = TestUtils.getDocumentContext("""
       // Возвращаемое значение:
       //  ЭлементыФормы из Строка
@@ -157,8 +157,8 @@ class SymbolTypeIndexDeclaredTypesTest {
     var head = new TypeRef(TypeKind.USER, "ОпределяемыйТип.Проверка");
     var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
     when(typeRegistry.intern(TypeKind.USER, head.qualifiedName())).thenReturn(head);
-    when(typeRegistry.resolveDocumentedTypes(head.qualifiedName())).thenReturn(TypeSet.of(PLATFORM_ARRAY, string));
-    when(typeRegistry.resolveDocumentedTypes("Строка")).thenReturn(TypeSet.of(string));
+    when(typeRegistry.resolveSet(head.qualifiedName())).thenReturn(TypeSet.of(PLATFORM_ARRAY, string));
+    when(typeRegistry.resolveSet("Строка")).thenReturn(TypeSet.of(string));
     documentContext = TestUtils.getDocumentContext("""
       // Возвращаемое значение:
       //  ОпределяемыйТип.Проверка из Строка
@@ -180,8 +180,8 @@ class SymbolTypeIndexDeclaredTypesTest {
     var controls = new TypeRef(TypeKind.PLATFORM, "Controls");
     var formItems = new TypeRef(TypeKind.PLATFORM, "FormItems");
     var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
-    when(typeRegistry.resolveDocumentedTypes(defined)).thenReturn(TypeSet.of(controls, formItems));
-    when(typeRegistry.resolveDocumentedTypes("Строка")).thenReturn(TypeSet.of(string));
+    when(typeRegistry.resolveSet(defined)).thenReturn(TypeSet.of(controls, formItems));
+    when(typeRegistry.resolveSet("Строка")).thenReturn(TypeSet.of(string));
     documentContext = TestUtils.getDocumentContext("""
       // Возвращаемое значение:
       //   ОпределяемыйТип.Проверка - где:
@@ -200,7 +200,7 @@ class SymbolTypeIndexDeclaredTypesTest {
   }
 
   private void knownToRegistry(boolean known) {
-    when(typeRegistry.resolveDocumentedTypes(anyString())).thenReturn(TypeSet.EMPTY);
+    when(typeRegistry.resolveSet(anyString())).thenReturn(TypeSet.EMPTY);
     when(typeRegistry.resolve("Массив"))
       .thenReturn(known ? Optional.of(PLATFORM_ARRAY) : Optional.empty());
   }

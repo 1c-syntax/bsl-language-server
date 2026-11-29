@@ -194,7 +194,7 @@ final class MemberAccessAnalysis {
 
   /** Доступность одноимённого локального поля определяется каноническим членом того же владельца. */
   private static List<TypedMember> canonicalCandidates(List<TypedMember> candidates) {
-    if (candidates.size() < 2 || candidates.stream().noneMatch(TypedMember::localField)) {
+    if (candidates.size() <= 1 || candidates.stream().noneMatch(TypedMember::localField)) {
       return candidates;
     }
     var canonical = candidates.stream().filter(member -> !member.localField()).toList();

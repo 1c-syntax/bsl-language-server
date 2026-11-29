@@ -76,7 +76,7 @@ class DeclaredFieldWithUnresolvedTypeTest {
     // Ссылка в чужой модуль никуда не ведёт — так же, как во время наполнения области.
     when(typeRegistry.resolve(anyString())).thenReturn(Optional.empty());
     when(typeRegistry.resolve("Структура")).thenReturn(Optional.of(STRUCTURE));
-    when(typeRegistry.resolveDocumentedTypes(anyString())).thenReturn(TypeSet.EMPTY);
+    when(typeRegistry.resolveSet(anyString())).thenReturn(TypeSet.EMPTY);
     when(typeRegistry.getDefaultElementTypes(any())).thenReturn(TypeSet.EMPTY);
     when(typeRegistry.getOwnElementTypes(any())).thenReturn(TypeSet.EMPTY);
     when(typeRegistry.intern(any(), anyString()))

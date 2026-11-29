@@ -35,6 +35,7 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -276,13 +277,27 @@ class MemberAccessUnavailablePlatformTest extends AbstractDiagnosticTest<MemberA
       FileType.BSL);
     enableOnly("checkServer");
 
-    assertThat(getDiagnostics(form("""
+    var access = "  Name = Factory.Metadata().FullName;";
+    var diagnostics = getDiagnostics(form("""
       &AtServer
       Procedure Caller()
         Factory = New Array;
-        Name = Factory.Metadata().FullName;
+      %s
       EndProcedure
-      """))).hasSize(expectedCount);
+      """.formatted(access)));
+    if (expectedCount == 0) {
+      assertThat(diagnostics).isEmpty();
+      return;
+    }
+
+    var member = "FullName";
+    var start = access.indexOf(member);
+    assertThat(diagnostics).singleElement().satisfies(problem -> {
+      assertThat(problem.getRange()).isEqualTo(new Range(new Position(3, start),
+        new Position(3, start + member.length())));
+      assertThat(problem.getMessage().getLeft())
+        .isEqualTo("Свойство \"FullName\" недоступно в контексте обращения (Сервер)");
+    });
   }
 
   @Test

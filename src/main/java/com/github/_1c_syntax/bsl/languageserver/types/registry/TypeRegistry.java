@@ -414,18 +414,13 @@ public class TypeRegistry {
    * @return типы за этим именем; {@link TypeSet#EMPTY}, если имя не зарегистрировано.
    */
   public TypeSet resolveSet(String name) {
-    return resolveSet(name, false);
-  }
-
-  /**
-   * Разрешить имя в описании типа, включая все типы с общим русским именем в HBK.
-   * Определяемые типы и алиасы, перекрытые при регистрации другим типом, разрешаются по обычным правилам.
-   *
-   * @param name имя типа.
-   * @return типы за этим именем.
-   */
-  public TypeSet resolveDocumentedTypes(String name) {
-    return resolveSet(name, true);
+    if (name.isEmpty()) {
+      return TypeSet.EMPTY;
+    }
+    if (definedTypes.knows(name)) {
+      return definedTypes.compositionOf(name, this::asTypeSet);
+    }
+    return asTypeSet(name);
   }
 
   /**
@@ -436,36 +431,16 @@ public class TypeRegistry {
    * или другим алиасом.
    */
   public Optional<TypeSet> resolveDocumentedHomonyms(String name) {
-    if (name.isEmpty() || hbkHomonymsByAlias.isEmpty() || definedTypes.knows(name)) {
+    if (hbkHomonymsByAlias.isEmpty()) {
       return Optional.empty();
     }
     var key = new NameKey(name);
-    return Optional.ofNullable(hbkHomonyms(key, aliasIndex.get(key)));
-  }
-
-  @Nullable
-  private TypeSet hbkHomonyms(NameKey key, @Nullable TypeRef current) {
     var homonyms = hbkHomonymsByAlias.get(key);
-    return current != null && homonyms != null && homonyms.refs().contains(current) ? homonyms : null;
-  }
-
-  private TypeSet resolveSet(String name, boolean includeHbkHomonyms) {
-    if (name.isEmpty()) {
-      return TypeSet.EMPTY;
+    if (homonyms == null || definedTypes.knows(name)) {
+      return Optional.empty();
     }
-    if (definedTypes.knows(name)) {
-      return definedTypes.compositionOf(name, this::asTypeSet);
-    }
-    if (includeHbkHomonyms && !hbkHomonymsByAlias.isEmpty()) {
-      var key = new NameKey(name);
-      var ref = aliasIndex.get(key);
-      if (ref == null) {
-        return TypeSet.EMPTY;
-      }
-      var homonyms = hbkHomonyms(key, ref);
-      return homonyms == null ? TypeSet.of(ref) : homonyms;
-    }
-    return asTypeSet(name);
+    var current = aliasIndex.get(key);
+    return current != null && homonyms.refs().contains(current) ? Optional.of(homonyms) : Optional.empty();
   }
 
   /**
@@ -1805,7 +1780,7 @@ public class TypeRegistry {
           .add(intern(decl.kind(), decl.qualifiedName()));
       }
     }
-    byRussianName.forEach((alias, refs) -> {
+    byRussianName.forEach((NameKey alias, Set<TypeRef> refs) -> {
       if (refs.size() > 1
         && declarations.stream().noneMatch(decl -> alias.name().equalsIgnoreCase(decl.qualifiedName()))) {
         hbkHomonymsByAlias.put(alias, TypeSet.of(refs));
