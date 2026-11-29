@@ -899,7 +899,10 @@ public class SymbolTypeIndex {
     if (localFunction != null) {
       return resolveLocalFunctionTypes(localFunction, owner, fileType, visited);
     }
-    return typeRegistry.resolve(link, fileType).map(TypeSet::of).orElse(TypeSet.EMPTY);
+    var homonyms = documentedHomonyms(link, fileType);
+    return homonyms.isEmpty()
+      ? typeRegistry.resolve(link, fileType).map(TypeSet::of).orElse(TypeSet.EMPTY)
+      : homonyms;
   }
 
   /**
@@ -1172,7 +1175,7 @@ public class SymbolTypeIndex {
     if (name.isBlank()) {
       return TypeSet.EMPTY;
     }
-    var homonyms = documentedHomonyms(name, context);
+    var homonyms = documentedHomonyms(name, context.fileType());
     if (homonyms.isEmpty()) {
       var head = resolveOne(name).orElseThrow();
       return applyEnclosingFields(resolveCollection(head, td, context), context, enclosingCollection);
@@ -1340,7 +1343,7 @@ public class SymbolTypeIndex {
     }
 
     var name = td.name();
-    var homonyms = documentedHomonyms(name, context);
+    var homonyms = documentedHomonyms(name, context.fileType());
     if (homonyms.isEmpty()) {
       return applyDescription(resolveSimple(name), td, context, enclosingCollection);
     }
@@ -1352,8 +1355,8 @@ public class SymbolTypeIndex {
     return result;
   }
 
-  private TypeSet documentedHomonyms(String name, ResolutionContext context) {
-    return context.fileType() == FileType.BSL
+  private TypeSet documentedHomonyms(String name, FileType fileType) {
+    return fileType == FileType.BSL
       ? typeRegistry.resolveDocumentedHomonyms(name.trim()).orElse(TypeSet.EMPTY)
       : TypeSet.EMPTY;
   }
