@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.references;
 
 import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol;
-import com.github._1c_syntax.bsl.languageserver.utils.Positions;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.Position;
@@ -50,6 +49,6 @@ public class ReferenceIndexReferenceFinder implements ReferenceFinder {
 
   @Override
   public Optional<Symbol> findTargetSymbol(URI uri, TerminalNode terminal) {
-    return referenceIndex.getTargetSymbol(uri, Positions.create(terminal));
+    return referenceIndex.getTargetSymbol(uri, terminal);
   }
 }

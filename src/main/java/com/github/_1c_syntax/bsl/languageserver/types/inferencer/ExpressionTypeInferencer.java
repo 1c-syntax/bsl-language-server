@@ -247,7 +247,8 @@ public class ExpressionTypeInferencer {
       // declaredTypes получает только символ; значения параметров не зависят от режима запроса.
       ctx.flowSession.contextFreeDeclarations = true;
     }
-    try {
+    try (var localTargets = workspacePopulated && ReferenceIndex.diagnosticTargetLookupsEnabled(documentContext)
+      ? referenceIndex.openLocalTargets(documentContext) : null) {
       if (workspacePopulated && executionContext == null && ast != null) {
         var cached = inferredExpressionTypeIndex.get(documentContext.getUri(), ast);
         if (cached != null) {

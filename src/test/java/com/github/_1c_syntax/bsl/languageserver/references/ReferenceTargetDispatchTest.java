@@ -88,10 +88,10 @@ class ReferenceTargetDispatchTest {
   }
 
   @Test
-  void indexFinderUsesDirectTargetLookupAtTheSamePosition() {
+  void indexFinderPassesTheOriginalTerminalToTheIndex() {
     var index = mock(ReferenceIndex.class);
     var symbol = mock(Symbol.class);
-    when(index.getTargetSymbol(uri, new Position(3, 2))).thenReturn(Optional.of(symbol));
+    when(index.getTargetSymbol(uri, terminal)).thenReturn(Optional.of(symbol));
     assertThat(new ReferenceResolver(List.of(new ReferenceIndexReferenceFinder(index))).findTargetSymbol(uri, terminal))
       .containsSame(symbol);
     verify(index, never()).getReference(eq(uri), any());

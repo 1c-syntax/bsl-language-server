@@ -30,6 +30,7 @@ import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConf
 import com.github._1c_syntax.bsl.languageserver.diagnostics.platform.PlatformMemberCalls;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.platform.PlatformMemberCalls.ConstructedType;
 import com.github._1c_syntax.bsl.languageserver.types.PlatformMemberVersions;
+import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService.TypedMember;
 import com.github._1c_syntax.bsl.support.CompatibilityMode;
@@ -70,11 +71,13 @@ public class UnavailableMemberCallDiagnostic extends AbstractDiagnostic {
 
   @Override
   public void check() {
-    var target = PlatformMemberVersions.targetCompatibilityMode(documentContext, configuration);
-    // Оба вида мест — за один обход AST.
-    var callSites = PlatformMemberCalls.collectUnavailable(documentContext, typeService, target);
-    checkMembers(callSites.members(), target);
-    checkConstructedTypes(callSites.constructedTypes(), target);
+    try (var localTargets = ReferenceIndex.openDiagnosticTargetLookups(documentContext)) {
+      var target = PlatformMemberVersions.targetCompatibilityMode(documentContext, configuration);
+      // Оба вида мест — за один обход AST.
+      var callSites = PlatformMemberCalls.collectUnavailable(documentContext, typeService, target);
+      checkMembers(callSites.members(), target);
+      checkConstructedTypes(callSites.constructedTypes(), target);
+    }
   }
 
   private void checkMembers(List<TypedMember> members, CompatibilityMode target) {
