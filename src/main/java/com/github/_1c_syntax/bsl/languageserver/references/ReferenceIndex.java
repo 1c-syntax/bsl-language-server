@@ -301,7 +301,7 @@ public class ReferenceIndex {
     return availableSourceTarget(server, fromOwner, occurrence.symbol(), remember);
   }
 
-  private Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> availableSourceTarget(
+  private static Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> availableSourceTarget(
     ServerContext server, DocumentContext fromOwner, Symbol entity, @Nullable Consumer<ResolvedTarget> remember) {
     var targetOwner = sourceDocument(server, entity).orElse(null);
     if (targetOwner == null) {
