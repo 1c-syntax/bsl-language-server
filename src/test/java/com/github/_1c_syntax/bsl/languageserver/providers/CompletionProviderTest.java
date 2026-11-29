@@ -679,6 +679,67 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void globalFunctionUnavailableForTargetVersionIsNotOffered() {
+    // given — ВопросАсинх появился в 8.3.18, целевая платформа 8.3.10: вызов пометит
+    // UnavailableMemberCall, как и члены через точку — предлагать его не нужно
+    var content = "ВопросАс";
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(0, content.length()));
+    languageServerConfiguration.getV8PlatformOptions().setTargetVersion("8.3.10");
+
+    // when
+    List<CompletionItem> items;
+    try {
+      items = completionProvider.getCompletion(documentContext, params).getItems();
+    } finally {
+      languageServerConfiguration.getV8PlatformOptions().setTargetVersion(null);
+    }
+
+    // then
+    assertThat(items).extracting(CompletionItem::getLabel).doesNotContain("ВопросАсинх");
+  }
+
+  @Test
+  void globalFunctionAvailableForTargetVersionIsOffered() {
+    // given — та же функция при целевой платформе, где она уже есть
+    var content = "ВопросАс";
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(0, content.length()));
+    languageServerConfiguration.getV8PlatformOptions().setTargetVersion("8.3.24");
+
+    // when
+    List<CompletionItem> items;
+    try {
+      items = completionProvider.getCompletion(documentContext, params).getItems();
+    } finally {
+      languageServerConfiguration.getV8PlatformOptions().setTargetVersion(null);
+    }
+
+    // then
+    assertThat(items).extracting(CompletionItem::getLabel).contains("ВопросАсинх");
+  }
+
+  @Test
+  void identifierEndingWithNewIsNotTheNewKeyword() {
+    // given — имя переменной кончается на «Новый», но ключевым словом не является
+    var content = "Если ЭтоНовый Тог";
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new CompletionParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(0, content.length()));
+
+    // when
+    var items = completionProvider.getCompletion(documentContext, params).getItems();
+
+    // then — предлагаются ключевые слова, а не только имена типов для «Новый»
+    assertThat(items).extracting(CompletionItem::getLabel).contains("Тогда");
+  }
+
+  @Test
   void newCompletionConstructorSignatureMatchesPlatformMethodFormat() {
     // given: конструктор после `Новый` должен форматировать сигнатуру так же, как метод:
     // необязательный параметр со знаком «?». У Массив один конструктор с необязательным
@@ -2022,10 +2083,7 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
     var content = documentContext.getContent();
     int dotOffset = content.indexOf("Размещение.В");
     int afterPrefix = dotOffset + "Размещение.В".length();
-    int lineStart = content.lastIndexOf('\n', afterPrefix) + 1;
-    int line = content.substring(0, afterPrefix).split("\n").length - 1;
-    int character = afterPrefix - lineStart;
-    params.setPosition(new Position(line, character));
+    params.setPosition(TestUtils.positionAt(content, afterPrefix));
 
     var items = completionProvider.getCompletion(documentContext, params).getItems();
 
@@ -2046,10 +2104,7 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
     var content = documentContext.getContent();
     int dotOffset = content.indexOf("Размещение.В");
     int afterDot = dotOffset + "Размещение.".length();
-    int lineStart = content.lastIndexOf('\n', afterDot) + 1;
-    int line = content.substring(0, afterDot).split("\n").length - 1;
-    int character = afterDot - lineStart;
-    params.setPosition(new Position(line, character));
+    params.setPosition(TestUtils.positionAt(content, afterDot));
 
     var items = completionProvider.getCompletion(documentContext, params).getItems();
 

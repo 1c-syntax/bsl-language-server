@@ -38,7 +38,7 @@ import java.util.function.UnaryOperator;
  * {@code Для Каждого} и индексатора {@code [...]} вместе с их текстовыми описаниями.
  * <p>
  * Свойства хранятся отдельно от членов типа: они не приходят от источников членов,
- * а объявляются при регистрации типа ({@link TypePackProvider.TypeDecl}) и потому
+ * а объявляются при регистрации типа ({@link TypeDecl}) и потому
  * живут своим набором индексов.
  * Признаки обхода и индексатора разведены по {@link FileType}: один и тот же тип
  * бывает коллекцией в одном языке и не бывает в другом. Типы элементов от языка
@@ -105,7 +105,7 @@ final class CollectionTraitsIndex {
    * @param ref      ссылка на регистрируемый тип.
    * @param fileType языковой скоуп, в котором действуют признаки.
    */
-  void registerPack(TypePackProvider.TypeDecl decl, TypeRef ref, FileType fileType) {
+  void registerPack(TypeDecl decl, TypeRef ref, FileType fileType) {
     if (!decl.defaultElementTypes().isEmpty()) {
       defaultElementTypes.put(ref, List.copyOf(decl.defaultElementTypes()));
     }

@@ -27,7 +27,6 @@ import com.github._1c_syntax.bsl.languageserver.types.model.BilingualString;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.mdo.Catalog;
@@ -73,7 +72,7 @@ class FormParametersRegistrar {
   private static final String REF_SUFFIX = "Ссылка";
 
   /** Тип параметра, передавать в который нечего. */
-  private static final TypeSet UNDEFINED = TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Неопределено"));
+  private static final TypeSet UNDEFINED = TypeSet.of(TypeRef.UNDEFINED);
 
   /** Параметр формы записи регистра сведений: ключ записи, открытой на изменение. */
   private static final String SOURCE_RECORD_KEY = "ИсходныйКлючЗаписи";
@@ -263,7 +262,7 @@ class FormParametersRegistrar {
   private static List<String> parameterOwnerNames(Form form, @Nullable MD owner) {
     if (owner instanceof DocumentJournal journal) {
       return journal.getRegisteredDocuments().stream()
-        .map(documentRef -> FormPlatformTypes.shortName(documentRef.getMdoRefRu()))
+        .map(MdoPropertyAccessors::name)
         .filter(name -> !name.isBlank())
         .toList();
     }
@@ -314,18 +313,8 @@ class FormParametersRegistrar {
   private static List<MemberDescriptor> buildCommandMembers(List<FormCommand> commands,
                                                             @Nullable TypeRef commandRef) {
     var types = commandRef == null ? TypeSet.EMPTY : TypeSet.of(commandRef);
-    var byName = LinkedHashMap.<String, MemberDescriptor>newLinkedHashMap(commands.size());
-    for (var command : commands) {
-      var name = command.getName();
-      if (name.isBlank()) {
-        continue;
-      }
-      byName.putIfAbsent(name.toLowerCase(Locale.ROOT),
-        MemberDescriptor.property(name, types, "")
-          .withBilingualName(FormPlatformTypes.neutral(name))
-          .withBilingualDescription(FormPlatformTypes.bilingual(command.getTitle())));
-    }
-    return List.copyOf(byName.values());
+    return FormPlatformTypes.namedProperties(commands, FormCommand::getName, FormCommand::getTitle,
+      command -> types);
   }
 
   /**
@@ -408,7 +397,7 @@ class FormParametersRegistrar {
       return List.of();
     }
     return catalog.getOwners().stream()
-      .map(ref -> FormPlatformTypes.shortName(ref.getMdoRefRu()))
+      .map(MdoPropertyAccessors::name)
       .filter(name -> !name.isBlank())
       .toList();
   }

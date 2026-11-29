@@ -23,14 +23,11 @@ package com.github._1c_syntax.bsl.languageserver.codelenses;
 
 import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.codelenses.testrunner.TestRunnerAdapter;
+import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.ClientInfo;
 import org.eclipse.lsp4j.CodeLens;
-import org.eclipse.lsp4j.InitializeParams;
-import org.eclipse.lsp4j.services.LanguageServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,10 +35,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
+import static com.github._1c_syntax.bsl.languageserver.codelenses.CodeLensTestClients.initializeClient;
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest
@@ -57,6 +56,9 @@ class RunTestCodeLensSupplierTest {
   @Autowired
   private ClientCapabilitiesHolder clientCapabilitiesHolder;
 
+  @Autowired
+  private LanguageServerConfiguration configuration;
+
   @MockitoSpyBean
   private TestRunnerAdapter testRunnerAdapter;
 
@@ -71,7 +73,7 @@ class RunTestCodeLensSupplierTest {
   @Test
   void testDryRun() {
     // given
-    initializeServer("Visual Studio Code");
+    initializeClient(clientCapabilitiesHolder, eventPublisher, "Visual Studio Code");
 
     // when
     var codeLenses = supplier.getCodeLenses(documentContext);
@@ -83,7 +85,7 @@ class RunTestCodeLensSupplierTest {
   @Test
   void testRunWithMockedTestIds() {
     // given
-    initializeServer("Visual Studio Code");
+    initializeClient(clientCapabilitiesHolder, eventPublisher, "Visual Studio Code");
 
     when(testRunnerAdapter.getTestIds(documentContext))
       .thenReturn(List.of("testName"));
@@ -109,21 +111,14 @@ class RunTestCodeLensSupplierTest {
     var resolvedCodeLens = supplier.resolve(documentContext, codeLens, codeLensData);
 
     // then
-    assertThat(resolvedCodeLens.getCommand()).isNotNull();
-    assertThat(resolvedCodeLens.getCommand().getTooltip()).isNotBlank();
+    var command = resolvedCodeLens.getCommand();
+    var executable = configuration.getCodeLensOptions().getTestRunnerAdapterOptions().getExecutableForCurrentOS();
+    assertThat(command).isNotNull();
+    assertThat(command.getTitle()).isNotBlank();
+    assertThat(command.getTooltip()).isNotBlank();
+    assertThat(command.getCommand()).isEqualTo("language-1c-bsl.languageServer.runTest");
+    assertThat(command.getArguments())
+      .containsExactly(Map.of("text", executable + " -run " + Path.of(documentContext.getUri()) + " testName"));
   }
 
-  private void initializeServer(String clientName) {
-    var clientInfo = new ClientInfo(clientName, "1.0.0");
-    var initializeParams = new InitializeParams();
-    initializeParams.setClientInfo(clientInfo);
-
-    clientCapabilitiesHolder.setClientInfo(clientInfo);
-
-    var event = new LanguageServerInitializedEvent(
-      mock(LanguageServer.class),
-      initializeParams
-    );
-    eventPublisher.publishEvent(event);
-  }
 }

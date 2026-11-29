@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.semantictokens;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
@@ -31,18 +32,13 @@ import com.github._1c_syntax.bsl.parser.description.support.SimpleRange;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import org.antlr.v4.runtime.Token;
-import org.eclipse.lsp4j.ClientCapabilities;
-import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.SemanticTokenTypes;
-import org.eclipse.lsp4j.SemanticTokensCapabilities;
-import org.eclipse.lsp4j.TextDocumentClientCapabilities;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Сапплаер семантических токенов для комментариев.
@@ -57,19 +53,14 @@ import java.util.Optional;
 public class CommentSemanticTokensSupplier implements SemanticTokensSupplier {
 
   private final SemanticTokensHelper helper;
+  private final ClientCapabilitiesHolder clientCapabilitiesHolder;
 
   @Setter
   private boolean multilineTokenSupport;
 
   @EventListener
   public void onClientCapabilitiesChanged(LanguageServerInitializedEvent event) {
-    multilineTokenSupport = Optional.of(event)
-      .map(LanguageServerInitializedEvent::getParams)
-      .map(InitializeParams::getCapabilities)
-      .map(ClientCapabilities::getTextDocument)
-      .map(TextDocumentClientCapabilities::getSemanticTokens)
-      .map(SemanticTokensCapabilities::getMultilineTokenSupport)
-      .orElse(false);
+    multilineTokenSupport = SemanticTokensHelper.supportsMultilineTokens(clientCapabilitiesHolder);
   }
 
   @Override

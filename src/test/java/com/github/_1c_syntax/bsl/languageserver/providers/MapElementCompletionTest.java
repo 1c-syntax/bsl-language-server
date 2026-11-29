@@ -27,7 +27,6 @@ import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAn
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -82,12 +81,9 @@ class MapElementCompletionTest extends AbstractServerContextAwareTest {
   private java.util.List<CompletionItem> completionAfter(DocumentContext dc, String marker) {
     var content = dc.getContent();
     var offset = content.indexOf(marker) + marker.length();
-    var lineStart = content.lastIndexOf('\n', offset - 1) + 1;
-    var line = content.substring(0, offset).split("\n", -1).length - 1;
-    var ch = offset - lineStart;
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(new Position(line, ch));
+    params.setPosition(TestUtils.positionAt(content, offset));
     return completionProvider.getCompletion(dc, params).getItems();
   }
 }

@@ -35,7 +35,7 @@ import org.springframework.stereotype.Component;
  * ({@code Если}, {@code Истина}, {@code Цикл}…).
  * <p>
  * {@link KeywordSymbol} приходит уже с локализованным описанием
- * (выбранным {@link com.github._1c_syntax.bsl.languageserver.references.KeywordReferenceFinder}
+ * (выбранным {@link com.github._1c_syntax.bsl.languageserver.types.references.KeywordReferenceFinder}
  * по текущей локали LS и AST-контексту). Билдер только оборачивает
  * keyword и описание в markdown-формат:
  * <pre>
@@ -58,7 +58,7 @@ public class KeywordSymbolMarkupContentBuilder implements MarkupContentBuilder {
   public MarkupContent getContent(Reference reference) {
     var symbol = (KeywordSymbol) reference.symbol();
     var label = resources.getResourceString(getClass(), "keywordLabel");
-    var markdown = "```bsl\n" + symbol.getName() + "\n```\n\n_" + label + "_\n\n" + symbol.getDescription();
+    var markdown = BslCodeBlock.of(symbol.getName()) + "\n\n_" + label + "_\n\n" + symbol.getDescription();
     return new MarkupContent(MarkupKind.MARKDOWN, markdown);
   }
 

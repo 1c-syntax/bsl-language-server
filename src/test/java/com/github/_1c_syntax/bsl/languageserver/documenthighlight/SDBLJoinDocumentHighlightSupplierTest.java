@@ -22,18 +22,16 @@
 package com.github._1c_syntax.bsl.languageserver.documenthighlight;
 
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.DocumentHighlight;
 import org.eclipse.lsp4j.DocumentHighlightParams;
 import org.eclipse.lsp4j.Position;
-import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import java.util.List;
 import java.util.Optional;
 
+import static com.github._1c_syntax.bsl.languageserver.documenthighlight.DocumentHighlightAssertions.assertHighlightRange;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest
@@ -126,15 +124,37 @@ class SDBLJoinDocumentHighlightSupplierTest {
     assertThat(highlights).isEmpty();
   }
 
-  private void assertHighlightRange(List<DocumentHighlight> highlights,
-                                     int startLine, int startChar,
-                                     int endLine, int endChar) {
-    var expectedRange = new Range(
-      new Position(startLine, startChar),
-      new Position(endLine, endChar)
-    );
+  @Test
+  void joinInsideSubqueryHighlightsItselfNotTheEnclosingJoin() {
+    // given — соединение внутри вложенного запроса, который сам стоит в левом соединении
+    var text = """
+      Процедура Тест()
+        Текст = "ВЫБРАТЬ
+        |  Т.Ссылка
+        |ИЗ
+        |  Справочник.Товары КАК Т
+        |    ЛЕВОЕ СОЕДИНЕНИЕ (ВЫБРАТЬ
+        |      В.Ссылка КАК Ссылка
+        |    ИЗ
+        |      Справочник.Товары КАК В
+        |        ВНУТРЕННЕЕ СОЕДИНЕНИЕ Справочник.Товары КАК Г
+        |        ПО В.Ссылка = Г.Ссылка) КАК П
+        |    ПО Т.Ссылка = П.Ссылка";
+      КонецПроцедуры
+      """;
+    var documentContext = TestUtils.getDocumentContext(text);
+    var innerJoinLine = 9;
+    var innerJoinChar = text.lines().toList().get(innerJoinLine).indexOf("ВНУТРЕННЕЕ") + 1;
+    var params = new DocumentHighlightParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(innerJoinLine, innerJoinChar));
+
+    // when
+    var highlights = supplier.getDocumentHighlight(params, documentContext, Optional.empty());
+
+    // then — подсвечено внутреннее соединение и его «ПО», а не внешнее
     assertThat(highlights)
-      .extracting(DocumentHighlight::getRange)
-      .contains(expectedRange);
+      .extracting(highlight -> highlight.getRange().getStart().getLine())
+      .containsExactlyInAnyOrder(innerJoinLine, innerJoinLine + 1);
   }
 }

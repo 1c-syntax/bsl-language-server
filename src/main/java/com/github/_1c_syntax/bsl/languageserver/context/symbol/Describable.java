@@ -42,8 +42,8 @@ public interface Describable {
   /**
    * Унифицированное представление описания символа: подходит для hover'а,
    * completion'а и signature-help'а, не зависит от {@code bsl-parser}'ского
-   * AST. По умолчанию строится через {@link ParserSymbolDescriptionAdapter}
-   * поверх {@link #getDescription()}, что покрывает все BSL-doc-комментарии.
+   * AST. По умолчанию строится из {@link #getDescription()} через
+   * {@link SymbolDescription#of(String, boolean, String)}, что покрывает все BSL-doc-комментарии.
    * Сущности без parser-описания (платформенные члены, oscript-библиотеки,
    * MD-объекты конфигурации) переопределяют этот метод напрямую.
    *
@@ -52,7 +52,8 @@ public interface Describable {
    */
   default SymbolDescription getSymbolDescription() {
     return getDescription()
-      .<SymbolDescription>map(ParserSymbolDescriptionAdapter::of)
+      .map(description -> SymbolDescription.of(
+        description.getPurposeDescription(), description.isDeprecated(), description.getDeprecationInfo()))
       .orElse(SymbolDescription.EMPTY);
   }
 }

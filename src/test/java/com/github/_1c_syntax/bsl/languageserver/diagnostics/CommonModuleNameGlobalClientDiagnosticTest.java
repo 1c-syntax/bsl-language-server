@@ -21,42 +21,27 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import com.github._1c_syntax.bsl.mdo.CommonModule;
-import com.github._1c_syntax.utils.Absolute;
-import lombok.SneakyThrows;
-import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 @CleanupContextBeforeClassAndAfterEachTestMethod
-class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<CommonModuleNameGlobalClientDiagnostic> {
-  private CommonModule module;
-  private DocumentContext documentContext;
+class CommonModuleNameGlobalClientDiagnosticTest extends AbstractCommonModuleDiagnosticTest<CommonModuleNameGlobalClientDiagnostic> {
 
   CommonModuleNameGlobalClientDiagnosticTest() {
     super(CommonModuleNameGlobalClientDiagnostic.class);
   }
 
-  private static final String PATH_TO_METADATA = "src/test/resources/metadata/designer";
-  private static final String PATH_TO_MODULE_FILE = "src/test/resources/metadata/designer/CommonModules/ПервыйОбщийМодуль/Ext/Module.bsl";
-
-
   @Test
   void test() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТоКлиентГлобальный");
@@ -81,7 +66,7 @@ class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testEng() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТоClientGlobal");
@@ -107,7 +92,7 @@ class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testNegative() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТоglobal");
@@ -127,7 +112,7 @@ class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testFalse() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТоКлиентГлобальный");
@@ -146,7 +131,7 @@ class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testClientAtStart() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("КлиентЛицензированияГлобальный");
@@ -166,7 +151,7 @@ class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testClientAtStartEng() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ClientЛицензированияГлобальный");
@@ -186,7 +171,7 @@ class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<
   @Test
   void testClient() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ClientЛицензированияГлобальный");
@@ -201,20 +186,5 @@ class CommonModuleNameGlobalClientDiagnosticTest extends AbstractDiagnosticTest<
     //then
     assertThat(diagnostics).isEmpty();
 
-  }
-
-  @SneakyThrows
-  void getDocumentContextFromFile() {
-    Path path = Absolute.path(PATH_TO_METADATA);
-    Path testFile = Path.of(PATH_TO_MODULE_FILE).toAbsolutePath();
-
-    initServerContext(path);
-    var configuration = context.getConfiguration();
-    documentContext = spy(TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    ));
-    module = spy((CommonModule) configuration.findChild(documentContext.getUri()).get());
   }
 }

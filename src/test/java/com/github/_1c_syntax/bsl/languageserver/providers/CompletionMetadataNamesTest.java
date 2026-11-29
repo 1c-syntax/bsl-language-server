@@ -28,7 +28,6 @@ import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionItemKind;
 import org.eclipse.lsp4j.CompletionParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -116,9 +115,7 @@ class CompletionMetadataNamesTest extends AbstractServerContextAwareTest {
     var document = TestUtils.getDocumentContext(workspace.resolve("completion.bsl").toUri(),
       source.replace("|", ""), context);
     assertThat(document.getScriptVariantLanguage()).isEqualTo(language);
-    var before = source.substring(0, source.indexOf('|'));
-    var position = new Position((int) before.chars().filter(ch -> ch == '\n').count(),
-      before.length() - before.lastIndexOf('\n') - 1);
+    var position = TestUtils.positionOf(source, "|", 0);
     return provider.getCompletion(document, new CompletionParams(
       new TextDocumentIdentifier(document.getUri().toString()), position)).getItems();
   }

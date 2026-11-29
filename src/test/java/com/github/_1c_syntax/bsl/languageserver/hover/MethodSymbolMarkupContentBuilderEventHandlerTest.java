@@ -72,15 +72,9 @@ class MethodSymbolMarkupContentBuilderEventHandlerTest extends AbstractServerCon
 
   @BeforeEach
   void resetResolver() {
-    EventHandlerResolverStubs.delegateEventHandlersOfToIsEventHandler(eventHandlerResolver);
+    EventHandlerResolverStubs.eventHandlersAreMethodsWithContract(eventHandlerResolver);
     when(formHandlerRoleIndex.roleOf(ArgumentMatchers.any(), ArgumentMatchers.anyString()))
       .thenReturn(Optional.empty());
-    when(eventHandlerResolver.lookupContract(ArgumentMatchers.any(), ArgumentMatchers.anyString()))
-      .thenReturn(Optional.empty());
-    // Классификация метода в EventMethodSymbol идёт через isEventHandler; у мок-бина делегируем
-    // в lookupContract (как в реальном бине), чтобы тесты продолжали задавать только lookupContract.
-    when(eventHandlerResolver.isEventHandler(ArgumentMatchers.any(), ArgumentMatchers.anyString()))
-      .thenAnswer(inv -> eventHandlerResolver.lookupContract(inv.getArgument(0), inv.getArgument(1)).isPresent());
   }
 
   @Test

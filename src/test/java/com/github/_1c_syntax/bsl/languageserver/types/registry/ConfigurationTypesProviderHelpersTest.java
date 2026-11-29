@@ -96,7 +96,7 @@ class ConfigurationTypesProviderHelpersTest {
         .thenReturn(Solution.builder().mergedConfiguration(configuration).build());
       when(serverContext.awaitConfiguration()).thenAnswer(invocation -> serverContext.getConfiguration());
       var serverProvider = mock(ServerContextProvider.class);
-      when(serverProvider.getAllContexts()).thenReturn(java.util.Map.of(workspaceUri, serverContext));
+      when(serverProvider.getCurrentServerContext()).thenReturn(java.util.Optional.of(serverContext));
       var p = newProviderWith(serverProvider);
       p.tryRegister();
       verify(configuration).isEmpty();
@@ -126,7 +126,7 @@ class ConfigurationTypesProviderHelpersTest {
         .thenReturn(Solution.builder().mergedConfiguration(configuration).build());
       when(serverContext.awaitConfiguration()).thenAnswer(invocation -> serverContext.getConfiguration());
       var serverProvider = mock(ServerContextProvider.class);
-      when(serverProvider.getAllContexts()).thenReturn(java.util.Map.of(workspaceUri, serverContext));
+      when(serverProvider.getCurrentServerContext()).thenReturn(java.util.Optional.of(serverContext));
 
       var registry = new TypeRegistry(List.of(),
         mock(MemberMetadataIndex.class), mock(DefinedTypesIndex.class));
@@ -168,7 +168,7 @@ class ConfigurationTypesProviderHelpersTest {
       when(serverContext.awaitConfiguration()).thenAnswer(invocation -> serverContext.getConfiguration());
       var serverProvider = mock(
         ServerContextProvider.class);
-      when(serverProvider.getAllContexts()).thenReturn(java.util.Map.of(workspaceUri, serverContext));
+      when(serverProvider.getCurrentServerContext()).thenReturn(java.util.Optional.of(serverContext));
 
       var registry = new TypeRegistry(List.of(), mock(MemberMetadataIndex.class),
         mock(DefinedTypesIndex.class));
@@ -208,8 +208,8 @@ class ConfigurationTypesProviderHelpersTest {
         .thenReturn(Solution.builder().mergedConfiguration(configuration).build());
       when(serverContext.awaitConfiguration()).thenAnswer(invocation -> serverContext.getConfiguration());
       var serverProvider = mock(ServerContextProvider.class);
-      when(serverProvider.getAllContexts())
-        .thenReturn(java.util.Map.of(workspaceUri, serverContext));
+      when(serverProvider.getCurrentServerContext())
+        .thenReturn(java.util.Optional.of(serverContext));
 
       var registry = new TypeRegistry(List.of(),
         mock(MemberMetadataIndex.class), mock(DefinedTypesIndex.class));
@@ -252,8 +252,8 @@ class ConfigurationTypesProviderHelpersTest {
         .thenReturn(Solution.builder().mergedConfiguration(configuration).build());
       when(serverContext.awaitConfiguration()).thenAnswer(invocation -> serverContext.getConfiguration());
       var serverProvider = mock(ServerContextProvider.class);
-      when(serverProvider.getAllContexts())
-        .thenReturn(java.util.Map.of(workspaceUri, serverContext));
+      when(serverProvider.getCurrentServerContext())
+        .thenReturn(java.util.Optional.of(serverContext));
 
       var registry = new TypeRegistry(List.of(),
         mock(MemberMetadataIndex.class), mock(DefinedTypesIndex.class));
@@ -294,7 +294,7 @@ class ConfigurationTypesProviderHelpersTest {
         .thenReturn(Solution.builder().mergedConfiguration(configuration).build());
       when(serverContext.awaitConfiguration()).thenAnswer(invocation -> serverContext.getConfiguration());
       var serverProvider = mock(ServerContextProvider.class);
-      when(serverProvider.getAllContexts()).thenReturn(java.util.Map.of(workspaceUri, serverContext));
+      when(serverProvider.getCurrentServerContext()).thenReturn(java.util.Optional.of(serverContext));
       var p = newProviderWith(serverProvider);
       p.tryRegister();
       p.tryRegister();
@@ -379,6 +379,30 @@ class ConfigurationTypesProviderHelpersTest {
       (registry, p) -> {
         p.tryRegister();
         assertThat(registry.resolve("ПеречислениеМенеджер.ВидыКонтрагента")).isPresent();
+      });
+  }
+
+  @Test
+  void tryRegister_specializesEachFamilyGenericOnce() {
+    // given — два дженерика семейства с одним и тем же параметром
+    var catalog = (MD) Catalog.builder().name("Контрагенты").build();
+    runTryRegister(
+      "file:///test-family-once/",
+      org.mockito.Mockito::spy,
+      List.of(
+        makeGenericTypeDecl("СправочникСсылка.<Имя справочника>", "Имя справочника"),
+        makeGenericTypeDecl("СправочникОбъект.<Имя справочника>", "Имя справочника")),
+      java.util.Map.of(catalog.getMdoReference(), catalog),
+      (registry, p) -> {
+        // when
+        p.tryRegister();
+
+        // then — каждая специализация регистрируется один раз, а не по разу на дженерик семейства
+        verify(registry, times(1)).registerSpecialization(
+          org.mockito.ArgumentMatchers.eq("СправочникСсылка.Контрагенты"),
+          org.mockito.ArgumentMatchers.any(TypeRef.class),
+          org.mockito.ArgumentMatchers.anyMap(),
+          org.mockito.ArgumentMatchers.any(FileType.class));
       });
   }
 
@@ -549,7 +573,7 @@ class ConfigurationTypesProviderHelpersTest {
   void tryRegister_enumGenericWithTwoParams_earlyReturn() {
     var anEnum = Enum.builder().name("ВидыКонтрагентаTwo")
       .enumValue(EnumValue.builder().name("Юридическое").build()).build();
-    var typeDecl = new TypePackProvider.TypeDecl(
+    var typeDecl = new TypeDecl(
       TypeKind.PLATFORM,
       BilingualString.of("ПеречислениеМенеджер.<A>.<B>"),
       List.of(),
@@ -603,7 +627,7 @@ class ConfigurationTypesProviderHelpersTest {
   void tryRegister_registerGenericWithTwoParams_earlyReturn() {
     var reg = InformationRegister.builder().name("РСTwo")
       .dimension(Dimension.builder().name("Валюта").build()).build();
-    var typeDecl = new TypePackProvider.TypeDecl(
+    var typeDecl = new TypeDecl(
       TypeKind.PLATFORM,
       BilingualString.of("РегистрСведенийЗапись.<A>.<B>"),
       List.of(),
@@ -652,13 +676,13 @@ class ConfigurationTypesProviderHelpersTest {
       });
   }
 
-  private static TypePackProvider.TypeDecl makeGenericTypeDecl(String qualifiedRu, String placeholder) {
+  private static TypeDecl makeGenericTypeDecl(String qualifiedRu, String placeholder) {
     var memberRu = "<Имя значения>";
     var member = MemberDescriptor.genericProperty(memberRu,
         new TypeRef(TypeKind.PLATFORM, "Строка"),
         "")
       .withBilingualName(BilingualString.of(memberRu, "<Value name>"));
-    return new TypePackProvider.TypeDecl(
+    return new TypeDecl(
       TypeKind.PLATFORM,
       BilingualString.of(qualifiedRu),
       List.of(member),
@@ -674,12 +698,12 @@ class ConfigurationTypesProviderHelpersTest {
     );
   }
 
-  private static TypePackProvider.TypeDecl makeServiceModuleTypeDecl(String qualifiedRu, String placeholder) {
+  private static TypeDecl makeServiceModuleTypeDecl(String qualifiedRu, String placeholder) {
     var memberRu = "<" + placeholder + ">";
     var member = MemberDescriptor.event(memberRu, "", List.of())
       .withGeneric(true)
       .withBilingualName(BilingualString.of(memberRu, memberRu));
-    return new TypePackProvider.TypeDecl(
+    return new TypeDecl(
       TypeKind.PLATFORM,
       BilingualString.of(qualifiedRu),
       List.of(member),
@@ -750,7 +774,7 @@ class ConfigurationTypesProviderHelpersTest {
     var method = HTTPServiceMethod.builder().name("GET").handler("URLTemplate1GET").build();
     var tpl = HTTPServiceURLTemplate.builder().name("URLTemplate1").method(method).build();
     var http = HTTPService.builder().name("HTTPСервис1").urlTemplate(tpl).build();
-    var emptyTypeDecl = new TypePackProvider.TypeDecl(
+    var emptyTypeDecl = new TypeDecl(
       TypeKind.PLATFORM,
       BilingualString.of("Модуль HTTP-сервиса"),
       List.of(),
@@ -852,16 +876,16 @@ class ConfigurationTypesProviderHelpersTest {
   private static void runTryRegister(
       String workspaceUriStr,
       java.util.function.Function<TypeRegistry, TypeRegistry> registryFn,
-      List<? extends TypePackProvider.TypeDecl> typeDecls,
+      List<? extends TypeDecl> typeDecls,
       java.util.Map<MdoReference, MD> children,
       java.util.function.BiConsumer<TypeRegistry, ConfigurationTypesProvider> assertion) {
     var workspaceUri = java.net.URI.create(workspaceUriStr);
     WorkspaceContextHolder.registerWorkspace(workspaceUri, "t");
     try (var ignored = WorkspaceContextHolder.forUri(workspaceUri)) {
-      var packTypes = new java.util.ArrayList<TypePackProvider.TypeDecl>(typeDecls);
+      var packTypes = new java.util.ArrayList<TypeDecl>(typeDecls);
       PlatformTypesProvider pack = new PlatformTypesProvider() {
         @Override
-        public java.util.List<TypePackProvider.TypeDecl> getTypes() {
+        public java.util.List<TypeDecl> getTypes() {
           return packTypes;
         }
 
@@ -882,8 +906,8 @@ class ConfigurationTypesProviderHelpersTest {
         .thenReturn(Solution.builder().mergedConfiguration(configuration).build());
       when(serverContext.awaitConfiguration()).thenAnswer(invocation -> serverContext.getConfiguration());
       var serverProvider = mock(ServerContextProvider.class);
-      when(serverProvider.getAllContexts())
-        .thenReturn(java.util.Map.of(workspaceUri, serverContext));
+      when(serverProvider.getCurrentServerContext())
+        .thenReturn(java.util.Optional.of(serverContext));
       var globalScope = mock(GlobalScopeProvider.class);
       var lsConfig = mock(
         LanguageServerConfiguration.class);

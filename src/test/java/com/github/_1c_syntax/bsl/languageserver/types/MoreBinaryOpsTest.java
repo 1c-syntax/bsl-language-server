@@ -26,10 +26,10 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @CleanupContextBeforeClassAndAfterClass
@@ -41,15 +41,15 @@ class MoreBinaryOpsTest extends AbstractServerContextAwareTest {
   @Test
   void allComparisonOperatorsReturnBoolean() {
     var dc = doc();
-    assertThat(qnames(infer(dc, "Сравн1 = 100 < 200", "Сравн1 = ".length())))
+    assertThat(qualifiedNames(infer(dc, "Сравн1 = 100 < 200", "Сравн1 = ".length())))
       .containsExactly("Булево");
-    assertThat(qnames(infer(dc, "Равно1 = 100 = 200", "Равно1 = ".length())))
+    assertThat(qualifiedNames(infer(dc, "Равно1 = 100 = 200", "Равно1 = ".length())))
       .containsExactly("Булево");
-    assertThat(qnames(infer(dc, "НеРавно1 = 100 <> 200", "НеРавно1 = ".length())))
+    assertThat(qualifiedNames(infer(dc, "НеРавно1 = 100 <> 200", "НеРавно1 = ".length())))
       .containsExactly("Булево");
-    assertThat(qnames(infer(dc, "БольшеРавно1 = 100 >= 200", "БольшеРавно1 = ".length())))
+    assertThat(qualifiedNames(infer(dc, "БольшеРавно1 = 100 >= 200", "БольшеРавно1 = ".length())))
       .containsExactly("Булево");
-    assertThat(qnames(infer(dc, "МеньшеРавно1 = 100 <= 200", "МеньшеРавно1 = ".length())))
+    assertThat(qualifiedNames(infer(dc, "МеньшеРавно1 = 100 <= 200", "МеньшеРавно1 = ".length())))
       .containsExactly("Булево");
   }
 
@@ -57,48 +57,39 @@ class MoreBinaryOpsTest extends AbstractServerContextAwareTest {
   void ternarySameTypeBranchesReturnsThatType() {
     var dc = doc();
     var types = infer(dc, "ТернОднотип = ?(100 > 0, \"A\", \"B\")", "ТернОднотип = ".length());
-    assertThat(qnames(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
   void ternaryDifferentTypeBranchesReturnsUnion() {
     var dc = doc();
     var types = infer(dc, "ТернРазнотип = ?(100 > 0, \"A\", 42)", "ТернРазнотип = ".length());
-    assertThat(qnames(types)).containsExactlyInAnyOrder("Строка", "Число");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Строка", "Число");
   }
 
   @Test
   void unaryNotReturnsBoolean() {
     var dc = doc();
     var types = infer(dc, "УнНОТ = НЕ Истина", "УнНОТ = ".length());
-    assertThat(qnames(types)).containsExactly("Булево");
+    assertThat(qualifiedNames(types)).containsExactly("Булево");
   }
 
   @Test
   void logicalAndOrReturnBoolean() {
     var dc = doc();
-    assertThat(qnames(infer(dc, "ЛогИ = Истина И Ложь", "ЛогИ = ".length())))
+    assertThat(qualifiedNames(infer(dc, "ЛогИ = Истина И Ложь", "ЛогИ = ".length())))
       .containsExactly("Булево");
-    assertThat(qnames(infer(dc, "ЛогИЛИ = Истина ИЛИ Ложь", "ЛогИЛИ = ".length())))
+    assertThat(qualifiedNames(infer(dc, "ЛогИЛИ = Истина ИЛИ Ложь", "ЛогИЛИ = ".length())))
       .containsExactly("Булево");
   }
 
   private TypeSet infer(DocumentContext documentContext, String marker, int offsetInMarker) {
-    var content = documentContext.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(documentContext, new Position(line, charInLine + 1));
+    var position = TestUtils.positionOf(documentContext, marker, offsetInMarker + 1);
+    return typeService.expressionTypesAt(documentContext, position);
   }
 
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/MoreBinaryOps.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

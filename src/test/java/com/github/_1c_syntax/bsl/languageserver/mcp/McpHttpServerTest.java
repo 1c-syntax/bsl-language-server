@@ -70,12 +70,7 @@ class McpHttpServerTest {
   void toolsAreRegisteredInTheMcpServer() {
     var toolNames = mcpSyncServer.listTools().stream().map(McpSchema.Tool::name).toList();
 
-    assertThat(toolNames)
-      .containsExactlyInAnyOrder(
-        "analyze_file", "document_symbols", "symbol_text", "find_references", "call_hierarchy", "hover", "definition",
-        "type_info", "type_at_position", "global_member_info", "global_member_search",
-        "list_workspace_folders", "register_workspace_folder", "unregister_workspace_folder",
-        "workspace_folder_symbol_search");
+    assertThat(toolNames).containsExactlyInAnyOrderElementsOf(McpToolsContract.names());
   }
 
   @Test
@@ -95,7 +90,7 @@ class McpHttpServerTest {
 
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(response.headers().firstValue("Mcp-Session-Id")).isPresent();
-    // Имя сервера берётся из AutoServerInfo (spring.application.name), см. McpServerInfoCustomizer.
+    // Имя сервера берётся из AutoServerInfo (spring.application.name), см. McpServerInfoConfigurer.
     assertThat(response.body()).contains("\"serverInfo\"").contains("BSL Language Server");
   }
 

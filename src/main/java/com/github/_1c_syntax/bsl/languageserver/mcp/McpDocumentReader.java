@@ -25,11 +25,9 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
-import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.io.File;
 import java.net.URI;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.function.Function;
@@ -89,7 +87,7 @@ public class McpDocumentReader {
   }
 
   private <T> T access(String path, Function<DocumentContext, T> action, boolean requireFreshAst) {
-    var uri = path.startsWith("file:") ? Absolute.uri(path) : Absolute.uri(new File(path));
+    var uri = McpWorkspaceFolders.toDocumentUri(path);
     var serverContext = serverContextProvider.getServerContext(uri)
       .orElseThrow(() -> new IllegalArgumentException(
         "File is not part of any registered workspace folder: " + path + ". "
@@ -135,7 +133,12 @@ public class McpDocumentReader {
         return action.apply(documentContext);
       } finally {
         lock.readLock().unlock();
-        clearDocumentQuietly(serverContext, lock, documentContext);
+        // Освобождаем AST, построенный под этот запрос, чтобы память не росла без границ (как в
+        // AnalyzeCommand); блокировку записи документа tryClearDocument берёт сам. Между
+        // отпусканием readLock и этим захватом есть краткое окно, но очистка — best-effort
+        // управление памятью (открытые в редакторе документы пропускаются, live-буферы LSP не
+        // затрагиваются, глобальный индекс ссылок переживает очистку), поэтому гонка безвредна.
+        serverContext.tryClearDocument(documentContext);
       }
     } finally {
       // Страховка: writeLock ещё держится, если addDocument/rebuildDocument бросили до понижения.
@@ -145,18 +148,4 @@ public class McpDocumentReader {
     }
   }
 
-  // Освобождаем AST, построенный под этот запрос, чтобы память не росла без границ (как в
-  // AnalyzeCommand). Между отпусканием readLock вызывающей стороной и этим захватом writeLock есть
-  // краткое окно, но очистка — best-effort управление памятью (tryClearDocument пропускает открытые
-  // в редакторе документы, live-буферы LSP не затрагиваются, глобальный индекс ссылок переживает
-  // очистку), поэтому гонка безвредна.
-  private static void clearDocumentQuietly(ServerContext serverContext, ReadWriteLock lock,
-                                           DocumentContext documentContext) {
-    lock.writeLock().lock();
-    try {
-      serverContext.tryClearDocument(documentContext);
-    } finally {
-      lock.writeLock().unlock();
-    }
-  }
 }

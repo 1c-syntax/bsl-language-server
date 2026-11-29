@@ -25,7 +25,6 @@ import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwa
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.HoverParams;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -81,12 +80,9 @@ class HoverPatternsTest extends AbstractServerContextAwareTest {
     var content = dc.getContent();
     int markerStart = content.indexOf(marker);
     int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
     var params = new HoverParams();
     params.setTextDocument(new org.eclipse.lsp4j.TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(new Position(line, charInLine));
+    params.setPosition(TestUtils.positionAt(content, targetOffset));
     return hoverProvider.getHover(dc, params);
   }
 }

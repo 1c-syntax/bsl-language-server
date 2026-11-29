@@ -46,15 +46,12 @@ import org.eclipse.lsp4j.WorkspaceSymbolParams;
 import org.eclipse.lsp4j.jsonrpc.CompletableFutures;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.services.WorkspaceService;
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.net.URI;
-import java.nio.file.FileSystemNotFoundException;
-import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -340,20 +337,9 @@ public class BSLWorkspaceService implements WorkspaceService {
    */
   private static void rebuildOrRemove(ServerContext context, URI uri, DocumentContext documentContext) {
     rebuildAndClearUnderLock(context, documentContext);
-    if (isGone(toFile(uri))) {
+    if (FileUris.isGone(uri)) {
       removeDocument(context, uri, documentContext);
     }
-  }
-
-  /**
-   * Пропал ли с диска файл или каталог, о котором сообщил клиент.
-   *
-   * @param file файл; {@code null}, если URI не указывает на путь в файловой системе
-   * @return {@code true}, если путь в файловой системе есть и подтверждено, что файла по нему нет;
-   * {@code false}, если файл есть или проверить это не удалось
-   */
-  private static boolean isGone(@Nullable File file) {
-    return file != null && Files.notExists(file.toPath());
   }
 
   /**
@@ -371,12 +357,12 @@ public class BSLWorkspaceService implements WorkspaceService {
   private void handleCreatedFileEvent(URI uri) {
     var context = getContextForDocument(uri);
 
-    var file = toFile(uri);
+    var file = FileUris.toFile(uri);
     if (file != null && file.isDirectory()) {
       handleCreatedFolderEvent(context, file);
       return;
     }
-    if (isGone(file)) {
+    if (FileUris.isGone(uri)) {
       // Файл успели удалить, пока событие ждало очереди: для контекста это удаление.
       handleDeletedFileEvent(uri);
       return;
@@ -421,22 +407,6 @@ public class BSLWorkspaceService implements WorkspaceService {
   }
 
   /**
-   * Преобразует URI в {@link File}, если это файловый URI.
-   *
-   * @param uri URI файла или каталога
-   * @return {@link File} или {@code null}, если URI не указывает на путь в файловой системе
-   */
-  @Nullable
-  private static File toFile(URI uri) {
-    try {
-      return Paths.get(uri).toFile();
-    } catch (IllegalArgumentException | FileSystemNotFoundException e) {
-      LOGGER.debug("Не удалось преобразовать URI в путь файловой системы: {}", uri, e);
-      return null;
-    }
-  }
-
-  /**
    * Возвращает список {@code excludePaths} из конфигурации workspace {@code context}.
    *
    * @param context контекст сервера
@@ -461,7 +431,7 @@ public class BSLWorkspaceService implements WorkspaceService {
    * @param uri URI измененного файла
    */
   private void handleChangedFileEvent(URI uri) {
-    if (isGone(toFile(uri))) {
+    if (FileUris.isGone(uri)) {
       // Файл успели удалить, пока событие ждало очереди: для контекста это удаление.
       handleDeletedFileEvent(uri);
       return;

@@ -30,7 +30,6 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.types.TestTypeQueries;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -39,8 +38,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -360,10 +359,6 @@ class AutumnDependencyInjectionInferenceTest extends AbstractServerContextAwareT
       .filter(v -> name.equals(v.getName()))
       .findFirst()
       .orElseThrow();
-  }
-
-  private static List<String> qualifiedNames(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 
   private static Reference referenceOf(DocumentContext documentContext, VariableSymbol variableSymbol) {

@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,10 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Структура, СписокЗначений. Вложенные циклы.
  */
 @CleanupContextBeforeClassAndAfterClass
-class ForEachPatternsTest extends AbstractServerContextAwareTest {
+class ForEachPatternsTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  ForEachPatternsTest() {
+    super("./src/test/resources/types/ForEachPatterns.bsl");
+  }
 
   @Test
   void forEachOverStringArray() {
@@ -57,13 +53,13 @@ class ForEachPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void forEachValueTableTypedColumns() {
     var t = at("ТекИмя = СтрокаТЗ.Имя", "ТекИмя = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void forEachValueTableNumberColumn() {
     var t = at("ТекСумма = СтрокаТЗ.Сумма", "ТекСумма = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -89,25 +85,5 @@ class ForEachPatternsTest extends AbstractServerContextAwareTest {
     var t = at("Комб = ВнешнийСтр + \"-\" + Строка(ВнутрСтр)",
       "Комб = ".length());
     assertThat(t).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/ForEachPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

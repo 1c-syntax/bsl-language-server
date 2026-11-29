@@ -38,8 +38,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.times;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class EventContractsIndexTest extends AbstractServerContextAwareTest {
@@ -71,22 +69,6 @@ class EventContractsIndexTest extends AbstractServerContextAwareTest {
     var contract = eventContractsIndex.getContract(documentContext, "ПриЗаписи");
 
     assertThat(contract).isEmpty();
-  }
-
-  @Test
-  void getAllContractsDelegatesToResolver() {
-    var documentContext = TestUtils.getDocumentContext("");
-    var contracts = List.of(MemberDescriptor.event("ПриЗаписи", "", List.of()));
-    when(eventHandlerResolver.allEvents(documentContext)).thenReturn(contracts);
-
-    var first = eventContractsIndex.getAllContracts(documentContext);
-    var second = eventContractsIndex.getAllContracts(documentContext);
-
-    assertThat(first).isEqualTo(contracts);
-    assertThat(second).isEqualTo(contracts);
-    // Отдельного кэша нет: события зависят от типа и уже мемоизированы источником
-    // (getMembers/globalEvents), поэтому каждый вызов делегирует в резолвер.
-    verify(eventHandlerResolver, times(2)).allEvents(documentContext);
   }
 
   @Test

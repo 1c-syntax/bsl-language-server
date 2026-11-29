@@ -82,14 +82,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
     // курсор внутри "Количество" в строке "Количество = СоздатьМассив().Количество();"
     var idx = content.indexOf(".Количество()");
     assertThat(idx).isGreaterThan(0);
-    // line: считаем строку этого индекса
-    var prefix = content.substring(0, idx);
-    var line = (int) prefix.chars().filter(c -> c == '\n').count();
-    var lineStart = prefix.lastIndexOf('\n') + 1;
-    var col = idx - lineStart + 2; // +1 чтобы выйти за точку, попасть на 'К'
 
     var params = new HoverParams();
-    params.setPosition(new Position(line, col));
+    params.setPosition(TestUtils.positionAt(content, idx + 2)); // +1 чтобы выйти за точку, попасть на 'К'
 
     var hover = hoverProvider.getHover(documentContext, params);
 
@@ -109,13 +104,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
     // Hover на 1-арг варианте: Чтение.Разделить("|");
     var idxOne = content.indexOf(".Разделить(\"|\");");
     assertThat(idxOne).isGreaterThan(0);
-    var prefixOne = content.substring(0, idxOne);
-    var lineOne = (int) prefixOne.chars().filter(c -> c == '\n').count();
-    var lineStartOne = prefixOne.lastIndexOf('\n') + 1;
-    var colOne = idxOne - lineStartOne + 2; // на 'Р'
 
     var paramsOne = new HoverParams();
-    paramsOne.setPosition(new Position(lineOne, colOne));
+    paramsOne.setPosition(TestUtils.positionAt(content, idxOne + 2)); // на 'Р'
     var hoverOne = hoverProvider.getHover(documentContext, paramsOne);
     assertThat(hoverOne).isPresent();
     var textOne = hoverOne.get().getContents().getRight().getValue();
@@ -128,13 +119,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
     // Hover на 2-арг варианте: Чтение.Разделить("|", "UTF-8");
     var idxTwo = content.indexOf(".Разделить(\"|\", \"UTF-8\")");
     assertThat(idxTwo).isGreaterThan(0);
-    var prefixTwo = content.substring(0, idxTwo);
-    var lineTwo = (int) prefixTwo.chars().filter(c -> c == '\n').count();
-    var lineStartTwo = prefixTwo.lastIndexOf('\n') + 1;
-    var colTwo = idxTwo - lineStartTwo + 2; // на 'Р'
 
     var paramsTwo = new HoverParams();
-    paramsTwo.setPosition(new Position(lineTwo, colTwo));
+    paramsTwo.setPosition(TestUtils.positionAt(content, idxTwo + 2)); // на 'Р'
     var hoverTwo = hoverProvider.getHover(documentContext, paramsTwo);
     assertThat(hoverTwo).isPresent();
     var textTwo = hoverTwo.get().getContents().getRight().getValue();
@@ -151,13 +138,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
 
     var idx = content.indexOf("СтрЗаменить");
     assertThat(idx).isGreaterThan(0);
-    var prefix = content.substring(0, idx);
-    var line = (int) prefix.chars().filter(c -> c == '\n').count();
-    var lineStart = prefix.lastIndexOf('\n') + 1;
-    var col = idx - lineStart + 1;
 
     var params = new HoverParams();
-    params.setPosition(new Position(line, col));
+    params.setPosition(TestUtils.positionAt(content, idx + 1));
     var hover = hoverProvider.getHover(documentContext, params);
 
     assertThat(hover).isPresent();
@@ -179,13 +162,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
 
     var idx = content.indexOf("Новый Структура") + "Новый ".length();
     assertThat(idx).isGreaterThan(0);
-    var prefix = content.substring(0, idx);
-    var line = (int) prefix.chars().filter(c -> c == '\n').count();
-    var lineStart = prefix.lastIndexOf('\n') + 1;
-    var col = idx - lineStart + 1;
 
     var params = new HoverParams();
-    params.setPosition(new Position(line, col));
+    params.setPosition(TestUtils.positionAt(content, idx + 1));
     var hover = hoverProvider.getHover(documentContext, params);
 
     assertThat(hover).isPresent();
@@ -206,13 +185,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
 
     var idx = content.indexOf("Структура = Новый");
     assertThat(idx).isGreaterThan(0);
-    var prefix = content.substring(0, idx);
-    var line = (int) prefix.chars().filter(c -> c == '\n').count();
-    var lineStart = prefix.lastIndexOf('\n') + 1;
-    var col = idx - lineStart + 1;
 
     var params = new HoverParams();
-    params.setPosition(new Position(line, col));
+    params.setPosition(TestUtils.positionAt(content, idx + 1));
     var hover = hoverProvider.getHover(documentContext, params);
 
     assertThat(hover).isPresent();
@@ -232,13 +207,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
 
     var idx = content.indexOf(".Количество") + 1;
     assertThat(idx).isGreaterThan(0);
-    var prefix = content.substring(0, idx);
-    var line = (int) prefix.chars().filter(c -> c == '\n').count();
-    var lineStart = prefix.lastIndexOf('\n') + 1;
-    var col = idx - lineStart + 1;
 
     var params = new HoverParams();
-    params.setPosition(new Position(line, col));
+    params.setPosition(TestUtils.positionAt(content, idx + 1));
     var hover = hoverProvider.getHover(documentContext, params);
 
     assertThat(hover).isPresent();
@@ -256,13 +227,9 @@ class HoverProviderTypeAwareTest extends AbstractServerContextAwareTest {
 
     var idx = content.indexOf("ТекущаяДата");
     assertThat(idx).isGreaterThan(0);
-    var prefix = content.substring(0, idx);
-    var line = (int) prefix.chars().filter(c -> c == '\n').count();
-    var lineStart = prefix.lastIndexOf('\n') + 1;
-    var col = idx - lineStart + 1;
 
     var params = new HoverParams();
-    params.setPosition(new Position(line, col));
+    params.setPosition(TestUtils.positionAt(content, idx + 1));
     var hover = hoverProvider.getHover(documentContext, params);
 
     assertThat(hover).isPresent();

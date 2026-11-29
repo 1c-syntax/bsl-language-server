@@ -24,7 +24,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -49,11 +48,9 @@ class ParameterJsDocInferenceTest extends AbstractServerContextAwareTest {
     var marker = "ЧислоЛокальное = Значение";
     int markerStart = content.indexOf(marker);
     int rhsStart = markerStart + "ЧислоЛокальное = ".length();
-    int lineStart = content.lastIndexOf('\n', rhsStart) + 1;
-    int line = content.substring(0, rhsStart).split("\n").length - 1;
-    int charInLine = rhsStart - lineStart;
+    var position = TestUtils.positionAt(content, rhsStart + 1);
 
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine + 1));
+    var types = typeService.expressionTypesAt(documentContext, position);
     assertThat(types.refs())
       .as("usage of parameter with JsDoc type returns declared type")
       .extracting(ref -> ref.qualifiedName())
@@ -69,11 +66,9 @@ class ParameterJsDocInferenceTest extends AbstractServerContextAwareTest {
     var marker = "СтрокаЛокальная = Имя";
     int markerStart = content.indexOf(marker);
     int rhsStart = markerStart + "СтрокаЛокальная = ".length();
-    int lineStart = content.lastIndexOf('\n', rhsStart) + 1;
-    int line = content.substring(0, rhsStart).split("\n").length - 1;
-    int charInLine = rhsStart - lineStart;
+    var position = TestUtils.positionAt(content, rhsStart + 1);
 
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine + 1));
+    var types = typeService.expressionTypesAt(documentContext, position);
     assertThat(types.refs())
       .as("each parameter retains its own declared type")
       .extracting(ref -> ref.qualifiedName())

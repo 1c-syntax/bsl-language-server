@@ -26,8 +26,8 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -245,35 +245,7 @@ class TableCollectionInferenceTest extends AbstractServerContextAwareTest {
 
   /** Типы правой части присваивания {@code <var> = …;} — каретка на последнем сегменте цепочки. */
   private TypeSet typesOf(DocumentContext documentContext, String assignedVar) {
-    var content = documentContext.getContent();
-    var marker = assignedVar + " = ";
-    var markerIdx = content.indexOf(marker);
-    assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
-    var rhsStart = markerIdx + marker.length();
-    var statementEnd = content.indexOf(';', rhsStart);
-    var caret = lastDotOutsideLiteral(content, rhsStart, statementEnd);
-    if (caret < 0) {
-      caret = rhsStart;
-    } else {
-      caret++;
-    }
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return typeService.expressionTypesAt(documentContext, new Position(line, caret - lineStart));
-  }
-
-  /** Последняя точка вне строкового литерала: точки внутри кавычек — часть аргумента. */
-  private static int lastDotOutsideLiteral(String content, int from, int to) {
-    var inLiteral = false;
-    var lastDot = -1;
-    for (var i = from; i < to; i++) {
-      var c = content.charAt(i);
-      if (c == '"') {
-        inLiteral = !inLiteral;
-      } else if (c == '.' && !inLiteral) {
-        lastDot = i;
-      }
-    }
-    return lastDot;
+    return typeService.expressionTypesAt(documentContext,
+      TestUtils.positionOfLastSegmentOfRhs(documentContext.getContent(), assignedVar));
   }
 }

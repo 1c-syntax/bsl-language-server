@@ -97,6 +97,17 @@ public class BeginTransactionBeforeTryCatchDiagnostic extends AbstractVisitorDia
   }
 
   @Override
+  public ParseTree visitSubCodeBlock(BSLParser.SubCodeBlockContext ctx) {
+    super.visitSubCodeBlock(ctx);
+    // НачатьТранзакцию в конце метода: Попытки за ним уже не будет
+    if (nodeBeginTransaction != null) {
+      diagnosticStorage.addDiagnostic(nodeBeginTransaction);
+      nodeBeginTransaction = null;
+    }
+    return ctx;
+  }
+
+  @Override
   public ParseTree visitFileCodeBlock(BSLParser.FileCodeBlockContext ctx) {
     // Находим последний стейт в модуле и запоминаем его
     Stream<ParseTree> statements = Trees.findAllRuleNodes(ctx, BSLParser.RULE_statement).stream();

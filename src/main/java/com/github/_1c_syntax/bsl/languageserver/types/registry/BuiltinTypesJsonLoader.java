@@ -34,7 +34,6 @@ import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
-import com.github._1c_syntax.bsl.languageserver.types.registry.TypePackProvider.TypeDecl;
 import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.json.JsonMapper;
@@ -149,7 +148,7 @@ public class BuiltinTypesJsonLoader {
           forEachDescription, indexAccessDescription, typeParameters, isEnum));
       }
       return result;
-    } catch (IOException e) {
+    } catch (IOException | RuntimeException e) {
       LOGGER.error("Failed to load builtin platform types resource: {}", resourcePath, e);
       return Collections.emptyList();
     }

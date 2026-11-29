@@ -27,6 +27,7 @@ import com.github._1c_syntax.bsl.languageserver.client.LanguageClientHolder;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.utils.Absolute;
+import com.google.gson.JsonParser;
 import mockit.Mock;
 import mockit.MockUp;
 import org.eclipse.lsp4j.ClientCapabilities;
@@ -45,6 +46,7 @@ import org.eclipse.lsp4j.TextDocumentClientCapabilities;
 import org.eclipse.lsp4j.TextDocumentSyncKind;
 import org.eclipse.lsp4j.WorkspaceClientCapabilities;
 import org.eclipse.lsp4j.WorkspaceFolder;
+import org.eclipse.lsp4j.jsonrpc.json.MessageJsonHandler;
 import org.eclipse.lsp4j.services.LanguageClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +66,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
@@ -130,6 +133,29 @@ class BSLLanguageServerTest {
     assertThat(initialize.getCapabilities().getTypeHierarchyProvider()).isNotNull();
     assertThat(initialize.getCapabilities().getImplementationProvider()).isNotNull();
     assertThat(initialize.getCapabilities().getLinkedEditingRangeProvider()).isNotNull();
+  }
+
+  @Test
+  void initializeDeclaresCapabilitiesSnapshot() throws Exception {
+    // given — клиент с поддержкой prepareRename: возможности переименования объявляются опциями
+    var params = new InitializeParams();
+    var workspaceFolder = new WorkspaceFolder(Absolute.path(PATH_TO_METADATA).toUri().toString(), "test");
+    params.setWorkspaceFolders(List.of(workspaceFolder));
+    var renameCapabilities = new RenameCapabilities();
+    renameCapabilities.setPrepareSupport(true);
+    var textDocumentCapabilities = new TextDocumentClientCapabilities();
+    textDocumentCapabilities.setRename(renameCapabilities);
+    var clientCapabilities = new ClientCapabilities();
+    clientCapabilities.setTextDocument(textDocumentCapabilities);
+    params.setCapabilities(clientCapabilities);
+
+    // when
+    var capabilities = server.initialize(params).get().getCapabilities();
+
+    // then — то, что уходит клиенту, совпадает со снимком
+    var actual = JsonParser.parseString(new MessageJsonHandler(Map.of()).getGson().toJson(capabilities));    var expected = JsonParser.parseString(
+      Files.readString(Path.of("src/test/resources/lsp/server-capabilities.json")));
+    assertThat(actual).isEqualTo(expected);
   }
 
   @Test

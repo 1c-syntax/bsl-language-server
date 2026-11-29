@@ -45,7 +45,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Test to ensure DiagnosticMetadataMapDeserializer handles all DiagnosticMetadata annotation fields
  */
-
 class DiagnosticMetadataMapDeserializerTest {
 
   /**

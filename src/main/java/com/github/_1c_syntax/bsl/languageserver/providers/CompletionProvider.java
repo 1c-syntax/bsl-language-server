@@ -46,13 +46,13 @@ import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
-import com.github._1c_syntax.bsl.languageserver.types.index.EventContractsIndex;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex;
 import com.github._1c_syntax.bsl.languageserver.types.registry.EventHandlerResolver;
 import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvider;
 import com.github._1c_syntax.bsl.languageserver.types.scope.UseDirectiveScanner;
 import com.github._1c_syntax.bsl.languageserver.utils.FuzzyMatcher;
 import com.github._1c_syntax.bsl.languageserver.utils.Keywords;
+import com.github._1c_syntax.bsl.languageserver.utils.LspPayloads;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import com.github._1c_syntax.bsl.parser.description.TypeDescription;
 import com.github._1c_syntax.bsl.support.CompatibilityMode;
@@ -142,7 +142,6 @@ public final class CompletionProvider {
   private final CompilationContextResolver compilationContexts;
   private final CompletionMethodHintRenderer completionMethodHintRenderer;
   private final GlobalScopeProvider globalScopeProvider;
-  private final EventContractsIndex eventContractsIndex;
   private final OScriptLibraryIndex oScriptLibraryIndex;
   private final LanguageServerConfiguration configuration;
   private final ClientCapabilitiesHolder clientCapabilitiesHolder;
@@ -464,17 +463,7 @@ public final class CompletionProvider {
    */
   @Nullable
   public CompletionData extractData(CompletionItem item) {
-    var rawData = item.getData();
-    if (rawData == null) {
-      return null;
-    }
-    if (rawData instanceof CompletionData completionData) {
-      return completionData;
-    }
-    if (rawData instanceof Map<?, ?>) {
-      return jsonMapper.convertValue(rawData, CompletionData.class);
-    }
-    return jsonMapper.readValue(rawData.toString(), CompletionData.class);
+    return LspPayloads.read(jsonMapper, item.getData(), CompletionData.class);
   }
 
   private List<CompletionItem> dotCompletion(DocumentContext documentContext, Position position,
@@ -642,42 +631,13 @@ public final class CompletionProvider {
 
   @Nullable
   private static DotCompletionInfo dotCompletionInfo(DocumentContext documentContext, Position position) {
-    try {
-      var lines = documentContext.getContentList();
-      if (position.getLine() >= lines.length) {
-        return null;
-      }
-      var line = lines[position.getLine()];
-      var col = Math.min(position.getCharacter(), line.length());
-      var i = col;
-      while (i > 0 && isIdentChar(line.charAt(i - 1))) {
-        i--;
-      }
-      if (i == 0 || line.charAt(i - 1) != '.') {
-        return null;
-      }
-      return new DotCompletionInfo(line.substring(i, col));
-    } catch (Exception e) {
-      return null;
-    }
+    var lineInfo = currentLineInfo(documentContext, position);
+    return lineInfo != null && lineInfo.afterDot() ? new DotCompletionInfo(lineInfo.prefix()) : null;
   }
 
   private record DotCompletionInfo(String prefix) {
   }
 
-  /**
-   * Метод, в области видимости которого находится {@code position}.
-   *
-   * @return метод, содержащий позицию; {@code empty}, если позиция вне
-   * какого-либо метода (уровень модуля).
-   */
-  private static Optional<MethodSymbol> enclosingMethod(DocumentContext documentContext, Position position) {
-    var symbol = documentContext.getSymbolTree().getSymbolAtPosition(position);
-    if (symbol instanceof MethodSymbol method) {
-      return Optional.of(method);
-    }
-    return symbol.getRootParent(MethodSymbol.class).map(MethodSymbol.class::cast);
-  }
 
   /**
    * Переменная не должна попадать в no-dot completion, если она вне текущей
@@ -750,7 +710,7 @@ public final class CompletionProvider {
     // только на уровне модуля (курсор вне тела метода): внутри чужого метода вставка нового
     // объявления процедуры/функции была бы синтаксически некорректной (аналог «override method»
     // в других IDE, но для обработчиков платформенных событий 1С).
-    if (enclosingMethod(documentContext, position).isEmpty()) {
+    if (documentContext.getSymbolTree().getMethodSymbolAtPosition(position).isEmpty()) {
       collectEventHandlerStubs(documentContext, prefix, target, items);
     }
 
@@ -828,7 +788,9 @@ public final class CompletionProvider {
     // по primary-имени через seenFn.
     var seenFn = new HashSet<String>();
     for (var fn : globalScopeProvider.globalFunctions(query.fileType())) {
-      if (!seenFn.add(fn.name())) {
+      // Недоступную в целевой версии функцию не предлагаем — как и члены через точку:
+      // её вызов помечает UnavailableMemberCall
+      if (!seenFn.add(fn.name()) || PlatformMemberVersions.isUnavailable(fn.metadata(), target)) {
         continue;
       }
       var displayName = fn.displayName(query.language());
@@ -876,7 +838,7 @@ public final class CompletionProvider {
     // курсор); переменные и параметры ДРУГИХ методов документа не видны здесь и
     // не должны предлагаться (см. VariableSymbol.getScope()).
     var moduleSymbol = query.document().getSymbolTree().getModule();
-    var enclosingMethod = enclosingMethod(query.document(), query.position());
+    var enclosingMethod = query.document().getSymbolTree().getMethodSymbolAtPosition(query.position());
     // Видимая переменная перекрывает только self-свойство: переменные и методы
     // живут в разных пространствах имён, поэтому ключ дедупликации несёт вид члена.
     for (var variable : query.document().getSymbolTree().getVariables()) {
@@ -929,12 +891,12 @@ public final class CompletionProvider {
 
   /**
    * Заглушки ещё не объявленных обработчиков платформенных событий owner-типа модуля:
-   * контракты берём из {@link EventContractsIndex}, отсеиваем уже объявленные в модуле
+   * контракты берём из {@link EventHandlerResolver#allEvents}, отсеиваем уже объявленные в модуле
    * методы и недоступные по target-совместимости. Ранжируются в {@link #BUCKET_EVENT_STUB}.
    */
   private void collectEventHandlerStubs(DocumentContext documentContext, String prefix,
                                         CompatibilityMode target, List<CompletionItem> items) {
-    var contracts = eventContractsIndex.getAllContracts(documentContext);
+    var contracts = eventHandlerResolver.allEvents(documentContext);
     if (contracts.isEmpty()) {
       return;
     }
@@ -1079,7 +1041,7 @@ public final class CompletionProvider {
    * свойство, коллекция, общий модуль) → {@code Variable}.
    */
   private CompletionItemKind completionKindForGlobalProperty(MemberDescriptor member, FileType fileType) {
-    var valueType = member.returnTypes().refs().stream().findFirst().orElse(TypeRef.UNKNOWN);
+    var valueType = member.returnType();
     if (typeService.isEnumType(valueType, fileType)) {
       return CompletionItemKind.Enum;
     }
@@ -1108,27 +1070,38 @@ public final class CompletionProvider {
 
   private static boolean isAfterNew(String line, int prefixStart) {
     var head = line.substring(0, Math.max(0, prefixStart)).stripTrailing().toLowerCase(Locale.ROOT);
-    return head.endsWith("новый") || head.endsWith("new");
+    return endsWithWord(head, Keywords.NEW.getRu()) || endsWithWord(head, Keywords.NEW.getEn());
   }
 
+  /** Кончается ли текст отдельным словом {@code word}: перед ним не часть идентификатора. */
+  private static boolean endsWithWord(String lowerText, String word) {
+    var lowerWord = word.toLowerCase(Locale.ROOT);
+    if (!lowerText.endsWith(lowerWord)) {
+      return false;
+    }
+    var before = lowerText.length() - lowerWord.length() - 1;
+    return before < 0 || !isIdentChar(lowerText.charAt(before));
+  }
+
+  /**
+   * Строка под курсором и набираемый идентификатор перед ним. Текста у документа может не быть
+   * (документ закрыт и освобождён) — тогда исключение уходит выше и запрос отвечает «содержимое
+   * изменилось», как и прочие.
+   */
   @Nullable
   private static LineInfo currentLineInfo(DocumentContext documentContext, Position position) {
-    try {
-      var lines = documentContext.getContentList();
-      if (position.getLine() >= lines.length) {
-        return null;
-      }
-      var line = lines[position.getLine()];
-      var col = Math.min(position.getCharacter(), line.length());
-      var start = col;
-      while (start > 0 && isIdentChar(line.charAt(start - 1))) {
-        start--;
-      }
-      var prefix = line.substring(start, col);
-      return new LineInfo(line, col, prefix);
-    } catch (Exception e) {
+    var lines = documentContext.getContentList();
+    if (position.getLine() >= lines.length) {
       return null;
     }
+    var line = lines[position.getLine()];
+    var col = Math.min(position.getCharacter(), line.length());
+    var start = col;
+    while (start > 0 && isIdentChar(line.charAt(start - 1))) {
+      start--;
+    }
+    var prefix = line.substring(start, col);
+    return new LineInfo(line, col, prefix);
   }
 
   private static boolean isIdentChar(char c) {
@@ -1136,25 +1109,15 @@ public final class CompletionProvider {
   }
 
   private record LineInfo(String line, int cursor, String prefix) {
+    /** Перед набираемым идентификатором — точка: «x.|» и «x.Доб|». */
+    boolean afterDot() {
+      var start = cursor - prefix.length();
+      return start > 0 && line.charAt(start - 1) == '.';
+    }
   }
 
   private static boolean isDotCompletion(DocumentContext documentContext, Position position) {
-    try {
-      var lines = documentContext.getContentList();
-      if (position.getLine() >= lines.length) {
-        return false;
-      }
-      var line = lines[position.getLine()];
-      var col = Math.min(position.getCharacter(), line.length());
-      // dot-completion also when typing prefix after dot: e.g. "x.Доб|" → walk back through ident
-      var i = col;
-      while (i > 0 && isIdentChar(line.charAt(i - 1))) {
-        i--;
-      }
-      return i > 0 && line.charAt(i - 1) == '.';
-    } catch (Exception e) {
-      return false;
-    }
+    return dotCompletionInfo(documentContext, position) != null;
   }
 
   /**
@@ -1327,25 +1290,6 @@ public final class CompletionProvider {
   }
 
   /**
-   * Поведение по конвенции LSP-серверов (TypeScript LS, gopls, rust-analyzer, Pyright):
-   * <ul>
-   *   <li>Метод без параметров — вставляем готовые скобки «{@code Метод()}» и оставляем
-   *       курсор сразу после них: вводить нечего, а signatureHelp поднимать незачем.</li>
-   *   <li>Метод с параметрами и клиент поддерживает {@code completionItem.snippetSupport} —
-   *       вставляем «{@code Метод($0)}» как сниппет: курсор окажется между скобок,
-   *       и сразу даём {@code editor.action.triggerParameterHints}, чтобы клиент
-   *       поднял signatureHelp без дополнительного нажатия.</li>
-   *   <li>Метод с параметрами без {@code snippetSupport} — фолбэк «{@code Метод(}»: символ
-   *       {@code (} тоже trigger character для signatureHelp
-   *       ({@link com.github._1c_syntax.bsl.languageserver.lsp.BSLLanguageServer}),
-   *       но закрывающую скобку пользователь поставит сам.</li>
-   * </ul>
-   *
-   * @param hasParameters есть ли у вызываемого хотя бы один параметр. Когда данных о
-   *                      сигнатуре нет либо перегрузок несколько — передаётся {@code true},
-   *                      чтобы сохранить поведение с курсором между скобок.
-   */
-  /**
    * Строит completion-item платформенного класса в позиции после {@code Новый}.
    * Курсор оставляем между скобок, если у конструктора есть параметры либо
    * перегрузок несколько; для единственного беспараметрового конструктора —
@@ -1405,6 +1349,25 @@ public final class CompletionProvider {
     applyDetail(item, formatParameterList(constructors.get(0), scriptVariant), "");
   }
 
+  /**
+   * Поведение по конвенции LSP-серверов (TypeScript LS, gopls, rust-analyzer, Pyright):
+   * <ul>
+   *   <li>Метод без параметров — вставляем готовые скобки «{@code Метод()}» и оставляем
+   *       курсор сразу после них: вводить нечего, а signatureHelp поднимать незачем.</li>
+   *   <li>Метод с параметрами и клиент поддерживает {@code completionItem.snippetSupport} —
+   *       вставляем «{@code Метод($0)}» как сниппет: курсор окажется между скобок,
+   *       и сразу даём {@code editor.action.triggerParameterHints}, чтобы клиент
+   *       поднял signatureHelp без дополнительного нажатия.</li>
+   *   <li>Метод с параметрами без {@code snippetSupport} — фолбэк «{@code Метод(}»: символ
+   *       {@code (} тоже trigger character для signatureHelp
+   *       ({@link com.github._1c_syntax.bsl.languageserver.lsp.BSLLanguageServer}),
+   *       но закрывающую скобку пользователь поставит сам.</li>
+   * </ul>
+   *
+   * @param hasParameters есть ли у вызываемого хотя бы один параметр. Когда данных о
+   *                      сигнатуре нет либо перегрузок несколько — передаётся {@code true},
+   *                      чтобы сохранить поведение с курсором между скобок.
+   */
   private void applyCallableInsertText(CompletionItem item, String name, boolean hasParameters) {
     if (!hasParameters) {
       item.setInsertText(name + "()");
@@ -1574,18 +1537,7 @@ public final class CompletionProvider {
    * @return имена через «{@code  | }»; пустая строка, если показывать нечего.
    */
   private String formatTypeNames(TypeSet types, Language scriptVariant) {
-    var refs = types.refs();
-    if (refs.isEmpty()) {
-      return "";
-    }
-    if (refs.size() == 1) {
-      return formatTypeName(refs.iterator().next(), scriptVariant);
-    }
-    return refs.stream()
-      .map(ref -> formatTypeName(ref, scriptVariant))
-      .filter(name -> !name.isEmpty())
-      .distinct()
-      .collect(Collectors.joining(" | "));
+    return types.label(ref -> formatTypeName(ref, scriptVariant));
   }
 
   /**

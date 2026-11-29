@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,39 +32,40 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Возврат, без объявления.
  */
 @CleanupContextBeforeClassAndAfterClass
-class ReturnTypeInferenceTest extends AbstractServerContextAwareTest {
+class ReturnTypeInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  ReturnTypeInferenceTest() {
+    super("./src/test/resources/types/ReturnTypeInference.bsl");
+  }
 
   @Test
   void numberReturnType() {
     var t = at("Ч = ВернутьЧисло()", "Ч = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void stringReturnType() {
     var t = at("С1 = ВернутьСтроку()", "С1 = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void booleanReturnType() {
     var t = at("Б = ВернутьБулево()", "Б = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void arrayReturnType() {
     var t = at("М = ВернутьМассив()", "М = ".length());
-    assertThat(qnames(t)).contains("Массив");
+    assertThat(qualifiedNames(t)).contains("Массив");
   }
 
   @Test
   void structureReturnType() {
     var t = at("Стр = ВернутьСтруктуру()", "Стр = ".length());
-    assertThat(qnames(t)).contains("Структура");
+    assertThat(qualifiedNames(t)).contains("Структура");
   }
 
   @Test
@@ -83,25 +79,5 @@ class ReturnTypeInferenceTest extends AbstractServerContextAwareTest {
     // БезЯвногоТипа без объявления возврата — supplier должен пройти.
     var t = at("Бт = БезЯвногоТипа()", "Бт = ".length());
     assertThat(t).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/ReturnTypeInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

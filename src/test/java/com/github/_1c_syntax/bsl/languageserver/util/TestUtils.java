@@ -24,9 +24,12 @@ package com.github._1c_syntax.bsl.languageserver.util;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.SneakyThrows;
 import org.apache.commons.io.FileUtils;
+import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.jspecify.annotations.Nullable;
@@ -35,6 +38,7 @@ import java.io.File;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 
 public class TestUtils {
 
@@ -192,6 +196,95 @@ public class TestUtils {
 
   public static TextDocumentIdentifier getTextDocumentIdentifier(URI uri) {
     return new TextDocumentIdentifier(uri.toString());
+  }
+
+  /**
+   * Полные имена типов набора в его порядке — удобная форма для сравнения в проверках.
+   *
+   * @param types набор типов
+   * @return {@link TypeRef#qualifiedName()} каждого типа набора
+   */
+  public static List<String> qualifiedNames(TypeSet types) {
+    return types.refs().stream().map(TypeRef::qualifiedName).toList();
+  }
+
+  /**
+   * Позиция символа, отстоящего на {@code offsetInMarker} от начала первого вхождения
+   * {@code marker} в текст документа.
+   *
+   * @param documentContext документ
+   * @param marker          фрагмент текста, который должен встречаться в документе
+   * @param offsetInMarker  смещение от начала фрагмента, в символах
+   * @return позиция в документе
+   * @throws AssertionError если фрагмента в документе нет
+   */
+  public static Position positionOf(DocumentContext documentContext, String marker, int offsetInMarker) {
+    return positionOf(documentContext.getContent(), marker, offsetInMarker);
+  }
+
+  /**
+   * Позиция символа, отстоящего на {@code offsetInMarker} от начала первого вхождения
+   * {@code marker} в {@code content}.
+   *
+   * @param content        текст
+   * @param marker         фрагмент текста, который должен встречаться в {@code content}
+   * @param offsetInMarker смещение от начала фрагмента, в символах
+   * @return позиция в тексте
+   * @throws AssertionError если фрагмента в тексте нет
+   */
+  public static Position positionOf(String content, String marker, int offsetInMarker) {
+    var markerStart = content.indexOf(marker);
+    if (markerStart < 0) {
+      throw new AssertionError("Фрагмент не найден в тексте: " + marker);
+    }
+    return positionAt(content, markerStart + offsetInMarker);
+  }
+
+  /**
+   * Позиция символа с абсолютным смещением {@code offset} в {@code content}.
+   *
+   * @param content текст
+   * @param offset  смещение от начала текста, в символах; {@code content.length()} — позиция за
+   *                последним символом
+   * @return позиция в тексте
+   */
+  public static Position positionAt(String content, int offset) {
+    var line = (int) content.substring(0, offset).chars().filter(ch -> ch == '\n').count();
+    var lineStart = content.lastIndexOf('\n', offset - 1) + 1;
+    return new Position(line, offset - lineStart);
+  }
+
+  /**
+   * Позиция последнего сегмента цепочки в правой части первого присваивания
+   * {@code <assignedVar> = …;}: сразу за последней точкой правой части, а если точек нет — её
+   * начало. Точки внутри строковых литералов не считаются: в
+   * {@code ПолучитьФорму("Документ.Д1.Форма.Ф")} каретка иначе попала бы внутрь аргумента.
+   *
+   * @param content     текст
+   * @param assignedVar имя переменной слева от {@code =}
+   * @return позиция в тексте
+   * @throws AssertionError если присваивания {@code <assignedVar> = } в тексте нет
+   */
+  public static Position positionOfLastSegmentOfRhs(String content, String assignedVar) {
+    var marker = assignedVar + " = ";
+    var markerStart = content.indexOf(marker);
+    if (markerStart < 0) {
+      throw new AssertionError("Присваивание не найдено в тексте: " + marker);
+    }
+    var rhsStart = markerStart + marker.length();
+    var statementEnd = content.indexOf(';', rhsStart);
+    var rhsEnd = statementEnd < 0 ? content.length() : statementEnd;
+    var caret = rhsStart;
+    var inLiteral = false;
+    for (var i = rhsStart; i < rhsEnd; i++) {
+      var c = content.charAt(i);
+      if (c == '"') {
+        inLiteral = !inLiteral;
+      } else if (c == '.' && !inLiteral) {
+        caret = i + 1;
+      }
+    }
+    return positionAt(content, caret);
   }
 
 }

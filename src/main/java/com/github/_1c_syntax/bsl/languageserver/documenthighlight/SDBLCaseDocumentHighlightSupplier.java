@@ -28,9 +28,7 @@ import com.github._1c_syntax.bsl.parser.SDBLLexer;
 import com.github._1c_syntax.bsl.parser.SDBLParser;
 import org.eclipse.lsp4j.DocumentHighlight;
 import org.eclipse.lsp4j.DocumentHighlightParams;
-import org.eclipse.lsp4j.Position;
 import java.util.Optional;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -68,13 +66,12 @@ public class SDBLCaseDocumentHighlightSupplier extends AbstractSDBLDocumentHighl
 
     // Ищем caseExpression в AST запроса
     var ast = info.tokenizer().getAst();
-    var caseExpression = findCaseExpressionAtPosition(ast, position);
-
-    if (caseExpression == null) {
-      return Collections.emptyList();
-    }
-
-    return highlightCaseExpression(caseExpression);
+    // По найденному токену, а не по курсору: курсор может стоять сразу за «КОНЕЦ», за концом
+    // выражения.
+    return Trees.findInnermostEnclosing(ast, Ranges.create(info.token()).getStart(),
+        SDBLParser.CaseExpressionContext.class)
+      .map(this::highlightCaseExpression)
+      .orElse(Collections.emptyList());
   }
 
   private boolean isCaseKeyword(int tokenType) {
@@ -83,52 +80,6 @@ public class SDBLCaseDocumentHighlightSupplier extends AbstractSDBLDocumentHighl
       || tokenType == SDBLLexer.THEN
       || tokenType == SDBLLexer.ELSE
       || tokenType == SDBLLexer.END;
-  }
-
-  private SDBLParser.@Nullable CaseExpressionContext findCaseExpressionAtPosition(
-    SDBLParser.QueryPackageContext ast, Position position) {
-
-    var caseExpressions = Trees.findAllRuleNodes(ast, SDBLParser.RULE_caseExpression);
-    for (var ctx : caseExpressions) {
-      if (ctx instanceof SDBLParser.CaseExpressionContext caseCtx && Ranges.containsPosition(caseCtx, position)) {
-        // Проверяем, нет ли вложенного caseExpression, который тоже содержит позицию
-        var nestedCase = findNestedCaseAtPosition(caseCtx, position);
-        return nestedCase != null ? nestedCase : caseCtx;
-      }
-    }
-    return null;
-  }
-
-  private SDBLParser.@Nullable CaseExpressionContext findNestedCaseAtPosition(
-    SDBLParser.CaseExpressionContext parentCase, Position position) {
-
-    // Ищем вложенные CASE внутри caseBranch
-    for (var branch : parentCase.caseBranch()) {
-      var nestedCases = Trees.findAllRuleNodes(branch, SDBLParser.RULE_caseExpression);
-      for (var ctx : nestedCases) {
-        if (ctx instanceof SDBLParser.CaseExpressionContext nestedCaseCtx
-          && Ranges.containsPosition(nestedCaseCtx, position)) {
-          // Рекурсивно проверяем ещё более глубокие вложенности
-          var deeper = findNestedCaseAtPosition(nestedCaseCtx, position);
-          return deeper != null ? deeper : nestedCaseCtx;
-        }
-      }
-    }
-
-    // Проверяем elseExp (логическое выражение в ELSE)
-    var elseExp = parentCase.elseExp;
-    if (elseExp != null) {
-      var nestedCases = Trees.findAllRuleNodes(elseExp, SDBLParser.RULE_caseExpression);
-      for (var ctx : nestedCases) {
-        if (ctx instanceof SDBLParser.CaseExpressionContext nestedCaseCtx
-          && Ranges.containsPosition(nestedCaseCtx, position)) {
-          var deeper = findNestedCaseAtPosition(nestedCaseCtx, position);
-          return deeper != null ? deeper : nestedCaseCtx;
-        }
-      }
-    }
-
-    return null;
   }
 
   private List<DocumentHighlight> highlightCaseExpression(SDBLParser.CaseExpressionContext caseCtx) {

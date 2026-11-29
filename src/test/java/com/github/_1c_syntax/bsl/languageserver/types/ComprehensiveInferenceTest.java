@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,17 +32,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * подталкивает coverage в ExpressionTypeInferencer и PlatformMethodCallInlayHintCollector.
  */
 @CleanupContextBeforeClassAndAfterClass
-class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
+class ComprehensiveInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  ComprehensiveInferenceTest() {
+    super("./src/test/resources/types/ComprehensiveInference.bsl");
+  }
 
   @Test
   void fixedStructureFromStructureGetsBaseType() {
     var types = at("ФиксСтр = Новый ФиксированнаяСтруктура(Стр1)",
       "ФиксСтр = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("ФиксированнаяСтруктура", "FixedStructure");
+    assertThat(qualifiedNames(types)).containsAnyOf("ФиксированнаяСтруктура", "FixedStructure");
   }
 
   @Test
@@ -55,7 +51,7 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
     var types = at("ФиксСоо = Новый ФиксированноеСоответствие(Со1)",
       "ФиксСоо = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("ФиксированноеСоответствие", "FixedMap");
+    assertThat(qualifiedNames(types)).containsAnyOf("ФиксированноеСоответствие", "FixedMap");
   }
 
   @Test
@@ -63,14 +59,14 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
     var types = at("ФиксМасс = Новый ФиксированныйМассив(Новый Массив(1, 2))",
       "ФиксМасс = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("ФиксированныйМассив", "FixedArray");
+    assertThat(qualifiedNames(types)).containsAnyOf("ФиксированныйМассив", "FixedArray");
   }
 
   @Test
   void dateConstructorTypedAsDate() {
     var types = at("Д1 = Новый Дата(2020, 1, 1)", "Д1 = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("Дата", "Date");
+    assertThat(qualifiedNames(types)).containsAnyOf("Дата", "Date");
   }
 
   @Test
@@ -78,26 +74,6 @@ class ComprehensiveInferenceTest extends AbstractServerContextAwareTest {
     var types = at("УИД1 = Новый УникальныйИдентификатор",
       "УИД1 = ".length());
 
-    assertThat(qnames(types)).containsAnyOf("УникальныйИдентификатор", "UUID");
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/ComprehensiveInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
+    assertThat(qualifiedNames(types)).containsAnyOf("УникальныйИдентификатор", "UUID");
   }
 }

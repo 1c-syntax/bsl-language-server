@@ -23,9 +23,8 @@ package com.github._1c_syntax.bsl.languageserver.context;
 
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +43,7 @@ import java.util.function.BiFunction;
  * Дополнительно класс предоставляет барьер {@link #awaitLatest()}, позволяющий клиентским потокам дождаться
  * применения всех поставленных изменений и тем самым читать консистентное состояние документа.
  */
+@Slf4j
 public final class DocumentChangeExecutor {
 
   @FunctionalInterface
@@ -51,7 +51,6 @@ public final class DocumentChangeExecutor {
     void onChange(DocumentContext documentContext, String newContent, int version);
   }
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(DocumentChangeExecutor.class);
 
   private final DocumentContext documentContext;
   private final PriorityBlockingQueue<ChangeTask> queue = new PriorityBlockingQueue<>();

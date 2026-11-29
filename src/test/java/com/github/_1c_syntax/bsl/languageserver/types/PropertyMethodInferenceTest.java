@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceResolver;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
@@ -443,8 +444,6 @@ class PropertyMethodInferenceTest extends AbstractServerContextAwareTest {
     var markerIdx = content.indexOf(marker);
     assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
     var caret = markerIdx + marker.length();
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return new Position(line, caret - lineStart);
+    return TestUtils.positionAt(content, caret);
   }
 }

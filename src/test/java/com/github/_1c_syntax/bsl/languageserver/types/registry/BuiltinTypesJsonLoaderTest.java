@@ -27,13 +27,13 @@ import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
-import com.github._1c_syntax.bsl.languageserver.types.registry.TypePackProvider.TypeDecl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -173,10 +173,10 @@ class BuiltinTypesJsonLoaderTest {
     var resourceAddress = member(httpRequest, "АдресРесурса");
 
     // then
-    assertThat(typeNames(headers.returnTypes()))
+    assertThat(qualifiedNames(headers.returnTypes()))
       .as("Заголовки имеют тип Соответствие")
       .containsExactly("Соответствие");
-    assertThat(typeNames(resourceAddress.returnTypes())).containsExactly("Строка");
+    assertThat(qualifiedNames(resourceAddress.returnTypes())).containsExactly("Строка");
   }
 
   @Test
@@ -208,7 +208,7 @@ class BuiltinTypesJsonLoaderTest {
     var getBodyAsStream = member(httpRequest, "ПолучитьТелоКакПоток");
 
     // then — ПолучитьТелоКакПоток возвращает Поток
-    assertThat(typeNames(getBodyAsStream.returnTypes())).containsExactly("Поток");
+    assertThat(qualifiedNames(getBodyAsStream.returnTypes())).containsExactly("Поток");
   }
 
   @Test
@@ -222,7 +222,7 @@ class BuiltinTypesJsonLoaderTest {
 
     // then
     assertThat(firstParam.name()).isEqualTo("Ключ");
-    assertThat(typeNames(firstParam.types())).containsExactly("Строка");
+    assertThat(qualifiedNames(firstParam.types())).containsExactly("Строка");
   }
 
   @Test
@@ -234,7 +234,7 @@ class BuiltinTypesJsonLoaderTest {
     var find = member(table, "Найти");
 
     // then
-    assertThat(typeNames(find.returnTypes()))
+    assertThat(qualifiedNames(find.returnTypes()))
       .containsExactlyInAnyOrder("СтрокаТаблицыЗначений", "Неопределено");
   }
 
@@ -267,7 +267,7 @@ class BuiltinTypesJsonLoaderTest {
     assertThat(errorCategory.name().en()).isEqualTo("ErrorCategory");
     assertThat(errorCategory.members()).hasSize(28);
     assertThat(networkError.matches("NetworkError")).as("значение находится по en-имени").isTrue();
-    assertThat(typeNames(networkError.returnTypes())).containsExactly("КатегорияОшибки");
+    assertThat(qualifiedNames(networkError.returnTypes())).containsExactly("КатегорияОшибки");
     assertThat(networkError.metadata().sinceVersion()).isEqualTo("8.3.17");
   }
 
@@ -336,9 +336,5 @@ class BuiltinTypesJsonLoaderTest {
       .filter(m -> m.matches(name))
       .findFirst()
       .orElseThrow();
-  }
-
-  private static List<String> typeNames(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
   }
 }

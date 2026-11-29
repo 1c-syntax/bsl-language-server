@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -38,10 +33,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link com.github._1c_syntax.bsl.languageserver.types.inferencer.ExpressionTypeInferencer}.
  */
 @CleanupContextBeforeClassAndAfterClass
-class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
+class GlobalScopeInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  GlobalScopeInferenceTest() {
+    super("./src/test/resources/types/GlobalScopeInference.bsl");
+  }
 
   @Test
   void classNameIdentifierIsNotInferredAsClassInstance() {
@@ -68,7 +64,7 @@ class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
   void doubleUnaryMinusIsNumber() {
     var types = at("ДвойнойМинус = --10", "ДвойнойМинус = ".length());
 
-    assertThat(qnames(types)).containsExactly("Число");
+    assertThat(qualifiedNames(types)).containsExactly("Число");
   }
 
   @Test
@@ -95,20 +91,20 @@ class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
   @Test
   void datePlusNumberIsDate() {
     var types = at("ДатаПлюсЧисло = '20200101' + 3600", "ДатаПлюсЧисло = ".length());
-    assertThat(qnames(types)).containsExactly("Дата");
+    assertThat(qualifiedNames(types)).containsExactly("Дата");
   }
 
   @Test
   void stringComparisonIsBoolean() {
     var types = at("СравнСтрок = \"abc\" = \"abc\"", "СравнСтрок = ".length());
-    assertThat(qnames(types)).containsExactly("Булево");
+    assertThat(qualifiedNames(types)).containsExactly("Булево");
   }
 
   @Test
   void nestedLogicalIsBoolean() {
     var types = at("СложноеЛог = (1 > 0) И (Истина ИЛИ Ложь)",
       "СложноеЛог = ".length());
-    assertThat(qnames(types)).containsExactly("Булево");
+    assertThat(qualifiedNames(types)).containsExactly("Булево");
   }
 
   @Test
@@ -116,28 +112,8 @@ class GlobalScopeInferenceTest extends AbstractServerContextAwareTest {
     // `?(Истина, "string", 42)` → union(Строка, Число).
     var types = at("Тернарный = ?(Истина, \"string\", 42)", "Тернарный = ".length());
 
-    assertThat(qnames(types))
+    assertThat(qualifiedNames(types))
       .as("Тернарный возвращает union обеих веток")
       .containsExactlyInAnyOrder("Строка", "Число");
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/GlobalScopeInference.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

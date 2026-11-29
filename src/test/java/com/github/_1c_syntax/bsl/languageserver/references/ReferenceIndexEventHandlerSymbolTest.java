@@ -65,13 +65,7 @@ class ReferenceIndexEventHandlerSymbolTest extends AbstractServerContextAwareTes
 
   @BeforeEach
   void resetResolver() {
-    EventHandlerResolverStubs.delegateEventHandlersOfToIsEventHandler(eventHandlerResolver);
-    when(eventHandlerResolver.lookupContract(ArgumentMatchers.any(), ArgumentMatchers.anyString()))
-      .thenReturn(Optional.empty());
-    // Классификация метода в EventMethodSymbol идёт через isEventHandler; у мок-бина делегируем
-    // в lookupContract (как в реальном бине), чтобы тест задавал только lookupContract.
-    when(eventHandlerResolver.isEventHandler(ArgumentMatchers.any(), ArgumentMatchers.anyString()))
-      .thenAnswer(inv -> eventHandlerResolver.lookupContract(inv.getArgument(0), inv.getArgument(1)).isPresent());
+    EventHandlerResolverStubs.eventHandlersAreMethodsWithContract(eventHandlerResolver);
   }
 
   @Test

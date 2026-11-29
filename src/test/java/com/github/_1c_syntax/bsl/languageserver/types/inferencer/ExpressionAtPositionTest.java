@@ -21,7 +21,6 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContentUnavailableException;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Position;
@@ -31,7 +30,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import java.net.URI;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,9 +97,7 @@ class ExpressionAtPositionTest {
                 """;
     var dc = TestUtils.getDocumentContext(content);
     int iteratorOffset = content.indexOf("Элемент");
-    int line = content.substring(0, iteratorOffset).split("\n").length - 1;
-    int lineStart = content.lastIndexOf('\n', iteratorOffset) + 1;
-    var position = new Position(line, iteratorOffset - lineStart + 1);
+    var position = TestUtils.positionAt(content, iteratorOffset + 1);
 
     // when
     var forEach = ExpressionAtPosition.findForEachBindingAt(dc, position);
@@ -245,12 +242,11 @@ class ExpressionAtPositionTest {
 
   @Test
   void allLookupsReturnEmptyWhenAstUnavailable() {
-    // given — документ без текста: getAst() кидает DocumentContentUnavailableException
-    // (например, документ ещё не открыт/не прочитан).
+    // given — документ без текста (например, ещё не открыт или уже закрыт): дерева разбора нет.
     var dc = mock(DocumentContext.class);
-    when(dc.getAst()).thenThrow(new DocumentContentUnavailableException(URI.create("file:///test.bsl")));
+    when(dc.findAst()).thenReturn(Optional.empty());
 
-    // when / then — все точки входа безопасно возвращают пусто (safeGetAst → null).
+    // when / then — все точки входа безопасно возвращают пусто.
     var position = new Position(0, 0);
     assertThat(ExpressionAtPosition.findExpressionContext(dc, position)).isEmpty();
     assertThat(ExpressionAtPosition.findComplexIdentifierContext(dc, position)).isEmpty();

@@ -352,8 +352,7 @@ public abstract class AbstractMagicValueDiagnostic extends AbstractVisitorDiagno
     if ("Соответствие".equalsIgnoreCase(typeName) || "Map".equalsIgnoreCase(typeName)) {
       return Optional.of(true);
     }
-    if ("Структура".equalsIgnoreCase(typeName) || "Structure".equalsIgnoreCase(typeName)
-      || "ФиксированнаяСтруктура".equalsIgnoreCase(typeName) || "FixedStructure".equalsIgnoreCase(typeName)) {
+    if (DiagnosticHelper.isStructureType(typeName) || DiagnosticHelper.isFixedStructureType(typeName)) {
       return Optional.of(false);
     }
     return Optional.empty();

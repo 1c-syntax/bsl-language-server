@@ -22,9 +22,6 @@
 package com.github._1c_syntax.bsl.languageserver.diagnostics.typo;
 
 import com.github._1c_syntax.bsl.languageserver.infrastructure.EhcacheRegistrar;
-import org.ehcache.config.CacheConfiguration;
-import org.ehcache.config.builders.CacheConfigurationBuilder;
-import org.ehcache.config.builders.ResourcePoolsBuilder;
 import org.springframework.stereotype.Component;
 
 /**
@@ -49,12 +46,5 @@ public class TypoCacheRegistrar implements EhcacheRegistrar {
   @Override
   public Class<?> valueType() {
     return WordStatus.class;
-  }
-
-  @Override
-  public CacheConfiguration<String, WordStatus> configuration(ResourcePoolsBuilder resourcePools) {
-    return CacheConfigurationBuilder
-      .newCacheConfigurationBuilder(String.class, WordStatus.class, resourcePools)
-      .build();
   }
 }

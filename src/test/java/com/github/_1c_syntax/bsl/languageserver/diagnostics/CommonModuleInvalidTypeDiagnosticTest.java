@@ -21,41 +21,26 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import com.github._1c_syntax.bsl.mdo.CommonModule;
-import com.github._1c_syntax.utils.Absolute;
-import lombok.SneakyThrows;
-import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 @CleanupContextBeforeClassAndAfterEachTestMethod
-class CommonModuleInvalidTypeDiagnosticTest extends AbstractDiagnosticTest<CommonModuleInvalidTypeDiagnostic> {
+class CommonModuleInvalidTypeDiagnosticTest extends AbstractCommonModuleDiagnosticTest<CommonModuleInvalidTypeDiagnostic> {
   CommonModuleInvalidTypeDiagnosticTest() {
     super(CommonModuleInvalidTypeDiagnostic.class);
   }
 
-  private CommonModule module;
-  private DocumentContext documentContext;
-
-  private static final String PATH_TO_METADATA = "src/test/resources/metadata/designer";
-  private static final String PATH_TO_MODULE_FILE = "src/test/resources/metadata/designer/CommonModules/ПервыйОбщийМодуль/Ext/Module.bsl";
-
   @Test
   void testUnknown() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("СОшибкой");
@@ -79,7 +64,7 @@ class CommonModuleInvalidTypeDiagnosticTest extends AbstractDiagnosticTest<Commo
   @Test
   void testClientServer() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ПростоКлиентСервер");
@@ -100,7 +85,7 @@ class CommonModuleInvalidTypeDiagnosticTest extends AbstractDiagnosticTest<Commo
   @Test
   void testServerCall() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ПростоВызовСервера");
@@ -122,7 +107,7 @@ class CommonModuleInvalidTypeDiagnosticTest extends AbstractDiagnosticTest<Commo
   @Test
   void testServer() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ПростоСервер");
@@ -144,7 +129,7 @@ class CommonModuleInvalidTypeDiagnosticTest extends AbstractDiagnosticTest<Commo
   @Test
   void testClient() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ПростоКлиент");
@@ -161,23 +146,6 @@ class CommonModuleInvalidTypeDiagnosticTest extends AbstractDiagnosticTest<Commo
     //then
     assertThat(diagnostics).isEmpty();
 
-  }
-
-  @SneakyThrows
-  void getDocumentContextFromFile() {
-
-    Path path = Absolute.path(PATH_TO_METADATA);
-    Path testFile = Path.of(PATH_TO_MODULE_FILE).toAbsolutePath();
-
-    initServerContext(path);
-    var configuration = context.getConfiguration();
-    documentContext = spy(TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    ));
-
-    module = spy((CommonModule) configuration.findChild(documentContext.getUri()).get());
   }
 }
 

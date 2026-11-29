@@ -31,9 +31,6 @@ import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import me.tongfei.progressbar.ProgressBar;
-import me.tongfei.progressbar.ProgressBarBuilder;
-import me.tongfei.progressbar.ProgressBarStyle;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.DocumentFormattingParams;
 import org.eclipse.lsp4j.FormattingOptions;
@@ -74,7 +71,7 @@ import static picocli.CommandLine.Option;
   aliases = {"-f", "--format"},
   description = "Format files in source directory",
   usageHelpAutoWidth = true,
-  footer = "@|green Copyright(c) 2018-2025|@")
+  footer = CommandHelp.FOOTER)
 @Component
 @RequiredArgsConstructor
 public class FormatCommand implements Callable<Integer> {
@@ -124,28 +121,11 @@ public class FormatCommand implements Callable<Integer> {
     try (var ctx = WorkspaceContextHolder.forUri(srcDir.toUri())) {
       List<File> files = findFilesForFormatting(filePaths);
       if (files.isEmpty()) {
+        LOGGER.error("No BSL/OS files to format in `{}`", srcDirOption);
         return 1;
       }
 
-      if (silentMode) {
-        cliExecutor.submit(() ->
-          files.parallelStream().forEach(this::formatFile)
-        ).get();
-      } else {
-        try (ProgressBar pb = new ProgressBarBuilder()
-          .setTaskName("Formatting files...")
-          .setInitialMax(files.size())
-          .setStyle(ProgressBarStyle.ASCII)
-          .build()) {
-          cliExecutor.submit(() ->
-            files.parallelStream()
-              .forEach((File file) -> {
-                pb.step();
-                formatFile(file);
-              })
-          ).get();
-        }
-      }
+      ParallelFiles.forEach(cliExecutor, files, silentMode, "Formatting files...", this::formatFile);
 
       return 0;
     } catch (ExecutionException e) {

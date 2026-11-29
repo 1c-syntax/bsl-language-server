@@ -115,14 +115,13 @@ public class PlatformMemberHoverBuilder {
     }
     var lang = configuration.getLanguage();
     if (descriptor.kind() == MemberKind.METHOD) {
-      sb.append("```bsl\n");
-      sb.append(descriptor.displayName(lang)).append('(');
+      var signature = new StringBuilder(descriptor.displayName(lang)).append('(');
       if (chosen != null) {
-        sb.append(chosen.parameters().stream()
-          .map(p -> p.displayName(lang))
+        signature.append(chosen.parameters().stream()
+          .map(p -> HoverParameters.name(p, lang))
           .collect(Collectors.joining(", ")));
       }
-      sb.append(')');
+      signature.append(')');
       // Возвращаемый тип: предпочтительно полный union из
       // descriptor.returnTypes() (HBK может декларировать несколько
       // типов в "Тип:" возврата метода). Fallback: chosen.returnType()
@@ -138,23 +137,22 @@ public class PlatformMemberHoverBuilder {
         }
       }
       if (!returnLabel.isEmpty()) {
-        sb.append(": ").append(returnLabel);
+        signature.append(": ").append(returnLabel);
       }
-      sb.append("\n```\n");
+      sb.append(BslCodeBlock.of(signature.toString())).append('\n');
     } else {
-      sb.append("```bsl\n");
-      sb.append(descriptor.displayName(lang));
+      var signature = new StringBuilder(descriptor.displayName(lang));
       // Для свойств тоже отображаем union, если у дескриптора несколько
       // типов (например, composite-реквизит "Строка | Число").
       var propertyLabel = renderTypeSet(descriptor.returnTypes(), lang);
       if (!propertyLabel.isEmpty()) {
-        sb.append(": ").append(propertyLabel);
+        signature.append(": ").append(propertyLabel);
       } else if (descriptor.returnType() != null
         && descriptor.returnType().qualifiedName() != null
         && !descriptor.returnType().qualifiedName().isEmpty()) {
-        sb.append(": ").append(typeRegistry.displayName(descriptor.returnType(), lang));
+        signature.append(": ").append(typeRegistry.displayName(descriptor.returnType(), lang));
       }
-      sb.append("\n```\n");
+      sb.append(BslCodeBlock.of(signature.toString())).append('\n');
       appendOpenStructureFields(sb, descriptor.returnTypes(), lang);
     }
     if (owner != null) {
@@ -195,15 +193,7 @@ public class PlatformMemberHoverBuilder {
     if (chosen != null && !chosen.parameters().isEmpty()) {
       sb.append("\n\n**").append(tr("parameters")).append("**\n");
       for (var p : chosen.parameters()) {
-        HoverParameters.appendNameAndType(sb, p.displayName(lang), renderTypeSet(p.types(), lang), p.optional());
-        if (!p.defaultValue().isBlank()) {
-          sb.append(" _= ").append(p.defaultValue()).append('_');
-        }
-        var pDesc = p.displayDescription(lang);
-        if (pDesc != null && !pDesc.isBlank()) {
-          sb.append(" — ").append(pDesc);
-        }
-        sb.append('\n');
+        HoverParameters.appendParameter(sb, HoverParameters.name(p, lang), renderTypeSet(p.types(), lang), p, lang);
       }
     }
     // Описание возвращаемого значения отдельно не печатается: оно уже входит
@@ -221,7 +211,7 @@ public class PlatformMemberHoverBuilder {
           sb.append("**");
         }
         sb.append('`').append(descriptor.displayName(lang)).append('(')
-          .append(sig.parameters().stream().map(p -> p.displayName(lang)).collect(Collectors.joining(", ")))
+          .append(sig.parameters().stream().map(p -> HoverParameters.name(p, lang)).collect(Collectors.joining(", ")))
           .append(")`");
         // Полный union типов сигнатуры (sig.returnTypes); fallback на
         // descriptor.returnTypes если у сигнатуры пусто (legacy кейс).
@@ -313,13 +303,7 @@ public class PlatformMemberHoverBuilder {
    * union-свойств в одиночном блоке кода hover'а.
    */
   private String renderTypeSet(TypeSet types, Language lang) {
-    if (types == null || types.isEmpty()) {
-      return "";
-    }
-    return types.refs().stream()
-      .map(r -> typeRegistry.displayName(r, lang))
-      .filter(name -> name != null && !name.isEmpty())
-      .collect(Collectors.joining(" | "));
+    return types.label(ref -> typeRegistry.displayName(ref, lang));
   }
 
   @Nullable

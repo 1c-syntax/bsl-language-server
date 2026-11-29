@@ -23,14 +23,22 @@ package com.github._1c_syntax.bsl.languageserver.types.registry;
 
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 
+import java.util.Collection;
+
 /**
- * Маркерный интерфейс провайдеров платформенных типов.
+ * Источник платформенных типов для {@link TypeRegistry}.
  * <p>
  * Несколько реализаций могут существовать одновременно: одна для 1С (через
  * {@code platform-context} / синтакс-помощник установленной платформы), другая
  * для OneScript (JSON синтакс-помощника либо встроенный ресурс).
  */
-public interface PlatformTypesProvider extends TypePackProvider {
+public interface PlatformTypesProvider {
+
+  /**
+   * @return типы, регистрируемые этим provider'ом
+   */
+  Collection<TypeDecl> getTypes();
+
   /**
    * Язык файлов, в которых видимы типы, поставляемые этим провайдером.
    *

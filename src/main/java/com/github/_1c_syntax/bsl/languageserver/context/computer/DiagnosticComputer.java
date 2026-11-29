@@ -33,6 +33,12 @@ import java.util.List;
 public interface DiagnosticComputer {
 
   /**
+   * Источник ({@link Diagnostic#getSource()}) всех диагностик, которые вычисляет сервер: по нему
+   * свои замечания отличают от чужих.
+   */
+  String SOURCE = "bsl-language-server";
+
+  /**
    * Вычислить все диагностики для документа.
    *
    * @param documentContext контекст анализируемого документа

@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,10 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * с несколькими параметрами, висячий комментарий.
  */
 @CleanupContextBeforeClassAndAfterClass
-class InlineTypeCommentsTest extends AbstractServerContextAwareTest {
+class InlineTypeCommentsTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  InlineTypeCommentsTest() {
+    super("./src/test/resources/types/InlineTypeComments.bsl");
+  }
 
   @Test
   void parameterWithInlineStringType() {
@@ -59,26 +55,6 @@ class InlineTypeCommentsTest extends AbstractServerContextAwareTest {
   @Test
   void literalAssignmentTracks() {
     var t = at("ИзЛитерала = \"значение\"", "ИзЛитерала = ".length());
-    assertThat(qnames(t)).contains("Строка");
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/InlineTypeComments.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 }

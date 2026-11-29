@@ -30,8 +30,8 @@ import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import java.util.List;
 import java.util.Optional;
+import static com.github._1c_syntax.bsl.languageserver.documenthighlight.DocumentHighlightAssertions.assertHighlightRange;
 import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 class SDBLCaseDocumentHighlightSupplierTest {
@@ -82,6 +82,23 @@ class SDBLCaseDocumentHighlightSupplierTest {
     assertThat(highlights).hasSize(7);
     assertHighlightRange(highlights, 7, 8, 7, 13);    // ВЫБОР
   }
+  @Test
+  void endKeywordWithCursorRightAfterItHighlightsTheCase() {
+    // given — курсор сразу за «КОНЕЦ» (строка 11, позиция 13), за концом выражения ВЫБОР
+    var documentContext = TestUtils.getDocumentContextFromFile(PATH_TO_FILE);
+    var params = new DocumentHighlightParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(11, 13));
+
+    // when
+    var highlights = supplier.getDocumentHighlight(params, documentContext, Optional.empty());
+
+    // then
+    assertThat(highlights).hasSize(7);
+    assertHighlightRange(highlights, 7, 8, 7, 13);    // ВЫБОР
+    assertHighlightRange(highlights, 11, 8, 11, 13);  // КОНЕЦ
+  }
+
   @Test
   void testWhenKeyword() {
     // given
@@ -179,15 +196,36 @@ class SDBLCaseDocumentHighlightSupplierTest {
       .extracting(DocumentHighlight::getRange)
       .doesNotContain(new Range(new Position(6, 8), new Position(6, 13)));
   }
-  private void assertHighlightRange(List<DocumentHighlight> highlights,
-                                     int startLine, int startChar,
-                                     int endLine, int endChar) {
-    var expectedRange = new Range(
-      new Position(startLine, startChar),
-      new Position(endLine, endChar)
-    );
+  @Test
+  void caseNestedInOperandHighlightsItselfNotTheEnclosingCase() {
+    // given — вложенный ВЫБОР стоит операндом внешнего: «ВЫБОР <выражение> КОГДА …».
+    // Операнд в скобках: без них «ВЫБОР ВЫБОР КОГДА …» разбирается не так — у внешнего ВЫБОР
+    // не остаётся ни веток, ни КОНЕЦ
+    var text = """
+      Процедура Тест()
+        Текст = "ВЫБРАТЬ
+        |  ВЫБОР (ВЫБОР КОГДА Т.Код = 1 ТОГДА 1 ИНАЧЕ 2 КОНЕЦ)
+        |    КОГДА 1 ТОГДА ""а""
+        |  КОНЕЦ КАК Поле
+        |ИЗ
+        |  Справочник.Товары КАК Т";
+      КонецПроцедуры
+      """;
+    var documentContext = TestUtils.getDocumentContext(text);
+    var innerCaseLine = 2;
+    var line = text.lines().toList().get(innerCaseLine);
+    var innerCaseStart = line.indexOf("ВЫБОР", line.indexOf("ВЫБОР") + 1);
+    var params = new DocumentHighlightParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(innerCaseLine, innerCaseStart + 1));
+
+    // when
+    var highlights = supplier.getDocumentHighlight(params, documentContext, Optional.empty());
+
+    // then — ВЫБОР, КОГДА, ТОГДА, ИНАЧЕ, КОНЕЦ внутреннего выражения, все на его строке
     assertThat(highlights)
-      .extracting(DocumentHighlight::getRange)
-      .contains(expectedRange);
+      .hasSize(5)
+      .allSatisfy(highlight -> assertThat(highlight.getRange().getStart().getLine()).isEqualTo(innerCaseLine))
+      .anySatisfy(highlight -> assertThat(highlight.getRange().getStart().getCharacter()).isEqualTo(innerCaseStart));
   }
 }

@@ -24,7 +24,6 @@ package com.github._1c_syntax.bsl.languageserver.types;
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -49,11 +48,8 @@ class SeeLocalMethodRefInferenceTest extends AbstractServerContextAwareTest {
     var marker = "Y = Х";
     int markerStart = content.indexOf(marker);
     int targetOffset = markerStart + "Y = ".length();
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
 
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, charInLine));
+    var types = typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, targetOffset));
     assertThat(types.refs())
       .as("параметр через `См. Конструктор` получает return-type Конструктора")
       .extracting(ref -> ref.qualifiedName())

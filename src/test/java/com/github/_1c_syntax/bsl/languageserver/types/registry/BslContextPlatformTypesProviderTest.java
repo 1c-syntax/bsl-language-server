@@ -43,7 +43,6 @@ import com.github._1c_syntax.bsl.context.platform.PlatformContextSignatureParame
 import com.github._1c_syntax.bsl.context.platform.PlatformContextType;
 import com.github._1c_syntax.bsl.context.platform.PlatformGlobalContext;
 import com.github._1c_syntax.bsl.context.platform.PlatformLanguageKeyword;
-import com.github._1c_syntax.bsl.context.platform.internal.PlatformContextStorage;
 import com.github._1c_syntax.bsl.context.platform.primitive.PrimitivePlaceholderType;
 import com.github._1c_syntax.bsl.languageserver.types.model.AccessMode;
 import com.github._1c_syntax.bsl.languageserver.types.model.Availability;
@@ -60,8 +59,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 
+import static com.github._1c_syntax.bsl.languageserver.types.registry.BslContextStubs.holderOf;
+import static com.github._1c_syntax.bsl.languageserver.types.registry.BslContextStubs.providerOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -75,19 +75,6 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 class BslContextPlatformTypesProviderTest {
-
-  /** Имитация {@link BslContextHolder} без Spring. */
-  private static BslContextHolder holderOf(ContextProvider provider) {
-    return new BslContextHolder(null) {
-      @Override
-      public Optional<ContextProvider> get() {
-        return Optional.ofNullable(provider);
-      }
-    };
-  }
-
-  // BslContextHolder теперь принимает PlatformContextProviderFactory.
-  // В тестах подменяем сам holder через override get(), фабрика не используется.
 
   @Test
   void emptyHolderProducesNoTypes() {
@@ -141,7 +128,7 @@ class BslContextPlatformTypesProviderTest {
 
       var types = new BslContextPlatformTypesProvider(holderOf(provider)).getTypes();
 
-      assertThat(types).extracting(TypePackProvider.TypeDecl::qualifiedName)
+      assertThat(types).extracting(TypeDecl::qualifiedName)
         .containsExactlyInAnyOrder("Controls", "FormItems", "ГруппаФормы", "Форма");
       assertThat(types.stream().filter(type -> type.qualifiedName().equals("FormItems")).findFirst().orElseThrow())
         .satisfies(type -> {
@@ -638,11 +625,6 @@ class BslContextPlatformTypesProviderTest {
 
   private static PrimitivePlaceholderType primitive(String ru, String en) {
     return new PrimitivePlaceholderType(new ContextName(ru, en), "");
-  }
-
-  private static ContextProvider providerOf(Context... contexts) {
-    return new PlatformContextProvider(
-      new PlatformContextStorage(new ArrayList<>(List.of(contexts))));
   }
 
   @Test

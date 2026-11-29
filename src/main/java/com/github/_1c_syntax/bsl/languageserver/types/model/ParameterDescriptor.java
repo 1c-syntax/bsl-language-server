@@ -22,6 +22,8 @@
 package com.github._1c_syntax.bsl.languageserver.types.model;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.ParameterDefinition;
+import com.github._1c_syntax.bsl.parser.description.ParameterDescription;
 
 import java.util.Objects;
 
@@ -49,6 +51,7 @@ public record ParameterDescriptor(
 
   public ParameterDescriptor {
     bilingualName = Objects.requireNonNullElse(bilingualName, BilingualString.EMPTY);
+    types = Objects.requireNonNullElse(types, TypeSet.EMPTY);
     bilingualDescription = Objects.requireNonNullElse(bilingualDescription, BilingualString.EMPTY);
     defaultValue = Objects.requireNonNullElse(defaultValue, "");
   }
@@ -87,6 +90,40 @@ public record ParameterDescriptor(
       BilingualString.EMPTY, "");
   }
 
+  /**
+   * Дескриптор параметра метода из исходника: имя, необязательность и описание — из объявления
+   * и документирующего комментария, типы — от вызывающего (источник типов у потребителей разный).
+   *
+   * @param definition параметр метода в исходнике.
+   * @param types      типы параметра.
+   * @return дескриптор; описание — тексты строк типов из комментария, через перевод строки.
+   */
+  public static ParameterDescriptor of(ParameterDefinition definition, TypeSet types) {
+    var description = definition.getDescription()
+      .map(ParameterDescriptor::descriptionText)
+      .orElse("");
+    return new ParameterDescriptor(definition.getName(), types, definition.isOptional(), description);
+  }
+
+  private static String descriptionText(ParameterDescription parameterDescription) {
+    var typeDescriptions = parameterDescription.types();
+    if (typeDescriptions == null || typeDescriptions.isEmpty()) {
+      return "";
+    }
+    var sb = new StringBuilder();
+    for (var typeDescription : typeDescriptions) {
+      var text = typeDescription.description();
+      if (text == null || text.isBlank()) {
+        continue;
+      }
+      if (!sb.isEmpty()) {
+        sb.append('\n');
+      }
+      sb.append(text.trim());
+    }
+    return sb.toString();
+  }
+
   private static BilingualString nameOrFallback(String name, BilingualString bilingualName) {
     var bn = Objects.requireNonNullElse(bilingualName, BilingualString.EMPTY);
     return bn.isEmpty() ? BilingualString.of(name) : bn;
@@ -96,6 +133,16 @@ public record ParameterDescriptor(
   public ParameterDescriptor withVariadic(boolean isVariadic) {
     return new ParameterDescriptor(bilingualName, types, optional, bilingualDescription,
       defaultValue, isVariadic);
+  }
+
+  /**
+   * Копия дескриптора с другими типами.
+   *
+   * @param newTypes типы параметра.
+   * @return дескриптор, в котором остальное — как у исходного.
+   */
+  public ParameterDescriptor withTypes(TypeSet newTypes) {
+    return new ParameterDescriptor(bilingualName, newTypes, optional, bilingualDescription, defaultValue, variadic);
   }
 
   /** Compat-аксессор: primary написание имени. */

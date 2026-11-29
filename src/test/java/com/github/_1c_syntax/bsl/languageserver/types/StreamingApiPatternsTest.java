@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,76 +32,57 @@ import static org.assertj.core.api.Assertions.assertThat;
  * и методы должны корректно резолвиться или supplier должен не падать.
  */
 @CleanupContextBeforeClassAndAfterClass
-class StreamingApiPatternsTest extends AbstractServerContextAwareTest {
+class StreamingApiPatternsTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  StreamingApiPatternsTest() {
+    super("./src/test/resources/types/StreamingApiPatterns.bsl");
+  }
 
   @Test
   void jsonWriterConstructor() {
     var t = at("ЗапJSON = Новый ЗаписьJSON", "ЗапJSON = ".length());
-    assertThat(qnames(t)).contains("ЗаписьJSON");
+    assertThat(qualifiedNames(t)).contains("ЗаписьJSON");
   }
 
   @Test
   void jsonReaderConstructor() {
     var t = at("ЧтJSON = Новый ЧтениеJSON", "ЧтJSON = ".length());
-    assertThat(qnames(t)).contains("ЧтениеJSON");
+    assertThat(qualifiedNames(t)).contains("ЧтениеJSON");
   }
 
   @Test
   void xmlWriterConstructor() {
     var t = at("ЗапXML = Новый ЗаписьXML", "ЗапXML = ".length());
-    assertThat(qnames(t)).contains("ЗаписьXML");
+    assertThat(qualifiedNames(t)).contains("ЗаписьXML");
   }
 
   @Test
   void xmlReaderConstructor() {
     var t = at("ЧтXML = Новый ЧтениеXML", "ЧтXML = ".length());
-    assertThat(qnames(t)).contains("ЧтениеXML");
+    assertThat(qualifiedNames(t)).contains("ЧтениеXML");
   }
 
   @Test
   void queryConstructor() {
     var t = at("Запрос = Новый Запрос", "Запрос = ".length());
-    assertThat(qnames(t)).contains("Запрос");
+    assertThat(qualifiedNames(t)).contains("Запрос");
   }
 
   @Test
   void textDocumentConstructor() {
     var t = at("ТекстДок = Новый ТекстовыйДокумент", "ТекстДок = ".length());
-    assertThat(qnames(t)).contains("ТекстовыйДокумент");
+    assertThat(qualifiedNames(t)).contains("ТекстовыйДокумент");
   }
 
   @Test
   void fileConstructor() {
     var t = at("Файл = Новый Файл(\"/tmp/test.txt\")", "Файл = ".length());
-    assertThat(qnames(t)).contains("Файл");
+    assertThat(qualifiedNames(t)).contains("Файл");
   }
 
   @Test
   void httpConnectionConstructor() {
     var t = at("Соед = Новый HTTPСоединение(\"example.com\")", "Соед = ".length());
     assertThat(t).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/StreamingApiPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

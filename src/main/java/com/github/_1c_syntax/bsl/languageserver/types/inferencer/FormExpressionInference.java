@@ -38,7 +38,6 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.BslExpression;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.MethodCallNode;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.eclipse.lsp4j.Position;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -62,7 +61,6 @@ import java.util.function.Function;
  * свойства узлов выражения, поэтому живёт здесь, а не в {@link ExpressionTypeInferencer}.
  */
 @Component
-@Slf4j
 @WorkspaceScope
 @RequiredArgsConstructor
 public class FormExpressionInference {
@@ -357,7 +355,7 @@ public class FormExpressionInference {
    */
   public Map<Position, BSLParser.AssignmentContext> kindAssignmentsOf(VariableSymbol variable) {
     var owner = variable.getOwner();
-    var ast = safeGetAst(owner);
+    var ast = owner.findAst().orElse(null);
     if (ast == null) {
       return Map.of();
     }
@@ -450,17 +448,5 @@ public class FormExpressionInference {
   private static @Nullable String firstStringLiteral(MethodCallNode call) {
     var arguments = call.arguments();
     return arguments.isEmpty() ? null : OpenDataObjectInference.stringLiteralOf(arguments.get(0));
-  }
-
-  /** AST документа; {@code null}, если разбор недоступен. */
-  private static BSLParser.@Nullable FileContext safeGetAst(DocumentContext documentContext) {
-    try {
-      return documentContext.getAst();
-    } catch (RuntimeException e) {
-      // Вывод типа — не то место, где падать из-за нечитаемого документа: без AST
-      // уточнения по присвоенному виду просто не будет.
-      LOGGER.debug("AST is unavailable for {}", documentContext.getUri(), e);
-      return null;
-    }
   }
 }

@@ -89,7 +89,7 @@ public class RecorderIndex {
   }
 
   private static void indexDocument(Document document, Map<String, Set<String>> sink) {
-    var documentName = shortName(document.getMdoReference().getMdoRefRu());
+    var documentName = MdoPropertyAccessors.name(document.getMdoReference());
     if (documentName.isBlank()) {
       return;
     }
@@ -97,11 +97,5 @@ public class RecorderIndex {
       sink.computeIfAbsent(register.getMdoRefRu(), key -> new LinkedHashSet<>())
         .add(documentName);
     }
-  }
-
-  /** {@code Документ.Документ1} → {@code Документ1}. */
-  private static String shortName(String mdoRef) {
-    var dot = mdoRef.lastIndexOf('.');
-    return dot < 0 ? mdoRef : mdoRef.substring(dot + 1);
   }
 }

@@ -24,11 +24,9 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.SneakyThrows;
-import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -50,11 +48,7 @@ class WrongHttpServiceHandlerDiagnosticTest extends AbstractDiagnosticTest<Wrong
 
     initServerContext(path);
     Path testFile = Path.of(PATH_TO_MODULE_FILE).toAbsolutePath();
-    var documentContext = TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    );
+    var documentContext = TestUtils.getDocumentContextFromFile(testFile.toString(), context);
 
     List<Diagnostic> diagnostics = getDiagnostics(documentContext);
 

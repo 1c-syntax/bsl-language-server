@@ -109,7 +109,7 @@ import java.util.stream.Stream;
  * События базового типа и расширения остаются на типе формы и под своими каноническими
  * именами — их приносит наследование членов. Это осознанно: 1С по умолчанию называет
  * обработчик именем события, а для ещё не объявленного обработчика такой член — источник
- * заготовки в автодополнении (см. {@code EventContractsIndex#getAllContracts}).
+ * заготовки в автодополнении (см. {@link EventHandlerResolver#allEvents}).
  *
  * <h2>Известные ограничения</h2>
  * <ul>
@@ -149,8 +149,6 @@ public class FormTypesProvider {
     "Форма, в модуле которой выполняется код. Устаревшее имя — используйте ЭтотОбъект.",
     "The form whose module executes the code. Obsolete name — use ThisObject instead.");
 
-  /** Свойства таблицы, тип которых зависит от вида отображаемых данных. */
-
   /** Первый параметр обработчика события элемента — сам элемент. */
   private static final BilingualString ELEMENT_PARAMETER = BilingualString.of("Элемент", "Item");
   private static final BilingualString ELEMENT_PARAMETER_DESCRIPTION = BilingualString.of(
@@ -182,8 +180,6 @@ public class FormTypesProvider {
    * узнать, назначена ли общая форма основной формой самой конфигурации.
    */
   private @Nullable CF configuration;
-
-  /** Тип на вид элемента формы: база + расширение вида (см. {@link #registerItemKindTypes}). */
 
   /**
    * RU-qualifiedName синтетического типа формы: {@code ФормаКлиентскогоПриложения.<mdoRef>}
@@ -360,13 +356,6 @@ public class FormTypesProvider {
     var formName = selfTypeQualifiedName(form);
     return FormKind.of(form.getFormType()) == FormKind.ORDINARY ? formName + MODULE_SUFFIX : formName;
   }
-
-  /**
-   * Подставляет имя объекта-владельца в generic-плейсхолдеры типов параметров.
-   * Плейсхолдер у параметра ровно один ({@code <Имя справочника>}), кроме таблиц
-   * внешних источников данных — там их два, и однозначной подстановки нет,
-   * поэтому такие типы остаются обобщёнными.
-   */
 
   /**
    * Свойства, указывающие на саму форму, её коллекцию элементов и коллекцию команд.
@@ -614,12 +603,7 @@ public class FormTypesProvider {
     if (typeRef == null) {
       return null;
     }
-    for (var member : typeRegistry.getMembers(typeRef, FileType.BSL)) {
-      if (member.kind() == MemberKind.EVENT && member.matches(eventName)) {
-        return member;
-      }
-    }
-    return null;
+    return typeRegistry.findMember(typeRef, MemberKind.EVENT, eventName, FileType.BSL).orElse(null);
   }
 
   /**

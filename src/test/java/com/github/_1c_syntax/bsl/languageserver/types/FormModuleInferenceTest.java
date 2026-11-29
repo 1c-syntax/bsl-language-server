@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
@@ -602,9 +603,7 @@ class FormModuleInferenceTest extends AbstractServerContextAwareTest {
     var markerIdx = content.indexOf(marker);
     assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
     var caret = content.indexOf(';', markerIdx + marker.length()) - 1;
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return typeService.expressionTypesAt(documentContext, new Position(line, caret - lineStart))
+    return typeService.expressionTypesAt(documentContext, TestUtils.positionAt(content, caret))
       .refs().stream()
       .map(TypeRef::qualifiedName)
       .toList();
@@ -640,36 +639,6 @@ class FormModuleInferenceTest extends AbstractServerContextAwareTest {
 
   /** Каретка на последнем сегменте правой части присваивания {@code <var> = …;}. */
   private static Position caretAtRhs(DocumentContext documentContext, String assignedVar) {
-    var content = documentContext.getContent();
-    var marker = assignedVar + " = ";
-    var markerIdx = content.indexOf(marker);
-    assertThat(markerIdx).as("маркер `%s` не найден", marker).isGreaterThanOrEqualTo(0);
-    var rhsStart = markerIdx + marker.length();
-    var statementEnd = content.indexOf(';', rhsStart);
-    var lastDot = lastDotOutsideLiteral(content, rhsStart, statementEnd);
-    var caret = lastDot < 0 ? rhsStart : lastDot + 1;
-    var lineStart = content.lastIndexOf('\n', caret) + 1;
-    var line = content.substring(0, caret).split("\n").length - 1;
-    return new Position(line, caret - lineStart);
-  }
-
-  /**
-   * Последняя точка правой части <b>вне строкового литерала</b>. Точки внутри кавычек
-   * пропускаются: в {@code ОткрытьФорму("Документ.Документ1.Форма.X")} каретка на них
-   * попала бы внутрь аргумента, и {@code expressionTypesAt} вернул бы тип литерала.
-   * Если таких точек нет, каретка ставится в начало правой части.
-   */
-  private static int lastDotOutsideLiteral(String content, int from, int to) {
-    var inLiteral = false;
-    var lastDot = -1;
-    for (var i = from; i < to; i++) {
-      var c = content.charAt(i);
-      if (c == '"') {
-        inLiteral = !inLiteral;
-      } else if (c == '.' && !inLiteral) {
-        lastDot = i;
-      }
-    }
-    return lastDot;
+    return TestUtils.positionOfLastSegmentOfRhs(documentContext.getContent(), assignedVar);
   }
 }

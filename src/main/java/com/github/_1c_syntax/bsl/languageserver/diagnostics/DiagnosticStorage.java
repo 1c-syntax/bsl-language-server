@@ -38,7 +38,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-import static com.github._1c_syntax.bsl.languageserver.providers.DiagnosticProvider.SOURCE;
+import static com.github._1c_syntax.bsl.languageserver.context.computer.DiagnosticComputer.SOURCE;
 
 /**
  * Хранилище диагностик для одного анализатора.

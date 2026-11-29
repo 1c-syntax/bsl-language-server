@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.lsp;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.GlobalLanguageServerConfiguration;
+import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
@@ -92,6 +93,7 @@ import org.eclipse.lsp4j.WorkspaceClientCapabilities;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.lsp4j.WorkspaceFoldersOptions;
 import org.eclipse.lsp4j.WorkspaceServerCapabilities;
+import org.eclipse.lsp4j.WorkDoneProgressOptions;
 import org.eclipse.lsp4j.WorkspaceSymbolOptions;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.services.LanguageServer;
@@ -107,6 +109,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -130,7 +134,9 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
    * Относительны корню workspace folder (используются как с глобальным glob,
    * так и в составе {@link RelativePattern}).
    */
-  private static final List<String> WATCHED_FILE_PATTERNS = List.of("**/*.bsl", "**/*.os");
+  private static final List<String> WATCHED_FILE_PATTERNS = Arrays.stream(FileType.values())
+    .map(fileType -> "**/*." + fileType.getExtension())
+    .toList();
 
   private final BSLTextDocumentService textDocumentService;
   private final BSLWorkspaceService workspaceService;
@@ -193,27 +199,27 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
     capabilities.setPositionEncoding(PositionEncodingKind.UTF16);
     capabilities.setTextDocumentSync(getTextDocumentSyncOptions());
     capabilities.setDocumentRangeFormattingProvider(getDocumentRangeFormattingProvider());
-    capabilities.setDocumentFormattingProvider(getDocumentFormattingProvider());
+    capabilities.setDocumentFormattingProvider(withoutWorkDoneProgress(new DocumentFormattingOptions()));
     capabilities.setDocumentOnTypeFormattingProvider(getDocumentOnTypeFormattingProvider());
-    capabilities.setFoldingRangeProvider(getFoldingRangeProvider());
+    capabilities.setFoldingRangeProvider(withoutWorkDoneProgress(new FoldingRangeProviderOptions()));
     capabilities.setDocumentSymbolProvider(getDocumentSymbolProvider());
     capabilities.setCodeActionProvider(getCodeActionProvider());
     capabilities.setCodeLensProvider(getCodeLensProvider());
     capabilities.setDocumentLinkProvider(getDocumentLinkProvider());
-    capabilities.setWorkspaceSymbolProvider(getWorkspaceProvider());
-    capabilities.setHoverProvider(getHoverProvider());
+    capabilities.setWorkspaceSymbolProvider(withoutWorkDoneProgress(new WorkspaceSymbolOptions()));
+    capabilities.setHoverProvider(withoutWorkDoneProgress(new HoverOptions()));
     capabilities.setCompletionProvider(getCompletionProvider());
     capabilities.setSignatureHelpProvider(getSignatureHelpProvider());
-    capabilities.setDocumentHighlightProvider(getDocumentHighlightProvider());
-    capabilities.setReferencesProvider(getReferencesProvider());
-    capabilities.setDefinitionProvider(getDefinitionProvider());
-    capabilities.setImplementationProvider(getImplementationProvider());
-    capabilities.setCallHierarchyProvider(getCallHierarchyProvider());
-    capabilities.setTypeHierarchyProvider(getTypeHierarchyProvider());
-    capabilities.setSelectionRangeProvider(getSelectionRangeProvider());
-    capabilities.setColorProvider(getColorProvider());
+    capabilities.setDocumentHighlightProvider(withoutWorkDoneProgress(new DocumentHighlightOptions()));
+    capabilities.setReferencesProvider(withoutWorkDoneProgress(new ReferenceOptions()));
+    capabilities.setDefinitionProvider(withoutWorkDoneProgress(new DefinitionOptions()));
+    capabilities.setImplementationProvider(withoutWorkDoneProgress(new ImplementationRegistrationOptions()));
+    capabilities.setCallHierarchyProvider(withoutWorkDoneProgress(new CallHierarchyRegistrationOptions()));
+    capabilities.setTypeHierarchyProvider(withoutWorkDoneProgress(new TypeHierarchyRegistrationOptions()));
+    capabilities.setSelectionRangeProvider(withoutWorkDoneProgress(new SelectionRangeRegistrationOptions()));
+    capabilities.setColorProvider(withoutWorkDoneProgress(new ColorProviderOptions()));
     capabilities.setRenameProvider(getRenameProvider(params));
-    capabilities.setLinkedEditingRangeProvider(getLinkedEditingRangeProvider());
+    capabilities.setLinkedEditingRangeProvider(withoutWorkDoneProgress(new LinkedEditingRangeRegistrationOptions()));
     capabilities.setInlayHintProvider(getInlayHintProvider());
     capabilities.setExecuteCommandProvider(getExecuteCommandProvider());
     capabilities.setDiagnosticProvider(getDiagnosticProvider());
@@ -439,9 +445,20 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
       .getChange();
   }
 
+  /**
+   * Объявить, что сервер не сообщает о ходе выполнения запроса этой возможности.
+   *
+   * @param options опции возможности
+   * @param <T>     тип опций
+   * @return те же опции
+   */
+  private static <T extends WorkDoneProgressOptions> T withoutWorkDoneProgress(T options) {
+    options.setWorkDoneProgress(Boolean.FALSE);
+    return options;
+  }
+
   private static CodeActionOptions getCodeActionProvider() {
-    var codeActionOptions = new CodeActionOptions();
-    codeActionOptions.setWorkDoneProgress(Boolean.FALSE);
+    var codeActionOptions = withoutWorkDoneProgress(new CodeActionOptions());
     codeActionOptions.setResolveProvider(Boolean.FALSE);
 
     var codeActionKinds = List.of(
@@ -456,28 +473,13 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
   }
 
   private static DocumentSymbolOptions getDocumentSymbolProvider() {
-    var documentSymbolOptions = new DocumentSymbolOptions();
-    documentSymbolOptions.setWorkDoneProgress(Boolean.FALSE);
+    var documentSymbolOptions = withoutWorkDoneProgress(new DocumentSymbolOptions());
     documentSymbolOptions.setLabel(DocumentSymbolProvider.LABEL);
     return documentSymbolOptions;
   }
 
-  private static FoldingRangeProviderOptions getFoldingRangeProvider() {
-    var foldingRangeProviderOptions = new FoldingRangeProviderOptions();
-    foldingRangeProviderOptions.setWorkDoneProgress(Boolean.FALSE);
-
-    return foldingRangeProviderOptions;
-  }
-
-  private static DocumentFormattingOptions getDocumentFormattingProvider() {
-    var documentFormattingOptions = new DocumentFormattingOptions();
-    documentFormattingOptions.setWorkDoneProgress(Boolean.FALSE);
-    return documentFormattingOptions;
-  }
-
   private static DocumentRangeFormattingOptions getDocumentRangeFormattingProvider() {
-    var documentRangeFormattingOptions = new DocumentRangeFormattingOptions();
-    documentRangeFormattingOptions.setWorkDoneProgress(Boolean.FALSE);
+    var documentRangeFormattingOptions = withoutWorkDoneProgress(new DocumentRangeFormattingOptions());
     documentRangeFormattingOptions.setRangesSupport(Boolean.TRUE);
     return documentRangeFormattingOptions;
   }
@@ -490,9 +492,8 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
   }
 
   private static CodeLensOptions getCodeLensProvider() {
-    var codeLensOptions = new CodeLensOptions();
+    var codeLensOptions = withoutWorkDoneProgress(new CodeLensOptions());
     codeLensOptions.setResolveProvider(Boolean.TRUE);
-    codeLensOptions.setWorkDoneProgress(Boolean.FALSE);
     return codeLensOptions;
   }
 
@@ -500,12 +501,6 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
     var documentLinkOptions = new DocumentLinkOptions();
     documentLinkOptions.setResolveProvider(Boolean.FALSE);
     return documentLinkOptions;
-  }
-
-  private static HoverOptions getHoverProvider() {
-    var hoverOptions = new HoverOptions();
-    hoverOptions.setWorkDoneProgress(Boolean.FALSE);
-    return hoverOptions;
   }
 
   private static CompletionOptions getCompletionProvider() {
@@ -525,72 +520,11 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
     return signatureHelpOptions;
   }
 
-  private static DocumentHighlightOptions getDocumentHighlightProvider() {
-    var documentHighlightOptions = new DocumentHighlightOptions();
-    documentHighlightOptions.setWorkDoneProgress(Boolean.FALSE);
-    return documentHighlightOptions;
-  }
-
-  private static DefinitionOptions getDefinitionProvider() {
-    var definitionOptions = new DefinitionOptions();
-    definitionOptions.setWorkDoneProgress(Boolean.FALSE);
-    return definitionOptions;
-  }
-
-  private static ImplementationRegistrationOptions getImplementationProvider() {
-    var implementationRegistrationOptions = new ImplementationRegistrationOptions();
-    implementationRegistrationOptions.setWorkDoneProgress(Boolean.FALSE);
-    return implementationRegistrationOptions;
-  }
-
-  private static ReferenceOptions getReferencesProvider() {
-    var referenceOptions = new ReferenceOptions();
-    referenceOptions.setWorkDoneProgress(Boolean.FALSE);
-    return referenceOptions;
-  }
-
-  private static CallHierarchyRegistrationOptions getCallHierarchyProvider() {
-    var callHierarchyRegistrationOptions = new CallHierarchyRegistrationOptions();
-    callHierarchyRegistrationOptions.setWorkDoneProgress(Boolean.FALSE);
-    return callHierarchyRegistrationOptions;
-  }
-
-  private static TypeHierarchyRegistrationOptions getTypeHierarchyProvider() {
-    var typeHierarchyRegistrationOptions = new TypeHierarchyRegistrationOptions();
-    typeHierarchyRegistrationOptions.setWorkDoneProgress(Boolean.FALSE);
-    return typeHierarchyRegistrationOptions;
-  }
-
-  private static LinkedEditingRangeRegistrationOptions getLinkedEditingRangeProvider() {
-    var linkedEditingRangeRegistrationOptions = new LinkedEditingRangeRegistrationOptions();
-    linkedEditingRangeRegistrationOptions.setWorkDoneProgress(Boolean.FALSE);
-    return linkedEditingRangeRegistrationOptions;
-  }
-
-  private static WorkspaceSymbolOptions getWorkspaceProvider() {
-    var workspaceSymbolOptions = new WorkspaceSymbolOptions();
-    workspaceSymbolOptions.setWorkDoneProgress(Boolean.FALSE);
-    return workspaceSymbolOptions;
-  }
-
-  private static SelectionRangeRegistrationOptions getSelectionRangeProvider() {
-    var selectionRangeRegistrationOptions = new SelectionRangeRegistrationOptions();
-    selectionRangeRegistrationOptions.setWorkDoneProgress(Boolean.FALSE);
-    return selectionRangeRegistrationOptions;
-  }
-
-  private static ColorProviderOptions getColorProvider() {
-    var colorProviderOptions = new ColorProviderOptions();
-    colorProviderOptions.setWorkDoneProgress(Boolean.FALSE);
-    return colorProviderOptions;
-  }
-
   private static Either<Boolean, RenameOptions> getRenameProvider(InitializeParams params) {
 
     if (hasRenamePrepareSupport(params)) {
 
-      var renameOptions = new RenameOptions();
-      renameOptions.setWorkDoneProgress(Boolean.FALSE);
+      var renameOptions = withoutWorkDoneProgress(new RenameOptions());
       renameOptions.setPrepareProvider(Boolean.TRUE);
 
       return Either.forRight(renameOptions);
@@ -613,24 +547,21 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
   }
 
   private static InlayHintRegistrationOptions getInlayHintProvider() {
-    var inlayHintOptions = new InlayHintRegistrationOptions();
+    var inlayHintOptions = withoutWorkDoneProgress(new InlayHintRegistrationOptions());
     inlayHintOptions.setResolveProvider(Boolean.TRUE);
-    inlayHintOptions.setWorkDoneProgress(Boolean.FALSE);
     return inlayHintOptions;
   }
 
   private static DiagnosticRegistrationOptions getDiagnosticProvider() {
-    var diagnosticOptions = new DiagnosticRegistrationOptions();
-    diagnosticOptions.setWorkDoneProgress(Boolean.FALSE);
+    var diagnosticOptions = withoutWorkDoneProgress(new DiagnosticRegistrationOptions());
     diagnosticOptions.setInterFileDependencies(Boolean.TRUE);
     diagnosticOptions.setWorkspaceDiagnostics(Boolean.FALSE);
     return diagnosticOptions;
   }
 
   private ExecuteCommandOptions getExecuteCommandProvider() {
-    var executeCommandOptions = new ExecuteCommandOptions();
+    var executeCommandOptions = withoutWorkDoneProgress(new ExecuteCommandOptions());
     executeCommandOptions.setCommands(commandProvider.getCommandIds());
-    executeCommandOptions.setWorkDoneProgress(Boolean.FALSE);
     return executeCommandOptions;
   }
 
@@ -680,11 +611,10 @@ public class BSLLanguageServer implements LanguageServer, ProtocolExtension {
     var folderPattern = new FileOperationPattern("**/*");
     folderPattern.setMatches(FileOperationPatternKind.Folder);
 
-    return List.of(
-      new FileOperationFilter(new FileOperationPattern("**/*.bsl")),
-      new FileOperationFilter(new FileOperationPattern("**/*.os")),
-      new FileOperationFilter(folderPattern)
-    );
+    var filters = new ArrayList<FileOperationFilter>();
+    WATCHED_FILE_PATTERNS.forEach(pattern -> filters.add(new FileOperationFilter(new FileOperationPattern(pattern))));
+    filters.add(new FileOperationFilter(folderPattern));
+    return filters;
   }
 
 }

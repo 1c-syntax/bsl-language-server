@@ -387,10 +387,7 @@ class ContextualTypeInferenceTest extends AbstractServerContextAwareTest {
   }
 
   private static Position positionOf(DocumentContext document, String marker, int offset) {
-    var source = document.getContent();
-    var index = source.indexOf(marker) + offset;
-    return new Position(source.substring(0, index).split("\n").length - 1,
-      index - source.lastIndexOf('\n', index) - 1);
+    return TestUtils.positionOf(document, marker, offset);
   }
 
   @Test
@@ -419,8 +416,7 @@ class ContextualTypeInferenceTest extends AbstractServerContextAwareTest {
       .filter(candidate -> candidate.getName().equalsIgnoreCase(name)).findFirst().orElseThrow();
     var source = document.getContent();
     var index = source.lastIndexOf(name);
-    var position = new Position(source.substring(0, index).split("\n").length - 1,
-      index - source.lastIndexOf('\n', index) - 1);
+    var position = TestUtils.positionAt(source, index);
     return typeService.typesOfVariableAt(variable, position).refs().stream().map(TypeRef::qualifiedName).toList();
   }
 
@@ -598,9 +594,7 @@ class ContextualTypeInferenceTest extends AbstractServerContextAwareTest {
   private List<String> owners(DocumentContext document, @Nullable ExecutionContext mode) {
     var source = document.getContent();
     var index = source.lastIndexOf(".Цель") + 1;
-    var line = source.substring(0, index).split("\n").length - 1;
-    var lineStart = source.lastIndexOf('\n', index) + 1;
-    return typeService.membersAt(document, new Position(line, index - lineStart), mode).stream()
+    return typeService.membersAt(document, TestUtils.positionAt(source, index), mode).stream()
       .map(TypeService.TypedMember::owner).filter(Objects::nonNull).map(TypeRef::qualifiedName).toList();
   }
 }

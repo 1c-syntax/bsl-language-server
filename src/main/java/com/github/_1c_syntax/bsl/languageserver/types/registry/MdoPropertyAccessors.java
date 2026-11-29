@@ -33,7 +33,7 @@ import java.util.List;
 
 /**
  * Массовые свойства объектов метаданных: `ВводитсяНаОсновании`, `ВводПоСтроке`,
- * `ПоляБлокировкиДанных`, `ДополнительныеИндексы`.
+ * `ПоляБлокировкиДанных`, `ДополнительныеИндексы`, а также имя объекта по ссылке на него.
  * <p>
  * Каждое объявлено в mdclasses своим интерфейсом-владельцем (mdclasses#677), и у каждого
  * вида объекта набор этих интерфейсов свой. Здесь они собраны вместе, чтобы читающему
@@ -63,5 +63,18 @@ final class MdoPropertyAccessors {
   /** Дополнительные индексы; пусто — свойства у вида нет. */
   static List<AdditionalIndex> additionalIndexes(MD md) {
     return md instanceof AdditionalIndexOwner owner ? owner.getAdditionalIndexes() : List.of();
+  }
+
+  /**
+   * Имя объекта по ссылке на него: {@code Документ.Документ1} → {@code Документ1}. Своего
+   * аксессора имени у {@link MdoReference} нет, а сам объект по ссылке не всегда под рукой.
+   *
+   * @param reference ссылка на объект метаданных.
+   * @return имя объекта; пусто у пустой ссылки.
+   */
+  static String name(MdoReference reference) {
+    var mdoRef = reference.getMdoRefRu();
+    var dot = mdoRef.lastIndexOf('.');
+    return dot < 0 ? mdoRef : mdoRef.substring(dot + 1);
   }
 }

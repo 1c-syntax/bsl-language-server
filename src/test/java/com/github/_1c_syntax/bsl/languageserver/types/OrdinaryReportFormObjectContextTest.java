@@ -27,6 +27,7 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.VariableKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.BeforeEach;
@@ -118,13 +119,6 @@ class OrdinaryReportFormObjectContextTest extends AbstractServerContextAwareTest
   }
 
   private static Position positionOf(DocumentContext documentContext, String marker) {
-    var lines = documentContext.getContentList();
-    for (var line = 0; line < lines.length; line++) {
-      var column = lines[line].indexOf(marker);
-      if (column >= 0) {
-        return new Position(line, column + marker.length() - 1);
-      }
-    }
-    throw new AssertionError("маркер '" + marker + "' не найден");
+    return TestUtils.positionOf(documentContext, marker, marker.length() - 1);
   }
 }

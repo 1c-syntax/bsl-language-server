@@ -23,18 +23,16 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.nio.file.Path;
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -73,7 +71,7 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = РазныеТипы(Ложь)", "Результат = ".length());
 
     // then
-    assertThat(names(types)).containsExactlyInAnyOrder("Массив", "Число");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Массив", "Число");
   }
 
   @Test
@@ -99,7 +97,7 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = РазныеТипы(Ложь)", "Результат = ".length());
 
     // then: объявленный тип не заменяет расчётные, а добавляется к ним.
-    assertThat(names(types)).containsExactlyInAnyOrder("Массив", "Число", "Булево");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Массив", "Число", "Булево");
   }
 
   @Test
@@ -121,7 +119,7 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = ВозвратНеНаВсехПутях(Ложь)", "Результат = ".length());
 
     // then: неявный выход из функции возвращает Неопределено.
-    assertThat(names(types)).containsExactlyInAnyOrder("Массив", "Неопределено");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Массив", "Неопределено");
   }
 
   @Test
@@ -145,7 +143,7 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = ВозвратНаВсехПутях(Ложь)", "Результат = ".length());
 
     // then
-    assertThat(names(types)).containsExactlyInAnyOrder("Массив", "Структура");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("Массив", "Структура");
   }
 
   @Test
@@ -169,7 +167,7 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = ВозвратИлиИсключение(Ложь)", "Результат = ".length());
 
     // then: исключение значения не возвращает и Неопределено в набор не приносит.
-    assertThat(names(types)).containsExactly("Массив");
+    assertThat(qualifiedNames(types)).containsExactly("Массив");
   }
 
   @Test
@@ -192,7 +190,7 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = Рекурсия(Ложь)", "Результат = ".length());
 
     // then: расчёт обрывается на самоссылке и отдаёт то, что нашёл.
-    assertThat(names(types)).contains("Массив");
+    assertThat(qualifiedNames(types)).contains("Массив");
   }
 
   @Test
@@ -212,7 +210,7 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = БезВозврата()", "Результат = ".length());
 
     // then
-    assertThat(names(types)).isEmpty();
+    assertThat(qualifiedNames(types)).isEmpty();
   }
 
   @Test
@@ -229,20 +227,11 @@ class ReturnTypeFromBodyInferenceTest extends AbstractServerContextAwareTest {
     var types = at(documentContext, "Результат = ОбщегоНазначения", "Результат = ".length());
 
     // then: тело чужого модуля прочитано и дополняет объявленный тип.
-    assertThat(names(types)).containsExactlyInAnyOrder("ОбщийМодуль", "Неопределено");
+    assertThat(qualifiedNames(types)).containsExactlyInAnyOrder("ОбщийМодуль", "Неопределено");
   }
 
   private TypeSet at(DocumentContext documentContext, String marker, int offsetInMarker) {
-    var content = documentContext.getContent();
-    var markerStart = content.indexOf(marker);
-    assertThat(markerStart).as("маркер '%s' найден в фикстуре", marker).isNotNegative();
-    var targetOffset = markerStart + offsetInMarker;
-    var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
-    var line = content.substring(0, targetOffset).split("\n").length - 1;
-    return typeService.expressionTypesAt(documentContext, new Position(line, targetOffset - lineStart + 1));
-  }
-
-  private static List<String> names(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
+    var position = TestUtils.positionOf(documentContext, marker, offsetInMarker + 1);
+    return typeService.expressionTypesAt(documentContext, position);
   }
 }

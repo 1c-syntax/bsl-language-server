@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,51 +32,52 @@ import static org.assertj.core.api.Assertions.assertThat;
  * типами значений и колонок.
  */
 @CleanupContextBeforeClassAndAfterClass
-class AccumulatePatternsTest extends AbstractServerContextAwareTest {
+class AccumulatePatternsTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  AccumulatePatternsTest() {
+    super("./src/test/resources/types/AccumulatePatterns.bsl");
+  }
 
   @Test
   void structureNumberKey() {
     var t = at("А = Стр1.ПростойКлюч", "А = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void structureStringKey() {
     var t = at("Б = Стр1.Строка", "Б = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void structureDateKey() {
     var t = at("В = Стр1.Дата", "В = ".length());
-    assertThat(qnames(t)).contains("Дата");
+    assertThat(qualifiedNames(t)).contains("Дата");
   }
 
   @Test
   void structureBooleanKey() {
     var t = at("Г = Стр1.Булево", "Г = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void structureIndexAccessAsKey() {
     var t = at("А2 = Стр1[\"ПростойКлюч\"]", "А2 = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void mapValueByKey() {
     var t = at("Д = Карта[\"К1\"]", "Д = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void mapValueStringByKey() {
     var t = at("Е = Карта[\"К2\"]", "Е = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -102,7 +98,7 @@ class AccumulatePatternsTest extends AbstractServerContextAwareTest {
   @Test
   void nestedStructureAccess() {
     var t = at("ВнутрФромВнешн = Внешн.Внутр", "ВнутрФромВнешн = ".length());
-    assertThat(qnames(t)).contains("Структура");
+    assertThat(qualifiedNames(t)).contains("Структура");
   }
 
   @Test
@@ -114,44 +110,24 @@ class AccumulatePatternsTest extends AbstractServerContextAwareTest {
   @Test
   void valueTableNumberColumn() {
     var t = at("К = СтрокаТЗ.ЧисКол", "К = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void valueTableDateColumn() {
     var t = at("Л = СтрокаТЗ.ДатКол", "Л = ".length());
-    assertThat(qnames(t)).contains("Дата");
+    assertThat(qualifiedNames(t)).contains("Дата");
   }
 
   @Test
   void valueTableBooleanColumn() {
     var t = at("М = СтрокаТЗ.БулКол", "М = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void valueTableUntypedColumnIsUndefined() {
     var t = at("Н = СтрокаТЗ.БезТипа", "Н = ".length());
-    assertThat(qnames(t)).contains("Неопределено");
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/AccumulatePatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
+    assertThat(qualifiedNames(t)).contains("Неопределено");
   }
 }

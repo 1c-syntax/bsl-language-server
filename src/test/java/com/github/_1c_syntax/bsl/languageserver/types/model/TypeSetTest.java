@@ -38,6 +38,16 @@ class TypeSetTest {
   private static final TypeRef STRUCTURE = new TypeRef(TypeKind.PLATFORM, "Структура");
 
   @Test
+  void labelJoinsDistinctNonEmptyDisplayNamesWithBar() {
+    var types = TypeSet.of(NUMBER, STRING);
+
+    assertThat(types.label(TypeRef::qualifiedName)).isEqualTo("Число | Строка");
+    assertThat(types.label(ref -> ref == NUMBER ? "" : "Строка")).isEqualTo("Строка");
+    assertThat(types.label(ref -> "Одно")).isEqualTo("Одно");
+    assertThat(TypeSet.EMPTY.label(TypeRef::qualifiedName)).isEmpty();
+  }
+
+  @Test
   void emptyConstants() {
     // given / when / then
     assertThat(TypeSet.EMPTY.isEmpty()).isTrue();

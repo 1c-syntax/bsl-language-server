@@ -188,10 +188,6 @@ class RecursiveReturnTypeTest extends AbstractServerContextAwareTest {
 
   /** Позиция первого вхождения текста в документе — на его первом символе. */
   private static Position positionOf(DocumentContext documentContext, String text) {
-    var content = documentContext.getContent();
-    var index = content.indexOf(text);
-    var line = content.substring(0, index).split("\n").length - 1;
-    var lineStart = content.lastIndexOf('\n', index) + 1;
-    return new Position(line, index - lineStart + 1);
+    return TestUtils.positionOf(documentContext, text, 1);
   }
 }

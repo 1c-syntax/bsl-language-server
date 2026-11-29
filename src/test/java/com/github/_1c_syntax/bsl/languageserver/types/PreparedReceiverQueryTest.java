@@ -133,8 +133,7 @@ class PreparedReceiverQueryTest extends AbstractServerContextAwareTest {
   private Fixture fixture(String marked) {
     var root=Path.of("src/test/resources/metadata/commonModuleCalls");
     initServerContext(root,false);
-    int marker=marked.indexOf('|');var prefix=marked.substring(0,marker);
-    var position=new Position((int)prefix.chars().filter(c->c=='\n').count(),marker-prefix.lastIndexOf('\n')-1);
+    var position=TestUtils.positionOf(marked,"|",0);
     var source=marked.replace("|","");
     var document=TestUtils.getDocumentContext(root.resolve("CommonModules/КлиентСерверныйМодуль/Ext/Module.bsl").toUri(),source,context);
     context.rebuildDocument(document,source,0);

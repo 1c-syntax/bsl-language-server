@@ -101,7 +101,7 @@ class ConstructorHoverBuilderTest {
     assertThat(content.getKind()).isEqualTo(MarkupKind.MARKDOWN);
     var value = content.getValue();
     assertThat(value)
-      .contains("[newKeyword]").contains("Структура")
+      .contains("```bsl\nНовый Структура(")
       .contains("[constructorOf]")
       .contains("[parameters]")
       .contains("`Ключи`")

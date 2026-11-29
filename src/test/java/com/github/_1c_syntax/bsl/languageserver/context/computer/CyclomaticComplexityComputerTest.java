@@ -29,7 +29,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,6 +40,56 @@ class CyclomaticComplexityComputerTest {
 
   @Autowired
   private ObjectProvider<CyclomaticComplexityComputer> computerObjectProvider;
+
+  private static final String MODULE = """
+    Перем А;
+    Если А И А ИЛИ А Тогда
+      А = 1;
+    КонецЕсли;
+    Процедура Тест(Х)
+      Если Х И Х ИЛИ Х Тогда
+        Для Каждого Э Из Х Цикл
+          Тест(Э);
+        КонецЦикла;
+      ИначеЕсли Х Тогда
+        Пока Х Цикл
+          Х = ?(Х, 1, 2);
+        КонецЦикла;
+      Иначе
+        Попытка
+          Перейти ~М;
+        Исключение
+        КонецПопытки;
+      КонецЕсли;
+    КонецПроцедуры
+    Б = ?(А, 1, 2);
+    """;
+
+  @Test
+  void secondaryLocationsAndModuleTotals() {
+    // given
+    var documentContext = TestUtils.getDocumentContext(MODULE);
+
+    // when
+    var data = computerObjectProvider.getObject(documentContext).compute();
+
+    // then
+    var method = documentContext.getSymbolTree().getMethods().getFirst();
+    assertThat(data.methodsComplexity()).containsEntry(method, 12);
+    assertThat("method: " + render(data.methodsComplexitySecondaryLocations().get(method))
+      + " | module: " + render(data.fileBlockComplexitySecondaryLocations())
+      + " | file=" + data.fileComplexity() + " block=" + data.fileCodeBlockComplexity()).isEqualTo(
+      "method: 4:10 +1; 5:2 +1; 5:9 +1; 5:13 +1; 6:4 +1; 7:6 +1; 9:2 +1; 10:4 +1; 11:10 +1; 13:2 +1; "
+        + "15:6 +1; 16:4 +1"
+        + " | module: 1:0 +1; 1:7 +1; 1:11 +1; 20:4 +1 | file=16 block=4");
+  }
+
+  private static String render(List<ComplexitySecondaryLocation> locations) {
+    return locations.stream()
+      .map(location -> location.range().getStart().getLine() + ":" + location.range().getStart().getCharacter()
+        + " " + location.message())
+      .collect(Collectors.joining("; "));
+  }
 
   @Test
   void compute() {

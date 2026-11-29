@@ -21,43 +21,28 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import com.github._1c_syntax.bsl.mdo.CommonModule;
-import com.github._1c_syntax.utils.Absolute;
-import lombok.SneakyThrows;
-import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 @CleanupContextBeforeClassAndAfterEachTestMethod
-class CommonModuleNameWordsDiagnosticTest extends AbstractDiagnosticTest<CommonModuleNameWordsDiagnostic> {
-
-  private CommonModule module;
-  private DocumentContext documentContext;
+class CommonModuleNameWordsDiagnosticTest extends AbstractCommonModuleDiagnosticTest<CommonModuleNameWordsDiagnostic> {
 
   CommonModuleNameWordsDiagnosticTest() {
     super(CommonModuleNameWordsDiagnostic.class);
   }
 
-  private static final String PATH_TO_METADATA = "src/test/resources/metadata/designer";
-  private static final String PATH_TO_MODULE_FILE = "src/test/resources/metadata/designer/CommonModules/ПервыйОбщийМодуль/Ext/Module.bsl";
-
   @Test
   void test() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("СвойМодуль");
@@ -76,7 +61,7 @@ class CommonModuleNameWordsDiagnosticTest extends AbstractDiagnosticTest<CommonM
   @Test
   void testNegative() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("имя");
@@ -94,7 +79,7 @@ class CommonModuleNameWordsDiagnosticTest extends AbstractDiagnosticTest<CommonM
   @Test
   void testConfigure() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     Map<String, Object> configuration = diagnosticInstance.getInfo().getDefaultConfiguration();
     configuration.put("words", "мой");
@@ -112,22 +97,6 @@ class CommonModuleNameWordsDiagnosticTest extends AbstractDiagnosticTest<CommonM
     assertThat(diagnostics, true)
       .hasRange(1, 0, 13);
 
-  }
-
-
-  @SneakyThrows
-  void getDocumentContextFromFile() {
-    Path path = Absolute.path(PATH_TO_METADATA);
-    Path testFile = Path.of(PATH_TO_MODULE_FILE).toAbsolutePath();
-
-    initServerContext(path);
-    var configuration = context.getConfiguration();
-    documentContext = spy(TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    ));
-    module = spy((CommonModule) configuration.findChild(documentContext.getUri()).get());
   }
 }
 

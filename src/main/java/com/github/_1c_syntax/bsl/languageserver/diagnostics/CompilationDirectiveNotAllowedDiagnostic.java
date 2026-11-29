@@ -28,8 +28,6 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticS
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
-import com.github._1c_syntax.bsl.mdo.Form;
-import com.github._1c_syntax.bsl.mdo.support.FormType;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
@@ -74,11 +72,9 @@ public class CompilationDirectiveNotAllowedDiagnostic extends AbstractVisitorDia
 
   @Override
   public ParseTree visitFile(BSLParser.FileContext ctx) {
-    if (documentContext.getModuleType() == ModuleType.FormModule) {
-      var mdo = documentContext.getMdObject();
-      if (mdo.isPresent() && mdo.get() instanceof Form form && form.getFormType() != FormType.MANAGED) {
-        return ctx;
-      }
+    if (documentContext.getModuleType() == ModuleType.FormModule
+      && !compilationContextResolver.usesFormDirectives(documentContext)) {
+      return ctx;
     }
     return super.visitFile(ctx);
   }

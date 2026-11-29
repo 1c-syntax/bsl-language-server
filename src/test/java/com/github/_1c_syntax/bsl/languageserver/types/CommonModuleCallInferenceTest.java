@@ -52,12 +52,7 @@ class CommonModuleCallInferenceTest extends AbstractServerContextAwareTest {
     var documentContext = TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/CommonModuleCall.bsl");
 
-    var content = documentContext.getContent();
-    var line = content.substring(0, content.indexOf("ЗначениеВМассиве")).split("\n").length - 1;
-    int lineStart = content.lastIndexOf('\n', content.indexOf("ЗначениеВМассиве")) + 1;
-    int pos = content.indexOf("ЗначениеВМассиве") - lineStart + 1;
-
-    var types = typeService.expressionTypesAt(documentContext, new Position(line, pos));
+    var types = typeService.expressionTypesAt(documentContext, positionOf(documentContext, "ЗначениеВМассиве"));
     assertThat(types.refs()).as("method call return type").hasSize(1);
     assertThat(types.refs().iterator().next().qualifiedName()).isEqualTo("Массив");
   }
@@ -72,14 +67,8 @@ class CommonModuleCallInferenceTest extends AbstractServerContextAwareTest {
     var documentContext = TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/CommonModuleMidCallCompletion.bsl");
 
-    var content = documentContext.getContent();
-    int idx = content.indexOf("ОбщийМодуль");
-    int line = content.substring(0, idx).split("\n").length - 1;
-    int lineStart = content.lastIndexOf('\n', idx) + 1;
-    int col = idx - lineStart + 1;
-
     // when — позиция на члене ОбщийМодуль, ресивер слева — ОбщегоНазначения
-    var types = typeService.receiverTypesAt(documentContext, new Position(line, col));
+    var types = typeService.receiverTypesAt(documentContext, positionOf(documentContext, "ОбщийМодуль"));
 
     // then
     assertThat(types.refs())
@@ -124,10 +113,6 @@ class CommonModuleCallInferenceTest extends AbstractServerContextAwareTest {
 
   /** Позиция первого вхождения текста в документе — на его первом символе. */
   private static Position positionOf(DocumentContext documentContext, String text) {
-    var content = documentContext.getContent();
-    var index = content.indexOf(text);
-    var line = content.substring(0, index).split("\n").length - 1;
-    var lineStart = content.lastIndexOf('\n', index) + 1;
-    return new Position(line, index - lineStart + 1);
+    return TestUtils.positionOf(documentContext, text, 1);
   }
 }

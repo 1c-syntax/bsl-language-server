@@ -52,6 +52,25 @@ class ServerContextProviderTest {
   }
 
   @Test
+  void currentServerContextIsTheWorkspaceSelectedInThread(@TempDir Path workspaceDir) {
+    // given
+    var workspaceUri = Absolute.path(workspaceDir).toUri();
+    var serverContext = serverContextProvider.addWorkspace(workspaceUri);
+
+    // when / then — в потоке выбрана рабочая область: её контекст
+    try (var ctx = com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder.forUri(workspaceUri)) {
+      assertThat(serverContextProvider.getCurrentServerContext()).containsSame(serverContext);
+    }
+
+    // рабочая область удалена — контекста больше нет, даже если поток её помнит
+    serverContextProvider.removeWorkspace(new WorkspaceFolder(workspaceUri.toString(), "temp"));
+    try (var ctx = com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder
+      .forUri(workspaceUri, "temp")) {
+      assertThat(serverContextProvider.getCurrentServerContext()).isEmpty();
+    }
+  }
+
+  @Test
   void testAddWorkspace() {
     // given
     var workspaceUri = Absolute.path(PATH_TO_METADATA).toUri().toString();
@@ -81,6 +100,43 @@ class ServerContextProviderTest {
 
     // then - workspace removed, should not find contexts
     assertThat(serverContextProvider.getAllContexts()).isEmpty();
+  }
+
+  @Test
+  void documentOfSiblingFolderWithSamePrefixIsNotInWorkspace(@TempDir Path root) throws Exception {
+    // given: рабочая папка `ws` и соседняя `ws-other`, имя которой начинается так же
+    var workspace = java.nio.file.Files.createDirectory(root.resolve("ws"));
+    var sibling = java.nio.file.Files.createDirectory(root.resolve("ws-other"));
+    var workspaceUri = Absolute.path(workspace).toUri();
+    serverContextProvider.addWorkspace(workspaceUri);
+
+    // when
+    var found = serverContextProvider.getServerContext(Absolute.path(sibling).resolve("Module.bsl").toUri());
+
+    // then: файл соседней папки рабочей области не принадлежит
+    assertThat(found).isEmpty();
+
+    // cleanup — пока каталог ещё существует
+    serverContextProvider.removeWorkspace(new WorkspaceFolder(workspaceUri.toString(), "ws"));
+  }
+
+  @Test
+  void documentOfSiblingFolderIsNotInWorkspaceAddedByUriWithoutTrailingSlash(@TempDir Path root) throws Exception {
+    // given: клиент прислал URI папки без завершающего слэша
+    var workspace = java.nio.file.Files.createDirectory(root.resolve("ws"));
+    var sibling = java.nio.file.Files.createDirectory(root.resolve("ws-other"));
+    var clientUri = Absolute.path(workspace).toUri().toString().replaceAll("/$", "");
+    var workspaceFolder = new WorkspaceFolder(clientUri, "ws");
+    serverContextProvider.addWorkspace(workspaceFolder);
+
+    // when
+    var found = serverContextProvider.getServerContext(Absolute.path(sibling).resolve("Module.bsl").toUri());
+
+    // then
+    assertThat(found).isEmpty();
+
+    // cleanup — пока каталог ещё существует
+    serverContextProvider.removeWorkspace(workspaceFolder);
   }
 
   @Test

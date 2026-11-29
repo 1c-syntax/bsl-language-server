@@ -21,14 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,10 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link com.github._1c_syntax.bsl.languageserver.types.inferencer.ExpressionTypeInferencer}.
  */
 @CleanupContextBeforeClassAndAfterClass
-class StructureConstructorEdgeTest extends AbstractServerContextAwareTest {
+class StructureConstructorEdgeTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  StructureConstructorEdgeTest() {
+    super("./src/test/resources/types/StructureConstructorEdge.bsl");
+  }
 
   @Test
   void structureWithBlankKeyBetweenCommasSkipsBlanks() {
@@ -82,21 +77,5 @@ class StructureConstructorEdgeTest extends AbstractServerContextAwareTest {
     var types = at("НеСтрКлюч = Новый Структура(КакойТоМассив)", "НеСтрКлюч = ".length());
 
     assertThat(types).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/StructureConstructorEdge.bsl");
   }
 }

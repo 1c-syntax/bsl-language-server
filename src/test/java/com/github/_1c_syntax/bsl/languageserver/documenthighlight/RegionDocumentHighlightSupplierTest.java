@@ -32,9 +32,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import java.util.List;
 import java.util.Optional;
 
+import static com.github._1c_syntax.bsl.languageserver.documenthighlight.DocumentHighlightAssertions.assertHighlightRange;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest
@@ -96,6 +96,24 @@ class RegionDocumentHighlightSupplierTest {
   }
 
   @Test
+  void regionEndWithCursorRightAfterItHighlightsTheRegion() {
+    // given — курсор сразу за «#КонецОбласти» (строка 12, позиция 13 — конец строки)
+    var documentContext = TestUtils.getDocumentContextFromFile(PATH_TO_FILE);
+    var params = new DocumentHighlightParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    var position = new Position(12, 13);
+    params.setPosition(position);
+    var terminalNodeInfo = DocumentHighlightTestUtils.findTerminalNode(position, documentContext);
+
+    // when
+    var highlights = supplier.getDocumentHighlight(params, documentContext, terminalNodeInfo);
+
+    // then
+    assertHighlightRange(highlights, 2, 1, 2, 29);    // #Область ПрограммныйИнтерфейс
+    assertHighlightRange(highlights, 12, 1, 12, 13);  // #КонецОбласти
+  }
+
+  @Test
   void testNestedRegion() {
     // given
     // Строка 4 (0-based): "    #Область ВложеннаяОбласть"
@@ -151,17 +169,5 @@ class RegionDocumentHighlightSupplierTest {
     assertThat(highlights)
       .extracting(DocumentHighlight::getKind)
       .containsOnly(DocumentHighlightKind.Text);
-  }
-
-  private void assertHighlightRange(List<DocumentHighlight> highlights,
-                                     int startLine, int startChar,
-                                     int endLine, int endChar) {
-    var expectedRange = new Range(
-      new Position(startLine, startChar),
-      new Position(endLine, endChar)
-    );
-    assertThat(highlights)
-      .extracting(DocumentHighlight::getRange)
-      .contains(expectedRange);
   }
 }

@@ -22,7 +22,6 @@
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.Annotation;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.AnnotationKind;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMetadata;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticScope;
@@ -72,9 +71,7 @@ public class SuspiciousChangeAndValidateDiagnostic extends AbstractDiagnostic {
 
     documentContext.getSymbolTree().getMethods()
       .stream()
-      .filter(method -> method.getAnnotations().stream()
-        .map(Annotation::getKind)
-        .anyMatch(kind -> kind == AnnotationKind.CHANGEANDVALIDATE))
+      .filter(method -> method.hasAnnotation(AnnotationKind.CHANGEANDVALIDATE))
       .filter(method -> isFullReplacement(method, tokens))
       .forEach(method ->
         diagnosticStorage.addDiagnostic(method.getSubNameRange(),

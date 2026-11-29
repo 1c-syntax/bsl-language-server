@@ -32,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Optional;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -46,61 +47,61 @@ class UnaryExpressionPatternsTest extends AbstractServerContextAwareTest {
   @Test
   void simpleUnaryMinus() {
     var t = at("А = -10", "А = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
   void doubleUnaryMinus() {
     var t = at("Б = -(-20)", "Б = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
   void unaryMinusOnVariable() {
     var t = at("В = -А", "В = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
   void unaryMinusOnExpression() {
     var t = at("Г = -(А + Б)", "Г = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
   void simpleUnaryPlus() {
     var t = at("Д = +10", "Д = ".length());
-    assertThat(qnames(t)).containsExactly("Число");
+    assertThat(qualifiedNames(t)).containsExactly("Число");
   }
 
   @Test
   void simpleNot() {
     var t = at("З = НЕ Истина", "З = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void notOnComparison() {
     var t = at("К = НЕ (10 > 5)", "К = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void notOnLogicalExpression() {
     var t = at("М = НЕ (Истина И Ложь)", "М = ".length());
-    assertThat(qnames(t)).containsExactly("Булево");
+    assertThat(qualifiedNames(t)).containsExactly("Булево");
   }
 
   @Test
   void unaryMinusInBinop() {
     var t = at("Н = -10 + 20", "Н = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void notInTernary() {
     var t = at("Т = ?(НЕ Ложь, \"первая\", \"вторая\")", "Т = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -126,21 +127,11 @@ class UnaryExpressionPatternsTest extends AbstractServerContextAwareTest {
   }
 
   private Position positionOf(String marker, int offsetInMarker) {
-    var content = doc().getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return new Position(line, charInLine + 1);
+    return TestUtils.positionOf(doc(), marker, offsetInMarker + 1);
   }
 
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/UnaryExpressionPatterns.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

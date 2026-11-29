@@ -23,7 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.folding;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.RegionSymbol;
-import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
+import com.github._1c_syntax.bsl.languageserver.utils.Keywords;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.lsp4j.FoldingRange;
 import org.eclipse.lsp4j.FoldingRangeKind;
@@ -42,8 +42,7 @@ public class RegionFoldingRangeSupplier implements FoldingRangeSupplier {
 
   @Override
   public List<FoldingRange> getFoldingRanges(DocumentContext documentContext) {
-    var regionKeyword = Resources.getResourceString(
-      documentContext.getScriptVariantLanguage(), RegionFoldingRangeSupplier.class, "regionKeyword");
+    var regionKeyword = Keywords.REGION.get(documentContext.getScriptVariantLanguage().getLanguageCode());
     return documentContext.getSymbolTree().getRegionsFlat().stream()
       .map(regionSymbol -> toFoldingRange(regionSymbol, regionKeyword))
       .collect(Collectors.toList());

@@ -29,7 +29,6 @@ import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionItemKind;
 import org.eclipse.lsp4j.CompletionParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
@@ -192,9 +191,7 @@ class CompletionKeywordsTest extends AbstractServerContextAwareTest {
   }
 
   private List<String> complete(String source, FileType fileType) {
-    var before = source.substring(0, source.indexOf("<caret>"));
-    var position = new Position((int) before.chars().filter(ch -> ch == '\n').count(),
-      before.length() - before.lastIndexOf('\n') - 1);
+    var position = TestUtils.positionOf(source, "<caret>", 0);
     var document = TestUtils.getDocumentContext(URI.create("file:///keywords." + (fileType == FileType.BSL ? "bsl" : "os")),
       source.replace("<caret>", ""), context);
     return provider.getCompletion(document, new CompletionParams(new TextDocumentIdentifier(document.getUri().toString()),

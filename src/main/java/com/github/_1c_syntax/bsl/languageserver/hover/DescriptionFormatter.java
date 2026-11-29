@@ -31,10 +31,12 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex;
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
+import com.github._1c_syntax.bsl.languageserver.utils.Keywords;
 import com.github._1c_syntax.bsl.parser.description.HyperlinkTypeDescription;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import com.github._1c_syntax.bsl.parser.description.ParameterDescription;
 import com.github._1c_syntax.bsl.parser.description.TypeDescription;
+import com.github._1c_syntax.bsl.types.MultiName;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -50,12 +52,7 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class DescriptionFormatter {
 
-  private static final String PROCEDURE_KEY = "procedure";
-  private static final String FUNCTION_KEY = "function";
   private static final String ANNOTATION_KEY = "annotation";
-  private static final String EXPORT_KEY = "export";
-  private static final String VAL_KEY = "val";
-  private static final String VARIABLE_KEY = "var";
   private static final String PARAMETERS_KEY = "parameters";
   private static final String RETURNED_VALUE_KEY = "returnedValue";
   private static final String INFERRED_RETURNED_VALUE_KEY = "inferredReturnedValue";
@@ -222,7 +219,7 @@ public class DescriptionFormatter {
     return methodSymbol.getDescription()
       .map(MethodDescription::getExamples)
       .filter(example -> !example.isEmpty())
-      .map(codeBlock -> "**" + getResourceString(EXAMPLES_KEY) + ":**\n\n" + "```bsl\n" + codeBlock + "\n```")
+      .map(codeBlock -> "**" + getResourceString(EXAMPLES_KEY) + ":**\n\n" + BslCodeBlock.of(codeBlock))
       .orElseGet(String::new);
   }
 
@@ -230,7 +227,7 @@ public class DescriptionFormatter {
     return methodSymbol.getDescription()
       .map(MethodDescription::getCallOptions)
       .filter(callOption -> !callOption.isEmpty())
-      .map(codeBlock -> "**" + getResourceString(CALL_OPTIONS_KEY) + ":**\n\n" + "```bsl\n" + codeBlock + "\n```")
+      .map(codeBlock -> "**" + getResourceString(CALL_OPTIONS_KEY) + ":**\n\n" + BslCodeBlock.of(codeBlock))
       .orElseGet(String::new);
   }
 
@@ -282,56 +279,51 @@ public class DescriptionFormatter {
   }
 
   public String getSignature(MethodSymbol methodSymbol) {
-    var signatureTemplate = "```bsl\n%s %s(%s)%s%s\n```";
+    var signatureTemplate = "%s %s(%s)%s%s";
 
-    String methodKind;
-    if (methodSymbol.isFunction()) {
-      methodKind = getResourceString(FUNCTION_KEY);
-    } else {
-      methodKind = getResourceString(PROCEDURE_KEY);
-    }
+    var methodKind = keyword(methodSymbol.isFunction() ? Keywords.FUNCTION : Keywords.PROCEDURE);
     var methodName = methodSymbol.getName();
 
     var parameters = getParametersSignatureDescription(methodSymbol);
     var returnedValueType = getReturnedValueTypeDescriptionPart(methodSymbol);
-    var export = methodSymbol.isExport() ? (" " + getResourceString(EXPORT_KEY)) : "";
+    var export = methodSymbol.isExport() ? (" " + keyword(Keywords.EXPORT)) : "";
 
-    return signatureTemplate.formatted(
+    return BslCodeBlock.of(signatureTemplate.formatted(
       methodKind,
       methodName,
       parameters,
       export,
       returnedValueType
-    );
+    ));
   }
 
   public String getSignature(AnnotationSymbol symbol, MethodSymbol methodSymbol) {
-    var signatureTemplate = "```bsl\n%s &%s(%s)\n```";
+    var signatureTemplate = "%s &%s(%s)";
 
     var annotationKind = getResourceString(ANNOTATION_KEY);
     var annotationName = symbol.getName();
 
     var parameters = getParametersSignatureDescription(methodSymbol);
 
-    return signatureTemplate.formatted(
+    return BslCodeBlock.of(signatureTemplate.formatted(
       annotationKind,
       annotationName,
       parameters
-    );
+    ));
   }
 
   public String getSignature(VariableSymbol symbol) {
-    var signatureTemplate = "```bsl\n%s %s%s\n```";
+    var signatureTemplate = "%s %s%s";
 
-    var varKey = getResourceString(VARIABLE_KEY);
+    var varKey = keyword(Keywords.VAR);
     var name = symbol.getName();
-    var export = symbol.isExport() ? (" " + getResourceString(EXPORT_KEY)) : "";
+    var export = symbol.isExport() ? (" " + keyword(Keywords.EXPORT)) : "";
 
-    return signatureTemplate.formatted(
+    return BslCodeBlock.of(signatureTemplate.formatted(
       varKey,
       name,
       export
-    );
+    ));
   }
 
   public String getParametersSignatureDescription(MethodSymbol methodSymbol) {
@@ -342,7 +334,7 @@ public class DescriptionFormatter {
       var parameterName = parameterDefinition.getName();
 
       if (parameterDefinition.isByValue()) {
-        parameter.append(getResourceString(VAL_KEY)).append(" ");
+        parameter.append(keyword(Keywords.VAL)).append(" ");
       }
       parameter.append(parameterName);
 
@@ -480,6 +472,10 @@ public class DescriptionFormatter {
 
   private String getResourceString(String key) {
     return resources.getResourceString(getClass(), key);
+  }
+
+  private String keyword(MultiName keyword) {
+    return keyword.get(configuration.getLanguage().getLanguageCode());
   }
 
 }

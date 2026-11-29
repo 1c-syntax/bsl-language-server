@@ -27,9 +27,12 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import lombok.RequiredArgsConstructor;
+import org.eclipse.lsp4j.Command;
 import org.springframework.context.event.EventListener;
 
 import java.net.URI;
+import java.util.List;
+import java.util.Map;
 
 @RequiredArgsConstructor
 public abstract class AbstractRunTestsCodeLensSupplier<T extends CodeLensData>
@@ -64,6 +67,35 @@ public abstract class AbstractRunTestsCodeLensSupplier<T extends CodeLensData>
     return clientIsSupported
       && documentContext.getFileType() == FileType.OS
       && testSources.stream().anyMatch(testSource -> isInside(uri, testSource));
+  }
+
+  /**
+   * Команда клиента, передающая ему командную строку внешнего раннера тестов.
+   * <p>
+   * Командная строка — исполняемый файл раннера для текущей ОС и шаблон аргументов, в который
+   * подставлены {@code arguments}; клиент получает её единственным аргументом команды
+   * в поле {@code text}.
+   *
+   * @param commandId         Идентификатор команды клиента.
+   * @param title             Заголовок команды.
+   * @param tooltip           Подсказка команды.
+   * @param argumentsTemplate Шаблон аргументов раннера (формат {@link String#formatted}).
+   * @param arguments         Значения для шаблона аргументов.
+   * @return Команда клиента.
+   */
+  protected Command runnerCommand(
+    String commandId,
+    String title,
+    String tooltip,
+    String argumentsTemplate,
+    Object... arguments
+  ) {
+    var options = configuration.getCodeLensOptions().getTestRunnerAdapterOptions();
+    var commandLine = (options.getExecutableForCurrentOS() + " " + argumentsTemplate).formatted(arguments);
+
+    var command = new Command(title, commandId, List.of(Map.of("text", commandLine)));
+    command.setTooltip(tooltip);
+    return command;
   }
 
   private static boolean isInside(URI childURI, URI parentURI) {

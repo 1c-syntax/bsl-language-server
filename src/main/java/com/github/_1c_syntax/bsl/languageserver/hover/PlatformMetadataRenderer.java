@@ -146,7 +146,7 @@ public class PlatformMetadataRenderer {
         continue;
       }
       if (asCodeBlock) {
-        sb.append("\n\n```bsl\n").append(item).append("\n```");
+        sb.append("\n\n").append(BslCodeBlock.of(item));
       } else {
         sb.append("\n- ").append(item);
       }

@@ -22,14 +22,11 @@
 package com.github._1c_syntax.bsl.languageserver.documenthighlight;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.SDBLLexer;
 import com.github._1c_syntax.bsl.parser.SDBLParser;
 import org.eclipse.lsp4j.DocumentHighlight;
 import org.eclipse.lsp4j.DocumentHighlightParams;
-import org.eclipse.lsp4j.Position;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -68,13 +65,9 @@ public class SDBLJoinDocumentHighlightSupplier extends AbstractSDBLDocumentHighl
 
     // Ищем joinPart в AST запроса
     var ast = info.tokenizer().getAst();
-    var joinPart = findJoinPartAtPosition(ast, position);
-
-    if (joinPart == null) {
-      return Collections.emptyList();
-    }
-
-    return highlightJoinPart(joinPart);
+    return Trees.findInnermostEnclosing(ast, position, SDBLParser.JoinPartContext.class)
+      .map(this::highlightJoinPart)
+      .orElse(Collections.emptyList());
   }
 
   private boolean isJoinKeyword(int tokenType) {
@@ -87,18 +80,6 @@ public class SDBLJoinDocumentHighlightSupplier extends AbstractSDBLDocumentHighl
       || tokenType == SDBLLexer.FULL_OUTER_JOIN
       || tokenType == SDBLLexer.INNER_JOIN
       || tokenType == SDBLLexer.BY;
-  }
-
-  private SDBLParser.@Nullable JoinPartContext findJoinPartAtPosition(
-    SDBLParser.QueryPackageContext ast, Position position) {
-
-    var joinParts = Trees.findAllRuleNodes(ast, SDBLParser.RULE_joinPart);
-    for (var ctx : joinParts) {
-      if (ctx instanceof SDBLParser.JoinPartContext joinCtx && Ranges.containsPosition(joinCtx, position)) {
-        return joinCtx;
-      }
-    }
-    return null;
   }
 
   private List<DocumentHighlight> highlightJoinPart(SDBLParser.JoinPartContext joinCtx) {

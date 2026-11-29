@@ -21,7 +21,6 @@
  */
 package com.github._1c_syntax.bsl.languageserver.documenthighlight;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.DocumentHighlight;
 import org.eclipse.lsp4j.DocumentHighlightParams;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
@@ -29,8 +28,8 @@ import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import java.util.List;
 import java.util.Optional;
+import static com.github._1c_syntax.bsl.languageserver.documenthighlight.DocumentHighlightAssertions.assertHighlightRange;
 import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 class SDBLBracketDocumentHighlightSupplierTest {
@@ -111,16 +110,4 @@ class SDBLBracketDocumentHighlightSupplierTest {
     var highlights = supplier.getDocumentHighlight(params, documentContext, Optional.empty());
     // then
     assertThat(highlights).isEmpty();
-  }
-  private void assertHighlightRange(List<DocumentHighlight> highlights,
-                                     int startLine, int startChar,
-                                     int endLine, int endChar) {
-    var expectedRange = new Range(
-      new Position(startLine, startChar),
-      new Position(endLine, endChar)
-    );
-    assertThat(highlights)
-      .extracting(DocumentHighlight::getRange)
-      .contains(expectedRange);
-  }
-}
+  }}

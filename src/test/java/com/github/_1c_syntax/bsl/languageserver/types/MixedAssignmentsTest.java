@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -37,25 +32,26 @@ import static org.assertj.core.api.Assertions.assertThat;
  * try-catch, чтение из внешней области, последовательные присваивания.
  */
 @CleanupContextBeforeClassAndAfterClass
-class MixedAssignmentsTest extends AbstractServerContextAwareTest {
+class MixedAssignmentsTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  MixedAssignmentsTest() {
+    super("./src/test/resources/types/MixedAssignments.bsl");
+  }
 
   @Test
   void differentVariablesDifferentTypes() {
     var t1 = at("У1 = 100", "У1 = ".length());
     var t2 = at("У2 = \"string\"", "У2 = ".length());
     var t3 = at("У3 = Истина", "У3 = ".length());
-    assertThat(qnames(t1)).contains("Число");
-    assertThat(qnames(t2)).contains("Строка");
-    assertThat(qnames(t3)).contains("Булево");
+    assertThat(qualifiedNames(t1)).contains("Число");
+    assertThat(qualifiedNames(t2)).contains("Строка");
+    assertThat(qualifiedNames(t3)).contains("Булево");
   }
 
   @Test
   void variableReassignedInsideIf() {
     var t = at("А = 100", "А = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -67,7 +63,7 @@ class MixedAssignmentsTest extends AbstractServerContextAwareTest {
   @Test
   void variableReassignedInCatch() {
     var t = at("В = \"ошибка\"", "В = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
@@ -79,32 +75,12 @@ class MixedAssignmentsTest extends AbstractServerContextAwareTest {
   @Test
   void multipleSequentialAssignmentsLastWins() {
     var t = at("Г = \"third\"", "Г = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void chainedVariableAssignments() {
     var t = at("Д3 = Д2", "Д3 = ".length());
     assertThat(t).isNotNull();
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/MixedAssignments.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

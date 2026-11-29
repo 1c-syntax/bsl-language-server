@@ -29,7 +29,6 @@ import org.springframework.beans.factory.config.Scope;
 import java.net.URI;
 import java.util.Collection;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -140,23 +139,19 @@ public class WorkspaceBeanScope implements Scope {
   }
 
   /**
-   * Get all instances of a bean across all workspaces.
+   * Держит ли область бины рабочей области.
    *
-   * @param beanName the bean name
-   * @param type the expected type
-   * @return collection of all instances
+   * @param workspaceUri URI рабочей области
+   * @return {@code true}, если в области создан хотя бы один бин этой рабочей области и она ещё
+   * не удалена {@link #removeWorkspace(URI)}
    */
-  public <T> Collection<T> getAllInstances(String beanName, Class<T> type) {
-    return store.values().stream()
-      .map(beans -> beans.get(beanName))
-      .filter(Objects::nonNull)
-      .map(type::cast)
-      .toList();
+  public boolean holds(URI workspaceUri) {
+    return store.containsKey(workspaceUri);
   }
 
   /**
-   * @return URI всех зарегистрированных в scope workspace'ов. Полезно для test-cleanup'а,
-   * который должен пройтись по каждому scope для сброса состояния workspace-scoped beans.
+   * @return снимок URI рабочих областей, чьи бины держит область (см. {@link #holds(URI)});
+   * последующие изменения области на него не влияют
    */
   public Collection<URI> getRegisteredWorkspaceUris() {
     return java.util.List.copyOf(store.keySet());

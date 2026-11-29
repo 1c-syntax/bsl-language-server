@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,10 +35,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * метода идёт текстовое описание ({@code см. Метод - описание}). См. #4178.
  */
 @CleanupContextBeforeClassAndAfterClass
-class SeeReturnValueRefInferenceTest extends AbstractServerContextAwareTest {
+class SeeReturnValueRefInferenceTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  SeeReturnValueRefInferenceTest() {
+    super("./src/test/resources/types/SeeReturnValueRef.bsl");
+  }
 
   @Test
   void returnValueSeeRefWithTrailingComment() {
@@ -79,21 +75,5 @@ class SeeReturnValueRefInferenceTest extends AbstractServerContextAwareTest {
     assertThat(t.getFieldTypes("Сообщение").refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly("Строка");
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/SeeReturnValueRef.bsl");
   }
 }

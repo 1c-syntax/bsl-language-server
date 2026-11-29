@@ -38,7 +38,7 @@ class TypeDeclTest {
   void qualifiedNameReturnsPrimaryName() {
     // given
     var name = BilingualString.of("Массив", "Array");
-    var decl = new TypePackProvider.TypeDecl(TypeKind.PLATFORM, name, List.of(),
+    var decl = new TypeDecl(TypeKind.PLATFORM, name, List.of(),
       BilingualString.EMPTY, List.of(), List.of(), false, false,
       BilingualString.EMPTY, BilingualString.EMPTY, List.of(), false);
 
@@ -50,7 +50,7 @@ class TypeDeclTest {
   void toRefBuildsTypeRefFromKindAndName() {
     // given
     var name = BilingualString.of("Структура");
-    var decl = new TypePackProvider.TypeDecl(TypeKind.PLATFORM, name, List.of(),
+    var decl = new TypeDecl(TypeKind.PLATFORM, name, List.of(),
       BilingualString.EMPTY, List.of(), List.of(), false, false,
       BilingualString.EMPTY, BilingualString.EMPTY, List.of(), false);
 
@@ -65,7 +65,7 @@ class TypeDeclTest {
   @Test
   void canonicalCtorNormalizesNullFields() {
     // given / when — все опциональные поля null → подменяются на EMPTY.
-    var decl = new TypePackProvider.TypeDecl(TypeKind.PRIMITIVE,
+    var decl = new TypeDecl(TypeKind.PRIMITIVE,
       null, List.of(),
       (BilingualString) null, List.of(), List.of(), false, false,
       (BilingualString) null, (BilingualString) null, null, false);
@@ -83,7 +83,7 @@ class TypeDeclTest {
   @Test
   void compatCtorWithoutMetadataFallsBackToEmpty() {
     // given / when — компат-конструктор без metadata (JSON-паки, конфигурационные типы).
-    var decl = new TypePackProvider.TypeDecl(TypeKind.PLATFORM,
+    var decl = new TypeDecl(TypeKind.PLATFORM,
       BilingualString.of("T"), List.of(),
       BilingualString.of("описание"), List.of(), List.of(), false, false,
       BilingualString.EMPTY, BilingualString.EMPTY, List.of(), false);
@@ -102,7 +102,7 @@ class TypeDeclTest {
       List.of(BilingualString.of("пример")), List.of(BilingualString.of("см.")));
 
     // when
-    var decl = new TypePackProvider.TypeDecl(TypeKind.PLATFORM,
+    var decl = new TypeDecl(TypeKind.PLATFORM,
       BilingualString.of("ТабличноеПоле"), List.of(),
       BilingualString.EMPTY, List.of(), List.of(), false, false,
       BilingualString.EMPTY, BilingualString.EMPTY, List.of(), false, metadata);
@@ -115,7 +115,7 @@ class TypeDeclTest {
   @Test
   void compatCtorWithStringDescriptionsWrapsToBilingual() {
     // given / when
-    var decl = new TypePackProvider.TypeDecl(TypeKind.PLATFORM,
+    var decl = new TypeDecl(TypeKind.PLATFORM,
       BilingualString.of("T"), List.of(),
       "описание", List.of(), List.of(), true, true,
       "обход", "индексатор",

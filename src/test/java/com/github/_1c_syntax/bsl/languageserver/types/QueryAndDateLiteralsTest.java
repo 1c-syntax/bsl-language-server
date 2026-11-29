@@ -21,15 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types;
 
-import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
-import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -38,21 +33,22 @@ import static org.assertj.core.api.Assertions.assertThat;
  * специальные), Истина/Ложь, Неопределено/Null, конкатенация смешанных.
  */
 @CleanupContextBeforeClassAndAfterClass
-class QueryAndDateLiteralsTest extends AbstractServerContextAwareTest {
+class QueryAndDateLiteralsTest extends AbstractInferenceFixtureTest {
 
-  @Autowired
-  private TypeService typeService;
+  QueryAndDateLiteralsTest() {
+    super("./src/test/resources/types/QueryAndDateLiterals.bsl");
+  }
 
   @Test
   void dateLiteralSimple() {
     var t = at("Д1 = '20200101'", "Д1 = ".length());
-    assertThat(qnames(t)).contains("Дата");
+    assertThat(qualifiedNames(t)).contains("Дата");
   }
 
   @Test
   void dateLiteralWithTime() {
     var t = at("Д2 = '20200101120000'", "Д2 = ".length());
-    assertThat(qnames(t)).contains("Дата");
+    assertThat(qualifiedNames(t)).contains("Дата");
   }
 
   @Test
@@ -70,62 +66,62 @@ class QueryAndDateLiteralsTest extends AbstractServerContextAwareTest {
   @Test
   void negativeInteger() {
     var t = at("Ц3 = -1", "Ц3 = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void floatLiteral() {
     var t = at("Ц4 = 1.5", "Ц4 = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void smallFloat() {
     var t = at("Ц5 = 0.001", "Ц5 = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void largeInteger() {
     var t = at("Ц6 = 1000000", "Ц6 = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
   void emptyString() {
     var t = at("С1 = \"\"", "С1 = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void simpleString() {
     var t = at("С2 = \"однострочник\"", "С2 = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void stringWithSpecialChars() {
     var t = at("С3 = \"тест с пробелами и спецсимволами !@#$%^&*()\"",
       "С3 = ".length());
-    assertThat(qnames(t)).contains("Строка");
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 
   @Test
   void booleanTrue() {
     var t = at("Б1 = Истина", "Б1 = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void booleanFalse() {
     var t = at("Б2 = Ложь", "Б2 = ".length());
-    assertThat(qnames(t)).contains("Булево");
+    assertThat(qualifiedNames(t)).contains("Булево");
   }
 
   @Test
   void undefined() {
     var t = at("Н1 = Неопределено", "Н1 = ".length());
-    assertThat(qnames(t)).contains("Неопределено");
+    assertThat(qualifiedNames(t)).contains("Неопределено");
   }
 
   @Test
@@ -137,26 +133,6 @@ class QueryAndDateLiteralsTest extends AbstractServerContextAwareTest {
   @Test
   void concatenationStringAndNumber() {
     var t = at("См1 = \"число: \" + 100", "См1 = ".length());
-    assertThat(qnames(t)).contains("Строка");
-  }
-
-  private TypeSet at(String marker, int offsetInMarker) {
-    var dc = doc();
-    var content = dc.getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine + 1));
-  }
-
-  private DocumentContext doc() {
-    return TestUtils.getDocumentContextFromFile(
-      "./src/test/resources/types/QueryAndDateLiterals.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
+    assertThat(qualifiedNames(t)).contains("Строка");
   }
 }

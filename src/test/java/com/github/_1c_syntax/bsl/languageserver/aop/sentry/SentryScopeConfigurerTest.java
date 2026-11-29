@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.aop.sentry;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.configuration.GlobalLanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.configuration.SendErrorsMode;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
@@ -58,6 +59,9 @@ class SentryScopeConfigurerTest {
   @Autowired
   private GlobalLanguageServerConfiguration configuration;
 
+  @Autowired
+  private ClientCapabilitiesHolder clientCapabilitiesHolder;
+
   private final AtomicReference<SentryEvent> capturedEvent = new AtomicReference<>();
 
   @BeforeEach
@@ -75,30 +79,25 @@ class SentryScopeConfigurerTest {
 
   @AfterEach
   void tearDown() {
+    clientCapabilitiesHolder.setClientInfo(null);
     capturedEvent.set(null);
     Sentry.close();
   }
 
   @Test
-  void testClientInfoTagsSetInSentryScope() {
-    // given
-    var initializeParams = new InitializeParams();
-    initializeParams.setClientInfo(new ClientInfo("Test Client", "1.2.3"));
+  void clientInfoTagsAreTakenFromClientCapabilitiesHolder() {
+    // given: сведения о клиенте сохранены при инициализации, в параметрах события их нет
+    clientCapabilitiesHolder.setClientInfo(new ClientInfo("Holder Client", "4.5.6"));
+    var event = new LanguageServerInitializedEvent(mock(LanguageServer.class), new InitializeParams());
 
-    var event = new LanguageServerInitializedEvent(
-      mock(LanguageServer.class),
-      initializeParams
-    );
-
-    // when - publish initialize event which sets tags in scope
+    // when
     eventPublisher.publishEvent(event);
 
-    // then - capture a Sentry event and verify tags are applied
+    // then
     Sentry.captureMessage("test");
-
     assertThat(capturedEvent.get()).isNotNull();
-    assertThat(capturedEvent.get().getTags()).containsEntry("client.name", "Test Client");
-    assertThat(capturedEvent.get().getTags()).containsEntry("client.version", "1.2.3");
+    assertThat(capturedEvent.get().getTags()).containsEntry("client.name", "Holder Client");
+    assertThat(capturedEvent.get().getTags()).containsEntry("client.version", "4.5.6");
   }
 
   @Test
@@ -126,15 +125,14 @@ class SentryScopeConfigurerTest {
   @Test
   void testClientInfoTagsSetToUnknownWhenFieldsAreNull() {
     // given
-    var initializeParams = new InitializeParams();
     var clientInfo = mock(ClientInfo.class);
     when(clientInfo.getName()).thenReturn(null);
     when(clientInfo.getVersion()).thenReturn(null);
-    initializeParams.setClientInfo(clientInfo);
+    clientCapabilitiesHolder.setClientInfo(clientInfo);
 
     var event = new LanguageServerInitializedEvent(
       mock(LanguageServer.class),
-      initializeParams
+      new InitializeParams()
     );
 
     // when - publish initialize event which sets tags in scope

@@ -28,7 +28,6 @@ import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionItemTag;
 import org.eclipse.lsp4j.CompletionList;
 import org.eclipse.lsp4j.CompletionParams;
-import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -123,12 +122,9 @@ class CompletionDeprecatedMemberTest extends AbstractServerContextAwareTest {
 
   private List<CompletionItem> itemsAt(String content, int offset) {
     var dc = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content);
-    var lineStart = content.lastIndexOf('\n', offset - 1) + 1;
-    var line = content.substring(0, offset).split("\n").length - 1;
-    var ch = offset - lineStart;
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(dc.getUri().toString()));
-    params.setPosition(new Position(line, ch));
+    params.setPosition(TestUtils.positionAt(content, offset));
     return completionProvider.getCompletion(dc, params).getItems();
   }
 }

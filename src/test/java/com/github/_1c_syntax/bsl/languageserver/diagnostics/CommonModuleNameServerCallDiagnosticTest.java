@@ -21,45 +21,34 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.bsl.mdo.CommonModule;
 import com.github._1c_syntax.bsl.mdo.support.ObjectBelonging;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.SneakyThrows;
-import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 @CleanupContextBeforeClassAndAfterEachTestMethod
-class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<CommonModuleNameServerCallDiagnostic> {
-
-  private CommonModule module;
-  private DocumentContext documentContext;
+class CommonModuleNameServerCallDiagnosticTest extends AbstractCommonModuleDiagnosticTest<CommonModuleNameServerCallDiagnostic> {
 
   CommonModuleNameServerCallDiagnosticTest() {
     super(CommonModuleNameServerCallDiagnostic.class);
   }
 
-  private static final String PATH_TO_METADATA = "src/test/resources/metadata/designer";
-  private static final String PATH_TO_MODULE_FILE = "src/test/resources/metadata/designer/CommonModules/ПервыйОбщийМодуль/Ext/Module.bsl";
-
   @Test
   void test() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТо");
@@ -82,7 +71,7 @@ class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<Co
   @Test
   void testServer() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТо");
@@ -105,7 +94,7 @@ class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<Co
   @Test
   void testServerCall() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТо");
@@ -128,7 +117,7 @@ class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<Co
   @Test
   void TestNegative() {
 
-    getDocumentContextFromFile();
+    initCommonModule();
 
     // given
     when(module.getName()).thenReturn("ЧтоТоВызовСервера");
@@ -157,11 +146,7 @@ class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<Co
     var path = Absolute.path("src/test/resources/metadata/commonModuleNameServerCallExtension");
     initServerContext(path);
     var testFile = path.resolve("CommonModules").resolve(moduleName).resolve("Ext/Module.bsl");
-    var extensionDocument = TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    );
+    var extensionDocument = TestUtils.getDocumentContextFromFile(testFile.toString(), context);
     var extensionModule = (CommonModule) extensionDocument.getMdObject().orElseThrow();
     assertThat(extensionModule.getObjectBelonging()).isEqualTo(belonging);
     assertThat(extensionModule.isServer()).isTrue();
@@ -170,20 +155,5 @@ class CommonModuleNameServerCallDiagnosticTest extends AbstractDiagnosticTest<Co
     var diagnostics = diagnosticInstance.getDiagnostics(extensionDocument);
 
     assertThat(diagnostics).hasSize(diagnosticCount);
-  }
-
-  @SneakyThrows
-  void getDocumentContextFromFile() {
-    Path path = Absolute.path(PATH_TO_METADATA);
-    Path testFile = Path.of(PATH_TO_MODULE_FILE).toAbsolutePath();
-
-    initServerContext(path);
-    var configuration = context.getConfiguration();
-    documentContext = spy(TestUtils.getDocumentContext(
-      testFile.toUri(),
-      FileUtils.readFileToString(testFile.toFile(), StandardCharsets.UTF_8),
-      context
-    ));
-    module = spy((CommonModule) configuration.findChild(documentContext.getUri()).get());
   }
 }

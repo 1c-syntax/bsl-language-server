@@ -23,18 +23,16 @@ package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.nio.file.Path;
-import java.util.List;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -73,7 +71,7 @@ class CallResultElementTypeInferenceTest extends AbstractServerContextAwareTest 
     var types = at(documentContext, "КолонкаСтроки = СтрокаЧасти.Реквизит1", "КолонкаСтроки = СтрокаЧасти.".length());
 
     // then: колонка строки типизирована так же, как при обходе переменной.
-    assertThat(names(types)).containsExactly("Строка");
+    assertThat(qualifiedNames(types)).containsExactly("Строка");
   }
 
   @Test
@@ -97,20 +95,11 @@ class CallResultElementTypeInferenceTest extends AbstractServerContextAwareTest 
     var types = at(documentContext, "ЭлементОбхода = КлючЗначение", "ЭлементОбхода = ".length());
 
     // then
-    assertThat(names(types)).containsExactly("КлючИЗначение");
+    assertThat(qualifiedNames(types)).containsExactly("КлючИЗначение");
   }
 
   private TypeSet at(DocumentContext documentContext, String marker, int offsetInMarker) {
-    var content = documentContext.getContent();
-    var markerStart = content.indexOf(marker);
-    assertThat(markerStart).as("маркер '%s' найден в фикстуре", marker).isNotNegative();
-    var targetOffset = markerStart + offsetInMarker;
-    var lineStart = content.lastIndexOf('\n', targetOffset - 1) + 1;
-    var line = content.substring(0, targetOffset).split("\n").length - 1;
-    return typeService.expressionTypesAt(documentContext, new Position(line, targetOffset - lineStart + 1));
-  }
-
-  private static List<String> names(TypeSet types) {
-    return types.refs().stream().map(TypeRef::qualifiedName).toList();
+    var position = TestUtils.positionOf(documentContext, marker, offsetInMarker + 1);
+    return typeService.expressionTypesAt(documentContext, position);
   }
 }

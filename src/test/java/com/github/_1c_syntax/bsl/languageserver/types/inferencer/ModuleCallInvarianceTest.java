@@ -33,7 +33,6 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -169,9 +168,7 @@ class ModuleCallInvarianceTest extends AbstractServerContextAwareTest {
   private TypeSet query(DocumentContext document, ExecutionContext mode) {
     var source = document.getContent();
     var offset = source.lastIndexOf("СнимокПроверки = ДанныеПостроителя") + "СнимокПроверки = ".length() + 1;
-    return types.expressionTypesAt(document,
-      new Position((int) source.substring(0, offset).chars().filter(c -> c == '\n').count(),
-        offset - source.lastIndexOf('\n', offset - 1) - 1), mode);
+    return types.expressionTypesAt(document, TestUtils.positionAt(source, offset), mode);
   }
 
   private static List<String> fieldTypes(TypeSet types) {

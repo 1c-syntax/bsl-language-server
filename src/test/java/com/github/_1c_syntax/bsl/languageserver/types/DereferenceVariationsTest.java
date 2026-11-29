@@ -32,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Optional;
 
+import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.qualifiedNames;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -48,7 +49,7 @@ class DereferenceVariationsTest extends AbstractServerContextAwareTest {
   @Test
   void directStructureDereference() {
     var t = at("А = С.Поле1", "А = ".length());
-    assertThat(qnames(t)).contains("Число");
+    assertThat(qualifiedNames(t)).contains("Число");
   }
 
   @Test
@@ -143,21 +144,11 @@ class DereferenceVariationsTest extends AbstractServerContextAwareTest {
   }
 
   private Position positionOf(String marker, int offsetInMarker) {
-    var content = doc().getContent();
-    int markerStart = content.indexOf(marker);
-    int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return new Position(line, charInLine + 1);
+    return TestUtils.positionOf(doc(), marker, offsetInMarker + 1);
   }
 
   private DocumentContext doc() {
     return TestUtils.getDocumentContextFromFile(
       "./src/test/resources/types/DereferenceVariations.bsl");
-  }
-
-  private static java.util.List<String> qnames(TypeSet ts) {
-    return ts.refs().stream().map(r -> r.qualifiedName()).toList();
   }
 }

@@ -23,6 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.context.computer;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.AbstractMethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ConstructorSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.EventHandlerClassifier;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.EventMethodSymbol;
@@ -41,6 +42,7 @@ import com.github._1c_syntax.bsl.parser.BSLParserBaseVisitor;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import com.github._1c_syntax.bsl.parser.description.ParameterDescription;
 import com.github._1c_syntax.bsl.types.ModuleType;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ErrorNode;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -92,75 +94,60 @@ public final class MethodSymbolComputer
 
   @Override
   public ParseTree visitFunction(BSLParser.FunctionContext ctx) {
-    BSLParser.FuncDeclarationContext declaration = ctx.funcDeclaration();
-
-    TerminalNode functionKeyword = declaration.FUNCTION_KEYWORD();
-    TerminalNode stopNode = ctx.ENDFUNCTION_KEYWORD();
-
-    if (functionKeyword == null
-      || functionKeyword instanceof ErrorNode
-      || stopNode == null
-      || stopNode instanceof ErrorNode
-    ) {
-      return ctx;
-    }
-
-    TerminalNode asyncKeyword = declaration.ASYNC_KEYWORD();
-    TerminalNode startNode = selectStartNode(declaration.annotation(), asyncKeyword, functionKeyword);
-    Token startOfMethod = asyncKeyword != null ? asyncKeyword.getSymbol() : functionKeyword.getSymbol();
-
-    MethodSymbol methodSymbol = createMethodSymbol(
-      startNode,
-      stopNode,
-      startOfMethod,
-      declaration.subName().getStart(),
-      declaration.paramList(),
-      true,
-      declaration.EXPORT_KEYWORD() != null,
-      asyncKeyword != null,
-      getCompilerDirective(declaration.compilerDirective()),
-      Annotations.from(declaration.annotation()));
-
-    methods.add(methodSymbol);
-
+    var declaration = ctx.funcDeclaration();
+    addMethod(declaration, declaration.FUNCTION_KEYWORD(), ctx.ENDFUNCTION_KEYWORD(), true);
     return ctx;
   }
 
   @Override
   public ParseTree visitProcedure(BSLParser.ProcedureContext ctx) {
-    BSLParser.ProcDeclarationContext declaration = ctx.procDeclaration();
+    var declaration = ctx.procDeclaration();
+    addMethod(declaration, declaration.PROCEDURE_KEYWORD(), ctx.ENDPROCEDURE_KEYWORD(), false);
+    return ctx;
+  }
 
-    TerminalNode procedureKeyword = declaration.PROCEDURE_KEYWORD();
-    TerminalNode stopNode = ctx.ENDPROCEDURE_KEYWORD();
-
-    if (procedureKeyword == null
-      || procedureKeyword instanceof ErrorNode
+  /**
+   * Добавить символ метода по объявлению функции или процедуры. Объявления у них разных типов, но
+   * одного состава: аннотации и директивы компиляции, {@code Асинх}, ключевое слово, имя,
+   * параметры, {@code Экспорт}. Метод с отсутствующим или ошибочным ключевым словом начала или
+   * конца не добавляется.
+   *
+   * @param declaration объявление ({@code funcDeclaration} или {@code procDeclaration})
+   * @param keyword     ключевое слово {@code Функция}/{@code Процедура}
+   * @param stopNode    ключевое слово {@code КонецФункции}/{@code КонецПроцедуры}
+   * @param function    функция ли это
+   */
+  private void addMethod(
+    ParserRuleContext declaration,
+    @Nullable TerminalNode keyword,
+    @Nullable TerminalNode stopNode,
+    boolean function
+  ) {
+    if (keyword == null
+      || keyword instanceof ErrorNode
       || stopNode == null
       || stopNode instanceof ErrorNode
     ) {
-      return ctx;
+      return;
     }
 
-    TerminalNode asyncKeyword = declaration.ASYNC_KEYWORD();
-    TerminalNode startNode = selectStartNode(declaration.annotation(), asyncKeyword, procedureKeyword);
-    Token startOfMethod = asyncKeyword != null ? asyncKeyword.getSymbol() : procedureKeyword.getSymbol();
+    var annotations = declaration.getRuleContexts(BSLParser.AnnotationContext.class);
+    var asyncKeyword = declaration.getToken(BSLParser.ASYNC_KEYWORD, 0);
+    var startNode = selectStartNode(annotations, asyncKeyword, keyword);
+    var startOfMethod = asyncKeyword != null ? asyncKeyword.getSymbol() : keyword.getSymbol();
 
-    MethodSymbol methodSymbol = createMethodSymbol(
+    methods.add(createMethodSymbol(
       startNode,
       stopNode,
       startOfMethod,
-      declaration.subName().getStart(),
-      declaration.paramList(),
-      false,
-      declaration.EXPORT_KEYWORD() != null,
+      declaration.getRuleContext(BSLParser.SubNameContext.class, 0).getStart(),
+      declaration.getRuleContext(BSLParser.ParamListContext.class, 0),
+      function,
+      declaration.getToken(BSLParser.EXPORT_KEYWORD, 0) != null,
       asyncKeyword != null,
-      getCompilerDirective(declaration.compilerDirective()),
-      Annotations.from(declaration.annotation())
-    );
-
-    methods.add(methodSymbol);
-
-    return ctx;
+      getCompilerDirective(declaration.getRuleContexts(BSLParser.CompilerDirectiveContext.class)),
+      Annotations.from(annotations)
+    ));
   }
 
   /**
@@ -251,50 +238,24 @@ public final class MethodSymbolComputer
     var subNameRange = Ranges.create(subName);
     var parameters = createParameters(paramList, description);
 
-    if (isOscriptClassConstructor(name, function)) {
-      return ConstructorSymbol.builder()
-        .name(name)
-        .owner(documentContext)
-        .range(range)
-        .subNameRange(subNameRange)
-        .function(function)
-        .export(export)
-        .async(async)
-        .description(description)
-        .deprecated(deprecated)
-        .parameters(parameters)
-        .compilerDirectiveKind(compilerDirective)
-        .annotations(annotations)
-        .build();
-    }
-
     // Конструктор проверяется ДО события: "ПриСозданииОбъекта" у OScript-класса совпадает
     // и с контрактом события (см. EventHandlerResolver.OSCRIPT_CLASS_EVENTS), но остаётся
     // ConstructorSymbol — отдельный, уже устоявшийся вид символа со своей семантикой в дереве
     // символов, hover'е и ReferenceIndex, реклассификации не подлежит. Классификация по имени
     // не смотрит на function/procedure (как и lookupContract) — платформа вызывает обработчик
     // по имени независимо от того, что метод по ошибке объявлен функцией.
-    if (isEventHandler(name)) {
-      return EventMethodSymbol.builder()
-        .name(name)
-        .owner(documentContext)
-        .range(range)
-        .subNameRange(subNameRange)
-        .function(function)
-        .export(export)
-        .async(async)
-        .description(description)
-        .deprecated(deprecated)
-        .parameters(parameters)
-        .compilerDirectiveKind(compilerDirective)
-        .annotations(annotations)
-        .build();
+    AbstractMethodSymbol.AbstractMethodSymbolBuilder<?, ?> builder;
+    if (isOscriptClassConstructor(name, function)) {
+      builder = ConstructorSymbol.builder();
+    } else if (isEventHandler(name)) {
+      builder = EventMethodSymbol.builder();
+    } else {
+      builder = RegularMethodSymbol.builder().standaloneFunction(isStatelessModule());
     }
 
-    return RegularMethodSymbol.builder()
+    return builder
       .name(name)
       .owner(documentContext)
-      .standaloneFunction(isStatelessModule())
       .range(range)
       .subNameRange(subNameRange)
       .function(function)

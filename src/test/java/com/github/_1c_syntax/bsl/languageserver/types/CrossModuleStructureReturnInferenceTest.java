@@ -26,7 +26,6 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -72,9 +71,6 @@ class CrossModuleStructureReturnInferenceTest extends AbstractServerContextAware
     int markerStart = content.indexOf(marker);
     assertThat(markerStart).as("маркер '%s' должен быть в фикстуре", marker).isGreaterThanOrEqualTo(0);
     int targetOffset = markerStart + offsetInMarker;
-    int lineStart = content.lastIndexOf('\n', targetOffset) + 1;
-    int line = content.substring(0, targetOffset).split("\n").length - 1;
-    int charInLine = targetOffset - lineStart;
-    return typeService.expressionTypesAt(dc, new Position(line, charInLine));
+    return typeService.expressionTypesAt(dc, TestUtils.positionAt(content, targetOffset));
   }
 }

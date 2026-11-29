@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwa
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.providers.CompletionProvider;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionParams;
@@ -169,20 +170,14 @@ class FormTableCurrentDataHbkTest extends AbstractServerContextAwareTest {
   private static Position beforeSemicolon(DocumentContext documentContext, String marker) {
     var content = documentContext.getContent();
     var start = content.indexOf(marker);
-    return position(content, content.indexOf(';', start) - 1);
+    return TestUtils.positionAt(content, content.indexOf(';', start) - 1);
   }
 
   /** Позиция на имени вызываемого метода — сразу после последней точки перед скобкой. */
   private static Position onMethodName(DocumentContext documentContext, String marker) {
     var content = documentContext.getContent();
     var bracket = content.indexOf('(', content.indexOf(marker));
-    return position(content, content.lastIndexOf('.', bracket) + 1);
-  }
-
-  private static Position position(String content, int offset) {
-    var lineStart = content.lastIndexOf('\n', offset - 1) + 1;
-    var line = (int) content.substring(0, offset).chars().filter(c -> c == '\n').count();
-    return new Position(line, offset - lineStart);
+    return TestUtils.positionAt(content, content.lastIndexOf('.', bracket) + 1);
   }
 
   private static int lineOf(DocumentContext documentContext, String line) {

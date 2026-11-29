@@ -346,6 +346,26 @@ class ControlFlowGraphBuilderTest {
   }
 
   @Test
+  void tryWhoseBranchesAllExitLeavesNoUnreachableEmptyBlock() {
+    // given — обе ветки попытки выходят из метода, как ветки условия в preprocessorTestBranchingWithExiting
+    var code = """
+      Попытка
+         Возврат 1;
+      Исключение
+         ВызватьИсключение "Упс";
+      КонецПопытки;
+      """;
+
+    // when
+    var graph = new CfgBuildingParseTreeVisitor().buildGraph(parse(code));
+
+    // then — как у условия: пустой хвост мёртвой ветки удаляется, недостижимых вершин не остаётся
+    assertThat(graph.vertexSet())
+      .filteredOn(vertex -> vertex != graph.getEntryPoint())
+      .allSatisfy(vertex -> assertThat(graph.inDegreeOf(vertex)).as("%s", vertex).isPositive());
+  }
+
+  @Test
   void tryHandlerFlowTest() {
     var code = """
       Попытка

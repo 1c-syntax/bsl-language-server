@@ -1,0 +1,389 @@
+[ {
+  "name" : "analyze_file",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      }
+    },
+    "required" : [ "file" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "call_hierarchy",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      },
+      "line" : {
+        "type" : "integer",
+        "format" : "int32"
+      },
+      "character" : {
+        "type" : "integer",
+        "format" : "int32"
+      }
+    },
+    "required" : [ "file", "line", "character" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "definition",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      },
+      "line" : {
+        "type" : "integer",
+        "format" : "int32"
+      },
+      "character" : {
+        "type" : "integer",
+        "format" : "int32"
+      }
+    },
+    "required" : [ "file", "line", "character" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "document_symbols",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      }
+    },
+    "required" : [ "file" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "find_references",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      },
+      "line" : {
+        "type" : "integer",
+        "format" : "int32"
+      },
+      "character" : {
+        "type" : "integer",
+        "format" : "int32"
+      }
+    },
+    "required" : [ "file", "line", "character" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "global_member_info",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "name" : {
+        "type" : "string"
+      },
+      "fileType" : {
+        "type" : "string",
+        "enum" : [ "BSL", "OS" ]
+      },
+      "workspaceFolder" : {
+        "type" : "string"
+      },
+      "language" : {
+        "type" : "string",
+        "enum" : [ "RU", "EN" ]
+      }
+    },
+    "required" : [ "name", "fileType", "workspaceFolder" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "global_member_search",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "fileType" : {
+        "type" : "string",
+        "enum" : [ "BSL", "OS" ]
+      },
+      "workspaceFolder" : {
+        "type" : "string"
+      },
+      "query" : {
+        "type" : "string"
+      },
+      "categories" : {
+        "type" : "array",
+        "items" : {
+          "type" : "string",
+          "enum" : [ "FUNCTION", "PROPERTY", "ENUM" ]
+        }
+      },
+      "language" : {
+        "type" : "string",
+        "enum" : [ "RU", "EN" ]
+      }
+    },
+    "required" : [ "fileType", "workspaceFolder" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "hover",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      },
+      "line" : {
+        "type" : "integer",
+        "format" : "int32"
+      },
+      "character" : {
+        "type" : "integer",
+        "format" : "int32"
+      }
+    },
+    "required" : [ "file", "line", "character" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "list_workspace_folders",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : { },
+    "required" : [ ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "register_workspace_folder",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "path" : {
+        "type" : "string"
+      },
+      "name" : {
+        "type" : "string"
+      }
+    },
+    "required" : [ "path" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : false,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "symbol_text",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      },
+      "name" : {
+        "type" : "string"
+      },
+      "scope" : {
+        "type" : "string"
+      },
+      "line" : {
+        "type" : "integer",
+        "format" : "int32"
+      },
+      "character" : {
+        "type" : "integer",
+        "format" : "int32"
+      }
+    },
+    "required" : [ "file" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "type_at_position",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "file" : {
+        "type" : "string"
+      },
+      "line" : {
+        "type" : "integer",
+        "format" : "int32"
+      },
+      "character" : {
+        "type" : "integer",
+        "format" : "int32"
+      }
+    },
+    "required" : [ "file", "line", "character" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "type_info",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "typeName" : {
+        "type" : "string"
+      },
+      "fileType" : {
+        "type" : "string",
+        "enum" : [ "BSL", "OS" ]
+      },
+      "workspaceFolder" : {
+        "type" : "string"
+      },
+      "language" : {
+        "type" : "string",
+        "enum" : [ "RU", "EN" ]
+      }
+    },
+    "required" : [ "typeName", "fileType", "workspaceFolder" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "unregister_workspace_folder",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "workspaceFolder" : {
+        "type" : "string"
+      }
+    },
+    "required" : [ "workspaceFolder" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : false,
+    "destructiveHint" : true,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+}, {
+  "name" : "workspace_folder_symbol_search",
+  "inputSchema" : {
+    "$schema" : "https://json-schema.org/draft/2020-12/schema",
+    "type" : "object",
+    "properties" : {
+      "query" : {
+        "type" : "string"
+      },
+      "workspaceFolder" : {
+        "type" : "string"
+      },
+      "fuzzy" : {
+        "type" : "boolean"
+      },
+      "limit" : {
+        "type" : "integer",
+        "format" : "int32"
+      }
+    },
+    "required" : [ "query", "workspaceFolder" ]
+  },
+  "annotations" : {
+    "title" : "",
+    "readOnlyHint" : true,
+    "destructiveHint" : false,
+    "idempotentHint" : true,
+    "openWorldHint" : false
+  }
+} ]

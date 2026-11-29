@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.context.symbol;
 
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.Annotation;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.AnnotationKind;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.CompilerDirectiveKind;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import org.eclipse.lsp4j.Range;
@@ -70,4 +71,42 @@ public interface MethodSymbol extends SourceDefinedSymbol, Exportable, Describab
    * непосредственно внутри {@link RegionSymbol}.
    */
   Optional<RegionSymbol> getRegion();
+
+  /**
+   * Символ переменной, которым параметр метода представлен среди его дочерних символов, —
+   * переменная, чьё имя объявлено в начале диапазона параметра.
+   *
+   * @param parameter параметр этого метода
+   * @return переменная параметра; пусто, если такой среди дочерних символов нет
+   */
+  default Optional<VariableSymbol> getParameterVariable(ParameterDefinition parameter) {
+    var parameterStart = parameter.getRange().getStart();
+    return getChildren().stream()
+      .filter(VariableSymbol.class::isInstance)
+      .map(VariableSymbol.class::cast)
+      .filter(variable -> parameterStart.equals(variable.getSelectionRange().getStart()))
+      .findFirst();
+  }
+
+  /**
+   * Параметр метода по имени, без учёта регистра.
+   *
+   * @param name имя параметра
+   * @return первый параметр с таким именем; пусто, если такого параметра у метода нет
+   */
+  default Optional<ParameterDefinition> getParameterDefinition(String name) {
+    return getParameters().stream()
+      .filter(parameter -> parameter.getName().equalsIgnoreCase(name))
+      .findFirst();
+  }
+
+  /**
+   * Есть ли у метода аннотация указанного вида.
+   *
+   * @param kind вид аннотации
+   * @return {@code true}, если среди аннотаций метода есть аннотация этого вида
+   */
+  default boolean hasAnnotation(AnnotationKind kind) {
+    return getAnnotations().stream().anyMatch(annotation -> annotation.getKind() == kind);
+  }
 }

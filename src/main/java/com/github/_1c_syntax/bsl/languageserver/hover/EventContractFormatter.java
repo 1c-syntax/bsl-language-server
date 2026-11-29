@@ -42,7 +42,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
-import java.util.stream.Collectors;
 
 /**
  * Отрисовка <b>контракта платформенного события</b> в hover'е: шапка обработчика и его
@@ -219,9 +218,7 @@ public class EventContractFormatter {
   ) {
     var lang = configuration.getLanguage();
     var name = pickName(parameter, method, index, lang);
-    var types = parameter.types().refs().stream()
-      .map(ref -> typeRegistry.displayName(ref, lang))
-      .collect(Collectors.joining(" | "));
+    var types = parameter.types().label(ref -> typeRegistry.displayName(ref, lang));
     var line = PARAMETER_TEMPLATE.formatted(name, types);
     var contractDescription = parameter.bilingualDescription().forLanguage(lang);
     var userDescription = userDescriptions.getOrDefault(index, "");

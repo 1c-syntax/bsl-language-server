@@ -39,7 +39,6 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.apache.commons.io.FileUtils;
-import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -221,8 +220,7 @@ class ForeignContextDocumentLifetimeTest extends AbstractServerContextAwareTest 
   private List<String> typesAtCall(DocumentContext document, @Nullable ExecutionContext executionContext) {
     var source = document.getContent();
     var index = source.lastIndexOf("Проверка()") + 2;
-    var position = new Position(source.substring(0, index).split("\n", -1).length - 1,
-      index - source.lastIndexOf('\n', index) - 1);
+    var position = TestUtils.positionAt(source, index);
     var lock = context.getDocumentLock(document.getUri()).readLock();
     lock.lock();
     try {

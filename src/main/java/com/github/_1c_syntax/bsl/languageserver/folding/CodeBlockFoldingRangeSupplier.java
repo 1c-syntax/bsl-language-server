@@ -23,7 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.folding;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
+import com.github._1c_syntax.bsl.languageserver.utils.Keywords;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.parser.BSLParserBaseVisitor;
 import lombok.Getter;
@@ -59,10 +59,9 @@ public class CodeBlockFoldingRangeSupplier implements FoldingRangeSupplier {
     private final String functionKeyword;
 
     CodeBlockVisitor(Language scriptVariantLanguage) {
-      procedureKeyword = Resources.getResourceString(
-        scriptVariantLanguage, CodeBlockFoldingRangeSupplier.class, "procedureKeyword");
-      functionKeyword = Resources.getResourceString(
-        scriptVariantLanguage, CodeBlockFoldingRangeSupplier.class, "functionKeyword");
+      var languageCode = scriptVariantLanguage.getLanguageCode();
+      procedureKeyword = Keywords.PROCEDURE.get(languageCode);
+      functionKeyword = Keywords.FUNCTION.get(languageCode);
     }
 
     @Override

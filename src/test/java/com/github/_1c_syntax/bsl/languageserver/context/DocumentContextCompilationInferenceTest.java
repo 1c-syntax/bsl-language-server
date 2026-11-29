@@ -23,7 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.context;
 
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
-import org.eclipse.lsp4j.Position;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -69,9 +69,7 @@ class DocumentContextCompilationInferenceTest extends AbstractServerContextAware
   private List<String> typesAt(DocumentContext document, String marker) {
     var source = document.getContent();
     var offset = source.indexOf(marker) + 4;
-    var line = source.substring(0, offset).split("\n").length - 1;
-    var character = offset - source.lastIndexOf('\n', offset) - 1;
-    return typeService.expressionTypesAt(document, new Position(line, character)).refs().stream()
+    return typeService.expressionTypesAt(document, TestUtils.positionAt(source, offset)).refs().stream()
       .map(TypeRef::qualifiedName).toList();
   }
 

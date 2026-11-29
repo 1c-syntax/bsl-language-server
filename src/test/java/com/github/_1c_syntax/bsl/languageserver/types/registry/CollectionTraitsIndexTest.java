@@ -129,9 +129,9 @@ class CollectionTraitsIndexTest {
     assertThat(index.defaultElementTypes(SOURCE, UnaryOperator.identity()).isEmpty()).isTrue();
   }
 
-  private static TypePackProvider.TypeDecl decl(boolean forEach, boolean indexAccess,
+  private static TypeDecl decl(boolean forEach, boolean indexAccess,
                                                 String forEachDescription, String indexAccessDescription) {
-    return new TypePackProvider.TypeDecl(
+    return new TypeDecl(
       TypeKind.PLATFORM,
       BilingualString.EMPTY,
       List.of(),

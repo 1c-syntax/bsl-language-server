@@ -182,10 +182,18 @@ public class CfgBuildingParseTreeVisitor extends BSLParserBaseVisitor<ParseTree>
       graph.addEdge(conditionStatement, upperBlock.end(), CfgEdgeType.FALSE_BRANCH);
     }
 
-    while (!currentLevelBlock.getBuildParts().isEmpty()) {
-      var blockTail = currentLevelBlock.getBuildParts().pop();
-      // это мертвый код. Он может быть пустым блоком
-      // тогда он не нужен сам по себе
+    connectBranchTails(currentLevelBlock.getBuildParts(), upperBlock.end());
+
+    return ctx;
+  }
+
+  /**
+   * Присоединить прямые выходы ветвей к вершине слияния. Пустой хвост, в который ничего не
+   * ведёт, — мёртвый код после выхода из ветви: он удаляется, а не присоединяется.
+   */
+  private void connectBranchTails(Deque<CfgVertex> tails, CfgVertex merge) {
+    while (!tails.isEmpty()) {
+      var blockTail = tails.pop();
       if (hasNoSignificantEdges(blockTail)
         && blockTail instanceof BasicBlockVertex basicBlock
         && basicBlock.statements().isEmpty()) {
@@ -193,10 +201,8 @@ public class CfgBuildingParseTreeVisitor extends BSLParserBaseVisitor<ParseTree>
         continue;
       }
       graph.addVertex(blockTail);
-      graph.addEdge(blockTail, upperBlock.end());
+      graph.addEdge(blockTail, merge);
     }
-
-    return ctx;
   }
 
   private boolean hasNoSignificantEdges(CfgVertex blockTail) {
@@ -430,9 +436,7 @@ public class CfgBuildingParseTreeVisitor extends BSLParserBaseVisitor<ParseTree>
 
     blocks.getCurrentBlock().split();
     graph.addVertex(blocks.getCurrentBlock().end());
-    while (!builtBlock.getBuildParts().isEmpty()) {
-      graph.addEdge(builtBlock.getBuildParts().pop(), blocks.getCurrentBlock().end());
-    }
+    connectBranchTails(builtBlock.getBuildParts(), blocks.getCurrentBlock().end());
 
     return ctx;
   }
@@ -570,21 +574,7 @@ public class CfgBuildingParseTreeVisitor extends BSLParserBaseVisitor<ParseTree>
       graph.addEdge(condition, upperBlock.end(), CfgEdgeType.FALSE_BRANCH);
 
     // присоединяем все прямые выходы из тел условий
-    while (!conditionSubgraph.getBuildParts().isEmpty()) {
-      var blockTail = conditionSubgraph.getBuildParts().pop();
-
-      // это мертвый код. Он может быть пустым блоком
-      // тогда он не нужен сам по себе
-      if (hasNoSignificantEdges(blockTail)
-        && blockTail instanceof BasicBlockVertex basicBlock
-        && basicBlock.statements().isEmpty()) {
-
-        graph.removeVertex(basicBlock);
-        continue;
-      }
-      graph.addVertex(blockTail);
-      graph.addEdge(blockTail, upperBlock.end());
-    }
+    connectBranchTails(conditionSubgraph.getBuildParts(), upperBlock.end());
 
     return ctx;
   }
