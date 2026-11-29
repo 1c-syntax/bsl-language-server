@@ -3422,3 +3422,17 @@ UI у сервера нет; «дизайн-система» — это markdown
   приоритет»).
 - **Интерфейс и дизайн-система.** В репозитории их нет: это LSP-сервер, интерфейс редактора — в
   отдельных клиентских расширениях.
+
+## Раунд 193. Скан без правок: внешние контракты и конвейер CI
+
+- **Внешние контракты закреплены тестами-снимками**: возможности `initialize` —
+  `BSLLanguageServerTest.initializeDeclaresCapabilitiesSnapshot`; инструменты MCP —
+  `McpToolsContract`; вывод отчётов — `ReporterOutputFormatTest` (побайтово); данные `resolve` —
+  `LspPayloadsTest`; схема конфигурации — `ConfigurationSchemaDefaultsTest`,
+  `DiagnosticParametersSchemaTest`, `SupplierIdsSchemaTest`.
+- **Конвейер CI.** Каждый новый коммит отменяет незавершённый прогон `Java CI` по PR
+  (`concurrency.cancel-in-progress`), поэтому серия docs-коммитов подряд оставляет код без
+  завершённой проверки. Записи раундов без кода — коммитом с `[skip ci]`, чтобы не отменять идущий
+  прогон.
+- **Найдено и вынесено на решение мейнтейнера:** разные сборки JDK в рабочих процессах
+  (Corretto / Zulu / Temurin) — бэклог, «Высокий приоритет».
