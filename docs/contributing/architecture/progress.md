@@ -3368,3 +3368,21 @@ UI у сервера нет; «дизайн-система» — это markdown
   `Comment…`/`BslDocSemanticTokensSupplierTest` (5/27), `SemanticTokensProviderTest` (61),
   `SentryScopeConfigurer*Test` (13/1), `PermissionFilter*Test` (14/6), `ArchitectureTest` (29),
   `SourceImportsTest`, `CanonicalImplementationsTest` (42), `spotlessCheck` — зелёные.
+
+## Раунд 189. Скан без правок: сессии потока, журнал, пути конфигурации
+
+- **Сессии в `ThreadLocal`** (`DiagnosticDeclarationSession`, `MemberLookupSession`) повторяют
+  шестистрочное «открыть вложенно — при закрытии вернуть предыдущее». Других таких мест нет:
+  `RootFlowComputations` держит флаг реентерабельности, `TypeRelations` — защиту от цикла,
+  `WorkspaceContextHolder` — пару URI и имя. Общий помощник ради двух шестистрочных копий был бы
+  лишней абстракцией — оставлено.
+- **Журнал.** Логгеры — только `@Slf4j` (закреплено `CanonicalImplementationsTest`).
+  Повторяющихся обработчиков `catch` сканер не нашёл. Три записи без стека (`AnalyzeCommand` —
+  сообщение пользователю CLI, `LambdaStringTokenizer` — уборка виртуального документа,
+  `OScriptLibraryFileSystemWatcher` — DEBUG) — осознанные. Пункт бэклога про уровни журнала в
+  `ExpressionTypeInferencer` закрыт: уровни соответствуют семантике сбоя.
+- **Путь глобального файла конфигурации** берут из `ConfigurationFiles.GLOBAL_CONFIGURATION_PATH_PLACEHOLDER`
+  все три Spring-бина (ADR-0002); инициализатор поля в `LanguageServerConfiguration` нужен
+  экземплярам, которые Jackson создаёт без Spring. Прямые `System.getenv` — одно место
+  (`OScriptLibraryRootResolver`, переменная `OSCRIPT_LIB_LOCATION`).
+- **`WrongWebServiceHandler`/`WrongHttpServiceHandler`** — см. раунд 188, оставлены.
