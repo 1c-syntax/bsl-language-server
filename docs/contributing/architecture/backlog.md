@@ -429,3 +429,11 @@
   вручную вместо снимка, как у workspace-конфигурации.
 - **Дефолты опций в документации** (`ConfigurationFile.md`, обе локали) не сверяются
   автоматически; код ↔ схема сверяет `ConfigurationSchemaDefaultsTest` (раунд 17).
+
+- **`@DirtiesContext` у девяти тестов** (раунд 195) — причины не разобраны. С собственной
+  конфигурацией контекста (оправданно: одноразовый контекст не держится в кэше) —
+  `OScriptLibraryFileSystemWatcherTest`, `ConfigurationFileSystemWatcherTest`, `VersionCommandTest`.
+  Без неё — `MeasuresSubsystemTest`, `MeasureCollectorTest`,
+  `DiagnosticDescriptionDocumentLinkSupplierTest`, `CodeLensProviderTest`, `InlayHintRefreshTest`,
+  `SemanticTokensRefreshTest`: каждый пересоздаёт общий контекст. Список закреплён в
+  `CanonicalImplementationsTest.testCases`.

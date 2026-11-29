@@ -226,7 +226,17 @@ class CanonicalImplementationsTest {
       new Case("TestUtils.positionOfLastSegmentOfRhs (каретка на последнем сегменте правой части)",
         // точка внутри строкового литерала не делит цепочку: правило обхода литерала — одно
         Pattern.compile("inLiteral = ![i]nLiteral"),
-        Set.of("util/TestUtils.java"))
+        Set.of("util/TestUtils.java")),
+      new Case("@CleanupContext… (лёгкая очистка рабочих областей вместо пересоздания контекста)",
+        // @DirtiesContext уничтожает общий контекст, и следующий класс поднимает его заново.
+        // Список — существующие места; их причины не разобраны (бэклог), новые не добавляются.
+        Pattern.compile("(?m)^@DirtiesContext"),
+        Set.of("aop/measures/MeasuresSubsystemTest.java", "aop/measures/MeasureCollectorTest.java",
+          "types/oscript/OScriptLibraryFileSystemWatcherTest.java",
+          "documentlink/DiagnosticDescriptionDocumentLinkSupplierTest.java",
+          "providers/CodeLensProviderTest.java", "providers/InlayHintRefreshTest.java",
+          "providers/SemanticTokensRefreshTest.java",
+          "configuration/watcher/ConfigurationFileSystemWatcherTest.java", "cli/VersionCommandTest.java"))
     );
   }
 
