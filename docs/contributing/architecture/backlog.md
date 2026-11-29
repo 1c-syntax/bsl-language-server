@@ -49,6 +49,9 @@
   класса, оставлена как синоним того же значения ради внешних пользователей библиотеки. Удалить её —
   сузить публичный API, решение мейнтейнера.
 - **Правки `CLAUDE.md`** по итогам раундов — по правилам репозитория только с согласия мейнтейнера:
+  - корневой `CLAUDE.md`, «Работа в git worktree»: плагин отключается только
+    `-Dversioning.disable=true` (или `VERSIONING_DISABLE=true`); голое `-Dversioning.disable`
+    не действует — проверено на JDK 25 (ADR-0001, дополнение);
   - `reporters/CLAUDE.md`: у `ReportContext` появилось поле `workspaceDir` (раунд 7);
     `AbstractDiagnosticReporter` больше не даёт доступа к `ServerContextProvider` (раунд 26);
   - `configuration/CLAUDE.md`: порядок поиска файла конфигурации теперь живёт в
