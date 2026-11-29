@@ -3400,3 +3400,13 @@ UI у сервера нет; «дизайн-система» — это markdown
   удаления, а не общей основой. Основа сбрасывает запись и при правке содержимого, а кэш
   токенов хранит предыдущий результат ровно для расчёта дельты после правки
   (`semanticTokens/full/delta`) — другая семантика.
+
+## Раунд 191. Скан без правок: протокольные данные `resolve`
+
+- **Скан.** Данные, которые сервер кладёт в `CodeLens`/`InlayHint`/`CompletionItem` и получает
+  обратно в `*/resolve`. Чтение полезной нагрузки — одно место, `utils/LspPayloads.read`
+  (`LspPayloadsTest`), его зовут `CodeLensProvider`, `InlayHintProvider` и `CompletionProvider`.
+  Конкретный класс данных выбирает поставщик (`getCodeLensDataClass`/`getInlayHintDataClass`).
+- **Оставлено:** `DefaultCodeLensData` и `DefaultInlayHintData` совпадают по форме (`uri`, `id`),
+  но реализуют контракты разных фич (`CodeLensData` против `InlayHintData`) и разбираются своими
+  провайдерами. Общий класс связал бы `codelenses` с `inlayhints` ради формального единообразия.
