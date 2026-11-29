@@ -3386,3 +3386,17 @@ UI у сервера нет; «дизайн-система» — это markdown
   экземплярам, которые Jackson создаёт без Spring. Прямые `System.getenv` — одно место
   (`OScriptLibraryRootResolver`, переменная `OSCRIPT_LIB_LOCATION`).
 - **`WrongWebServiceHandler`/`WrongHttpServiceHandler`** — см. раунд 188, оставлены.
+
+## Раунд 190. Скан без правок: состояние синглтонов, привязанное к документам
+
+- **Скан.** Синглтоны (`@Component`/`@Service` без `@WorkspaceScope` и prototype) с картами,
+  ключ или значение которых — `URI`, `DocumentContext` или `ServerContext`: восемь классов.
+  Реестры рабочих областей по замыслу — `ServerContextProvider`, наблюдатели файлов
+  (`OScriptLibraryFileSystemWatcher`, `ConfigurationFileSystemWatcher`), `McpWorkspaceBootstrap`.
+  Кэши по документу чистятся событиями жизненного цикла: `TestRunnerAdapter` — через
+  `AbstractDocumentLifecycleClearableIndex`; `ReferenceIndexFiller` и `BSLTextDocumentService` —
+  по удалению документа и очистке контекста.
+- **Оставлено:** `SemanticTokensProvider` чистит кэш токенов своими обработчиками закрытия и
+  удаления, а не общей основой. Основа сбрасывает запись и при правке содержимого, а кэш
+  токенов хранит предыдущий результат ровно для расчёта дельты после правки
+  (`semanticTokens/full/delta`) — другая семантика.
