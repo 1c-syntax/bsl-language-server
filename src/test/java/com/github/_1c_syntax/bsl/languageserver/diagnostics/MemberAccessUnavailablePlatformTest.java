@@ -253,6 +253,38 @@ class MemberAccessUnavailablePlatformTest extends AbstractDiagnosticTest<MemberA
       .isEmpty();
   }
 
+  @ParameterizedTest
+  @CsvSource({"false, true, 0", "true, true, 1", "true, false, 1"})
+  void localFieldOnAvailableOwnerDoesNotOverrideCanonicalAvailability(boolean hasCanonicalMember,
+                                                                       boolean includeUnavailableOwner,
+                                                                       int expectedCount) {
+    var server = registry.intern(TypeKind.PLATFORM, "ServerFieldOwner");
+    var thickClient = registry.intern(TypeKind.PLATFORM, "ThickClientFieldOwner");
+    var value = TypeSet.of(registry.resolve("Строка").orElseThrow());
+    registry.registerTypeMetadata(server, SERVER_METADATA, FileType.BSL);
+    registry.registerTypeMetadata(thickClient, THICK_CLIENT_METADATA, FileType.BSL);
+    if (hasCanonicalMember) {
+      registry.registerMemberOverride(server,
+        () -> List.of(platformResult(MemberKind.PROPERTY).withMetadata(THICK_CLIENT_METADATA)), FileType.BSL);
+    }
+
+    var available = TypeSet.of(server).withField(server, "FullName", value, "");
+    var unavailable = TypeSet.of(thickClient).withField(thickClient, "FullName", value, "");
+    var returned = includeUnavailableOwner ? available.union(unavailable) : available;
+    registry.registerMemberOverride(registry.resolve("Массив").orElseThrow(),
+      () -> List.of(MemberDescriptor.method("Metadata").withReturnTypes(returned).withMetadata(SERVER_METADATA)),
+      FileType.BSL);
+    enableOnly("checkServer");
+
+    assertThat(getDiagnostics(form("""
+      &AtServer
+      Procedure Caller()
+        Factory = New Array;
+        Name = Factory.Metadata().FullName;
+      EndProcedure
+      """))).hasSize(expectedCount);
+  }
+
   @Test
   void platformReturnStillChecksAnExplicitlyUnavailableProperty() {
     assertThat(platformReturn(SERVER_METADATA, SERVER_METADATA, SERVER_METADATA,

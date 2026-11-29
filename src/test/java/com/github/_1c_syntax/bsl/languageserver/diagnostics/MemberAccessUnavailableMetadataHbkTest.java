@@ -77,6 +77,38 @@ class MemberAccessUnavailableMetadataHbkTest extends AbstractDiagnosticTest<Memb
   }
 
   @ParameterizedTest
+  @CsvSource({"ЭлементыФормы, false", "FormItems, false", "Controls, true"})
+  void availabilityOfDocumentedFormFieldUsesItsOwner(String type, boolean unavailable) {
+    initServerContext(ROOT);
+    var access = "  Результат = Значение.Список;";
+    var document = TestUtils.getDocumentContext(
+      ROOT.resolve("Documents/Документ1/Forms/ФормаДокумента/Ext/Form/Module.bsl").toUri(),
+      """
+        // Параметры:
+        //   Значение - %s - где:
+        //     * Список - ТаблицаФормы - .
+        &НаКлиенте
+        Процедура Проверка(Значение)
+        %s
+        КонецПроцедуры
+        """.formatted(type, access), context);
+    enableThinClient();
+
+    var targets = types.membersAt(document, new Position(5, access.indexOf("Список")));
+    var expectedOwners = type.equals("ЭлементыФормы")
+      ? new String[]{"Controls", "FormItems"}
+      : new String[]{type};
+    assertThat(targets).allMatch(TypedMember::localField)
+      .extracting(target -> target.owner().qualifiedName()).containsExactlyInAnyOrder(expectedOwners);
+    if (unavailable) {
+      assertThat(getDiagnostics(document)).singleElement()
+        .satisfies(problem -> assertThat(problem.getMessage().getLeft()).contains("\"Список\""));
+    } else {
+      assertThat(getDiagnostics(document)).isEmpty();
+    }
+  }
+
+  @ParameterizedTest
   @CsvSource({"ЭлементыФормы, Количество", "Controls, Count"})
   void ordinaryFormControlsRemainAvailableInThickClient(String items, String count) {
     var root = Path.of("src/test/resources/metadata/ordinaryForms");

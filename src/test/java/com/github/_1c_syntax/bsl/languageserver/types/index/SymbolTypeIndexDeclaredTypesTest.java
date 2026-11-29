@@ -129,8 +129,78 @@ class SymbolTypeIndexDeclaredTypesTest {
     assertThat(declaredTypeOfFirstMethod().refs()).containsExactly(PLATFORM_ARRAY);
   }
 
+  @Test
+  void declaredCollectionKeepsElementsForEachPlatformAlternative() {
+    var controls = new TypeRef(TypeKind.PLATFORM, "Controls");
+    var formItems = new TypeRef(TypeKind.PLATFORM, "FormItems");
+    var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
+    when(typeRegistry.resolveDocumentedHomonyms("ЭлементыФормы")).thenReturn(Optional.of(TypeSet.of(controls, formItems)));
+    when(typeRegistry.resolveDocumentedTypes("Строка")).thenReturn(TypeSet.of(string));
+    documentContext = TestUtils.getDocumentContext("""
+      // Возвращаемое значение:
+      //  ЭлементыФормы из Строка
+      //
+      Функция Значения() Экспорт
+        Возврат Неопределено;
+      КонецФункции
+      """);
+    index.handleEvent(new DocumentContextContentChangedEvent(documentContext));
+
+    var types = declaredTypeOfFirstMethod();
+    assertThat(types.refs()).containsExactlyInAnyOrder(controls, formItems);
+    assertThat(types.getElementTypes(controls).refs()).containsExactly(string);
+    assertThat(types.getElementTypes(formItems).refs()).containsExactly(string);
+  }
+
+  @Test
+  void definedTypeIsNotExpandedAsACollectionHead() {
+    var head = new TypeRef(TypeKind.USER, "ОпределяемыйТип.Проверка");
+    var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
+    when(typeRegistry.intern(TypeKind.USER, head.qualifiedName())).thenReturn(head);
+    when(typeRegistry.resolveDocumentedTypes(head.qualifiedName())).thenReturn(TypeSet.of(PLATFORM_ARRAY, string));
+    when(typeRegistry.resolveDocumentedTypes("Строка")).thenReturn(TypeSet.of(string));
+    documentContext = TestUtils.getDocumentContext("""
+      // Возвращаемое значение:
+      //  ОпределяемыйТип.Проверка из Строка
+      //
+      Функция Значения() Экспорт
+        Возврат Неопределено;
+      КонецФункции
+      """);
+    index.handleEvent(new DocumentContextContentChangedEvent(documentContext));
+
+    var types = declaredTypeOfFirstMethod();
+    assertThat(types.refs()).containsExactly(head);
+    assertThat(types.getElementTypes(head).refs()).containsExactly(string);
+  }
+
+  @Test
+  void fieldsOfDefinedTypeStayOnTheFirstHead() {
+    var defined = "ОпределяемыйТип.Проверка";
+    var controls = new TypeRef(TypeKind.PLATFORM, "Controls");
+    var formItems = new TypeRef(TypeKind.PLATFORM, "FormItems");
+    var string = new TypeRef(TypeKind.PRIMITIVE, "Строка");
+    when(typeRegistry.resolveDocumentedTypes(defined)).thenReturn(TypeSet.of(controls, formItems));
+    when(typeRegistry.resolveDocumentedTypes("Строка")).thenReturn(TypeSet.of(string));
+    documentContext = TestUtils.getDocumentContext("""
+      // Возвращаемое значение:
+      //   ОпределяемыйТип.Проверка - где:
+      //     * Подпись - Строка
+      //
+      Функция Значения() Экспорт
+        Возврат Неопределено;
+      КонецФункции
+      """);
+    index.handleEvent(new DocumentContextContentChangedEvent(documentContext));
+
+    var types = declaredTypeOfFirstMethod();
+    assertThat(types.refs()).containsExactly(controls, formItems);
+    assertThat(types.getLocalFields(controls)).containsKey("Подпись");
+    assertThat(types.getLocalFields(formItems)).isEmpty();
+  }
+
   private void knownToRegistry(boolean known) {
-    when(typeRegistry.resolveSet(anyString())).thenReturn(TypeSet.EMPTY);
+    when(typeRegistry.resolveDocumentedTypes(anyString())).thenReturn(TypeSet.EMPTY);
     when(typeRegistry.resolve("Массив"))
       .thenReturn(known ? Optional.of(PLATFORM_ARRAY) : Optional.empty());
   }

@@ -1102,17 +1102,7 @@ public class SymbolTypeIndex {
     }
     TypeSet acc = TypeSet.EMPTY;
     for (var td : descriptions) {
-      var resolved = resolveTypeDescription(td, context);
-      // У коллекций (`Соответствие из КлючИЗначение: * Ключ - ...`) поля описывают
-      // ЭЛЕМЕНТ и навешиваются внутри resolveCollection; у простых типов
-      // (`Структура: * Поле - ...`) — на сам тип.
-      if (td.variant() != TypeDescription.Variant.COLLECTION) {
-        resolved = applyFields(resolved, td, context);
-        // У коллекционной записи автор перечислил элементы сам — даже если они не
-        // разрешились, подставлять вместо них умолчание реестра нельзя.
-        resolved = attachDefaultElementTypes(resolved);
-      }
-      acc = acc.union(resolved);
+      acc = acc.union(resolveTypeDescription(td, context, null));
     }
     return acc;
   }
@@ -1160,20 +1150,51 @@ public class SymbolTypeIndex {
    *   <li>{@code SIMPLE} — простое имя резолвится через {@link TypeRegistry}.</li>
    * </ul>
    */
-  private TypeSet resolveTypeDescription(TypeDescription td, ResolutionContext context) {
+  private TypeSet resolveTypeDescription(TypeDescription td, ResolutionContext context,
+                                         @Nullable TypeDescription enclosingCollection) {
     return switch (td.variant()) {
-      case HYPERLINK ->
-        resolveSeeReference(td.name(), context.owner(), context.fileType(), context.visited());
-      case SIMPLE -> resolveSimple(td, context);
-      case COLLECTION -> resolveCollection((CollectionTypeDescription) td, context);
+      case HYPERLINK -> applyDescription(
+        resolveSeeReference(td.name(), context.owner(), context.fileType(), context.visited()),
+        td, context, enclosingCollection);
+      case SIMPLE -> resolveSimple(td, context, enclosingCollection);
+      case COLLECTION -> resolveCollection((CollectionTypeDescription) td, context, enclosingCollection);
     };
   }
 
-  private TypeSet resolveCollection(CollectionTypeDescription td, ResolutionContext context) {
-    var headRef = resolveOne(td.collectionName()).orElse(null);
-    if (headRef == null) {
+  private TypeSet applyDescription(TypeSet type, TypeDescription td, ResolutionContext context,
+                                   @Nullable TypeDescription enclosingCollection) {
+    var resolved = attachDefaultElementTypes(applyFields(type, td, context));
+    return applyEnclosingFields(resolved, context, enclosingCollection);
+  }
+
+  private TypeSet applyEnclosingFields(TypeSet type, ResolutionContext context,
+                                      @Nullable TypeDescription enclosingCollection) {
+    return enclosingCollection == null ? type : applyFields(type, enclosingCollection, context);
+  }
+
+  private TypeSet resolveCollection(CollectionTypeDescription td, ResolutionContext context,
+                                    @Nullable TypeDescription enclosingCollection) {
+    var name = td.collectionName();
+    if (name == null || name.isBlank()) {
       return TypeSet.EMPTY;
     }
+    var homonyms = context.fileType() == FileType.BSL
+      ? typeRegistry.resolveDocumentedHomonyms(name.trim()).orElse(null)
+      : null;
+    if (homonyms == null) {
+      var head = resolveOne(name).orElseThrow();
+      return applyEnclosingFields(resolveCollection(head, td, context), context, enclosingCollection);
+    }
+
+    var result = TypeSet.EMPTY;
+    for (var headRef : homonyms.refs()) {
+      var resolved = resolveCollection(headRef, td, context);
+      result = result.union(applyEnclosingFields(resolved, context, enclosingCollection));
+    }
+    return result;
+  }
+
+  private TypeSet resolveCollection(TypeRef headRef, CollectionTypeDescription td, ResolutionContext context) {
     var itemValueProperty = OpenDataObjectInference.itemValueProperty(headRef.qualifiedName());
     if (itemValueProperty != null) {
       // `СписокЗначений из T` — то же, что `СписокЗначений:` с полем `* Значение - T`: тип
@@ -1196,7 +1217,7 @@ public class SymbolTypeIndex {
       } else {
         // Поля коллекции (`* Ключ - Строка`) относятся к элементу (КлючИЗначение,
         // строке ТЗ и т.п.), поэтому навешиваем их на тип элемента, а не на голову.
-        var eager = applyFields(resolveTypes(List.of(valueType), context), td, context);
+        var eager = resolveTypeDescription(valueType, context, td);
         if (!eager.isEmpty()) {
           result = result.withElement(headRef, eager);
         }
@@ -1346,21 +1367,33 @@ public class SymbolTypeIndex {
    * у коллекции берётся её элемент — вместе с колонками, которые у него уже есть. Ссылка на
    * тип, коллекцией не являющийся, отдаётся как есть.
    *
-   * @param td      описание типа.
-   * @param context контекст разрешения.
+   * @param td                  описание типа.
+   * @param context             контекст разрешения.
+   * @param enclosingCollection описание коллекции, поля которой принадлежат этому элементу.
    * @return тип; {@link TypeSet#EMPTY}, если не разрешился ни ссылкой, ни именем.
    */
-  private TypeSet resolveSimple(TypeDescription td, ResolutionContext context) {
+  private TypeSet resolveSimple(TypeDescription td, ResolutionContext context,
+                                @Nullable TypeDescription enclosingCollection) {
     var hyperlink = td.hyperlink();
-    if (hyperlink == null) {
-      return resolveSimple(td.name());
+    if (hyperlink != null) {
+      var linked = resolveSeeReference(hyperlink.link(), context.owner(), context.fileType(), context.visited());
+      if (!linked.isEmpty()) {
+        var element = elementOf(linked, context.fileType());
+        return applyDescription(element.isEmpty() ? linked : element, td, context, enclosingCollection);
+      }
     }
-    var linked = resolveSeeReference(hyperlink.link(), context.owner(), context.fileType(), context.visited());
-    if (linked.isEmpty()) {
-      return resolveSimple(td.name());
+
+    var name = td.name();
+    var resolved = resolveSimple(name, context.fileType());
+    if (context.fileType() == FileType.BSL && name != null && resolved.refs().size() > 1
+      && typeRegistry.resolveDocumentedHomonyms(name.trim()).orElse(null) == resolved) {
+      var result = TypeSet.EMPTY;
+      for (var alternative : resolved.refs()) {
+        result = result.union(applyDescription(TypeSet.of(alternative), td, context, enclosingCollection));
+      }
+      return result;
     }
-    var element = elementOf(linked, context.fileType());
-    return element.isEmpty() ? linked : element;
+    return applyDescription(resolved, td, context, enclosingCollection);
   }
 
   /**
@@ -1403,11 +1436,12 @@ public class SymbolTypeIndex {
       .orElse(TypeSet.EMPTY);
   }
 
-  private TypeSet resolveSimple(String name) {
-    if (name.isBlank()) {
+  private TypeSet resolveSimple(@Nullable String name, FileType fileType) {
+    if (name == null || name.isBlank()) {
       return TypeSet.EMPTY;
     }
-    var byName = typeRegistry.resolveSet(name.trim());
+    var trimmed = name.trim();
+    var byName = fileType == FileType.BSL ? typeRegistry.resolveDocumentedTypes(trimmed) : typeRegistry.resolveSet(trimmed);
     return byName.isEmpty()
       ? resolveOne(name).map(TypeSet::of).orElse(TypeSet.EMPTY)
       : byName;
