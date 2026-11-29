@@ -197,7 +197,11 @@ class CanonicalImplementationsTest {
         Set.of("types/registry/MdoPropertyAccessors.java")),
       new Case("SynchronousMethod",
         Pattern.compile("(?iu)НачатьПомещениеФайла"),
-        Set.of("diagnostics/SynchronousMethod.java"))
+        Set.of("diagnostics/SynchronousMethod.java")),
+      new Case("ClientCapabilitiesHolder (возможности и сведения о клиенте)",
+        // initialize сохраняет их в держатель; остальные читают держатель, а не параметры события
+        Pattern.compile("InitializeParams::get(?:Capabilities|ClientInfo)|getParams\\(\\)\\.get(?:Capabilities|ClientInfo)"),
+        Set.of("lsp/BSLLanguageServer.java"))
     );
   }
 

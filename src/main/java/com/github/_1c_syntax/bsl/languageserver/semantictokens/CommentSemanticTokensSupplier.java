@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.semantictokens;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
@@ -52,13 +53,14 @@ import java.util.List;
 public class CommentSemanticTokensSupplier implements SemanticTokensSupplier {
 
   private final SemanticTokensHelper helper;
+  private final ClientCapabilitiesHolder clientCapabilitiesHolder;
 
   @Setter
   private boolean multilineTokenSupport;
 
   @EventListener
   public void onClientCapabilitiesChanged(LanguageServerInitializedEvent event) {
-    multilineTokenSupport = SemanticTokensHelper.supportsMultilineTokens(event.getParams());
+    multilineTokenSupport = SemanticTokensHelper.supportsMultilineTokens(clientCapabilitiesHolder);
   }
 
   @Override

@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.aop.sentry;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import io.sentry.SentryOptions;
 import org.eclipse.lsp4j.ServerInfo;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,8 @@ class SentryScopeConfigurerOptionsTest {
     // given
     var serverInfo = mock(ServerInfo.class);
     when(serverInfo.getVersion()).thenReturn(null);
-    var configurer = new SentryScopeConfigurer(serverInfo, mock(PermissionFilterBeforeSendCallback.class));
+    var configurer = new SentryScopeConfigurer(serverInfo, mock(PermissionFilterBeforeSendCallback.class),
+      new ClientCapabilitiesHolder());
     var options = new SentryOptions();
 
     // when

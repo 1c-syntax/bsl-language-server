@@ -514,8 +514,9 @@ class ArchitectureTest {
       "Configuration", "Context", "Databind", "Hover", "References", "Types", "Utils")
     .whereLayer("Rename").mayOnlyAccessLayers(
       "Client", "Configuration", "Context", "Events", "References")
+    // Client — поддержка многострочных токенов берётся из возможностей клиента, как у прочих фич.
     .whereLayer("SemanticTokens").mayOnlyAccessLayers(
-      "Configuration", "Context", "Events", "References", "Types", "Utils")
+      "Client", "Configuration", "Context", "Events", "References", "Types", "Utils")
 
     // Движок диагностик
     .whereLayer("Diagnostics").mayOnlyAccessLayers(

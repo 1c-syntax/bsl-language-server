@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.semantictokens;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
@@ -54,13 +55,14 @@ public class BslDocSemanticTokensSupplier implements SemanticTokensSupplier {
 
   private final SemanticTokensHelper helper;
   private final TypeService typeService;
+  private final ClientCapabilitiesHolder clientCapabilitiesHolder;
 
   @Setter
   private boolean multilineTokenSupport;
 
   @EventListener
   public void onClientCapabilitiesChanged(LanguageServerInitializedEvent event) {
-    multilineTokenSupport = SemanticTokensHelper.supportsMultilineTokens(event.getParams());
+    multilineTokenSupport = SemanticTokensHelper.supportsMultilineTokens(clientCapabilitiesHolder);
   }
 
   @Override

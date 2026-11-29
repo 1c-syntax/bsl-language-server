@@ -3341,3 +3341,30 @@ UI у сервера нет; «дизайн-система» — это markdown
   пакете `providers`: сиротских областей до правки — 53 (максимум 10 на класс), после — 26, и все
   они — виртуальная `file:///test-workspace`, которую убирает следующая очистка. Пункт бэклога о
   запасе кучи на CI закрыт.
+
+## Раунд 188. Возможности клиента — только из `ClientCapabilitiesHolder`
+
+- **Скан** (совпадающие тела в main). Обработчик `LanguageServerInitializedEvent` повторялся в
+  `CommentSemanticTokensSupplier` и `BslDocSemanticTokensSupplier`, но интереснее отклонение от
+  стандарта: семь провайдеров (`Definition`, `Completion`, `CodeLens`, `Rename`, `SignatureHelp`,
+  `Implementation`, `FoldingRange`) читают возможности клиента из `ClientCapabilitiesHolder`
+  (карта владения состоянием, `map.md`), а оба поставщика семантических токенов и
+  `SentryScopeConfigurer` — из параметров события. Второй источник одних и тех же сведений.
+  Рассмотрено и оставлено: `WrongWebServiceHandler`/`WrongHttpServiceHandler` делят пятистрочный
+  пролог `check()`, а дальше правила разные (операции веб-сервиса против методов шаблонов URL с
+  проверкой числа параметров) — общий базовый класс был бы лишней абстракцией.
+- **Сделано.** Сначала красные тесты по поведению: `MultilineTokenCapabilityTest` (держатель
+  заявляет многострочные токены, в событии параметров нет — поставщик должен их выдавать; оба
+  поставщика выдавали однострочные) и `SentryScopeConfigurerTest.clientInfoTagsAreTakenFromClientCapabilitiesHolder`
+  (теги `UNKNOWN`). Затем `SemanticTokensHelper.supportsMultilineTokens(ClientCapabilitiesHolder)`
+  вместо версии от `InitializeParams`; оба поставщика и `SentryScopeConfigurer` читают держатель.
+  Тест с клиентом в параметрах события слит с новым; тест полей-`null` переведён на держатель.
+- **Карта слоёв.** `SemanticTokens` получил право на `Client` — как уже было у `CodeLenses` и
+  `Rename` ради возможностей клиента.
+- **Защита.** `CanonicalImplementationsTest`: `InitializeParams::getCapabilities|getClientInfo`
+  и `getParams().getCapabilities|getClientInfo` в main — только у `lsp/BSLLanguageServer`
+  (наполняет держатель в `initialize`). Зубы: на `HEAD` шаблон находит оба прежних места.
+- **Проверка.** `MultilineTokenCapabilityTest` (2), `SemanticTokensHelperCapabilitiesTest`,
+  `Comment…`/`BslDocSemanticTokensSupplierTest` (5/27), `SemanticTokensProviderTest` (61),
+  `SentryScopeConfigurer*Test` (13/1), `PermissionFilter*Test` (14/6), `ArchitectureTest` (29),
+  `SourceImportsTest`, `CanonicalImplementationsTest` (42), `spotlessCheck` — зелёные.

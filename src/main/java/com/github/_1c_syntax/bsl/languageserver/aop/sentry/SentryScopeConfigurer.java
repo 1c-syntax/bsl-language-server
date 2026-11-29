@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.aop.sentry;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
 import io.sentry.IScope;
 import io.sentry.Sentry;
@@ -51,6 +52,7 @@ public class SentryScopeConfigurer {
 
   private final ServerInfo serverInfo;
   private final PermissionFilterBeforeSendCallback beforeSendCallback;
+  private final ClientCapabilitiesHolder clientCapabilitiesHolder;
 
   /**
    * Конфигурирует опции Sentry до инициализации.
@@ -84,13 +86,13 @@ public class SentryScopeConfigurer {
   /**
    * Обработчик события {@link LanguageServerInitializedEvent}.
    * <p>
-   * Добавляет теги с именем и версией клиента в Sentry scope.
+   * Добавляет теги с именем и версией клиента (из {@link ClientCapabilitiesHolder}) в Sentry scope.
    *
    * @param event Событие инициализации языкового сервера
    */
   @EventListener
   public void onLanguageServerInitialize(LanguageServerInitializedEvent event) {
-    var clientInfo = Optional.ofNullable(event.getParams().getClientInfo());
+    var clientInfo = clientCapabilitiesHolder.getClientInfo();
     var clientName = clientInfo
       .flatMap(info -> Optional.ofNullable(info.getName()))
       .orElse("UNKNOWN");

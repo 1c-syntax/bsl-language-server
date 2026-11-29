@@ -21,10 +21,11 @@
  */
 package com.github._1c_syntax.bsl.languageserver.semantictokens;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import org.eclipse.lsp4j.ClientCapabilities;
-import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.SemanticTokensCapabilities;
 import org.eclipse.lsp4j.TextDocumentClientCapabilities;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,22 +34,26 @@ class SemanticTokensHelperCapabilitiesTest {
 
   @Test
   void multilineTokensSupportedOnlyWhenClientDeclaresIt() {
-    assertThat(SemanticTokensHelper.supportsMultilineTokens(params(Boolean.TRUE))).isTrue();
-    assertThat(SemanticTokensHelper.supportsMultilineTokens(params(Boolean.FALSE))).isFalse();
-    assertThat(SemanticTokensHelper.supportsMultilineTokens(params(null))).isFalse();
-    assertThat(SemanticTokensHelper.supportsMultilineTokens(new InitializeParams())).isFalse();
-    assertThat(SemanticTokensHelper.supportsMultilineTokens(null)).isFalse();
+    assertThat(SemanticTokensHelper.supportsMultilineTokens(holder(withMultiline(Boolean.TRUE)))).isTrue();
+    assertThat(SemanticTokensHelper.supportsMultilineTokens(holder(withMultiline(Boolean.FALSE)))).isFalse();
+    assertThat(SemanticTokensHelper.supportsMultilineTokens(holder(withMultiline(null)))).isFalse();
+    assertThat(SemanticTokensHelper.supportsMultilineTokens(holder(new ClientCapabilities()))).isFalse();
+    assertThat(SemanticTokensHelper.supportsMultilineTokens(holder(null))).isFalse();
   }
 
-  private static InitializeParams params(Boolean multilineTokenSupport) {
+  private static ClientCapabilitiesHolder holder(@Nullable ClientCapabilities capabilities) {
+    var holder = new ClientCapabilitiesHolder();
+    holder.setCapabilities(capabilities);
+    return holder;
+  }
+
+  private static ClientCapabilities withMultiline(@Nullable Boolean multilineTokenSupport) {
     var semanticTokens = new SemanticTokensCapabilities();
     semanticTokens.setMultilineTokenSupport(multilineTokenSupport);
     var textDocument = new TextDocumentClientCapabilities();
     textDocument.setSemanticTokens(semanticTokens);
     var capabilities = new ClientCapabilities();
     capabilities.setTextDocument(textDocument);
-    var params = new InitializeParams();
-    params.setCapabilities(capabilities);
-    return params;
+    return capabilities;
   }
 }

@@ -21,11 +21,11 @@
  */
 package com.github._1c_syntax.bsl.languageserver.semantictokens;
 
+import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.parser.description.support.DescriptionElement;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.eclipse.lsp4j.ClientCapabilities;
-import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.SemanticTokensCapabilities;
@@ -35,7 +35,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Вспомогательные методы для создания семантических токенов.
@@ -55,12 +54,11 @@ public class SemanticTokensHelper {
    * Заявил ли клиент поддержку многострочных токенов
    * ({@code textDocument.semanticTokens.multilineTokenSupport}).
    *
-   * @param params параметры {@code initialize}
+   * @param clientCapabilitiesHolder возможности подключённого клиента
    * @return {@code true}, только если клиент явно заявил поддержку
    */
-  public static boolean supportsMultilineTokens(@Nullable InitializeParams params) {
-    return Optional.ofNullable(params)
-      .map(InitializeParams::getCapabilities)
+  public static boolean supportsMultilineTokens(ClientCapabilitiesHolder clientCapabilitiesHolder) {
+    return clientCapabilitiesHolder.getCapabilities()
       .map(ClientCapabilities::getTextDocument)
       .map(TextDocumentClientCapabilities::getSemanticTokens)
       .map(SemanticTokensCapabilities::getMultilineTokenSupport)
