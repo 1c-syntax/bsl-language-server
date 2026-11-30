@@ -253,6 +253,27 @@ class TransferringParametersBetweenClientAndServerDiagnosticTest extends Abstrac
       .hasSize(1);
   }
 
+  @Test
+  void checksAssignmentOnlyInServerCallContexts() {
+    var code = """
+      Procedure PublicEntry(Unchanged, Assigned) Export
+      #If ExternalConnection Then
+          Unchanged = 1;
+      #EndIf
+      #If Server Then
+          Assigned = 1;
+      #EndIf
+      EndProcedure
+      """;
+    initServerContext(METADATA, false);
+    var document = TestUtils.getDocumentContext(
+      METADATA.resolve(commonModulePath(SERVER_CALL_MODULE)).toUri(), code, context);
+
+    assertThat(getDiagnostics(document), true)
+      .hasMessageOnRange(serverCallMessage("Unchanged", "PublicEntry"), 0, 22, 31)
+      .hasSize(1);
+  }
+
   @ParameterizedTest
   @CsvSource({
     "OrdinaryApplication, Server, true",

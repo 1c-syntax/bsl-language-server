@@ -139,10 +139,20 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
       .filter(method -> compilationContextResolver.declarationContexts(method)
         .filter(contexts -> !Collections.disjoint(contexts, serverContexts))
         .isPresent())
-      .forEach(method -> calcNotAssignedParams(method, ref -> documentContext.getUri().equals(ref.uri())
-        && Ranges.containsRange(method.getRange(), ref.selectionRange())).forEach(parameter ->
-        diagnosticStorage.addDiagnostic(parameter.getRange(),
-          info.getResourceString("serverCallMessage", parameter.getName(), method.getName()))));
+      .forEach(method -> {
+        var parameters = calcNotAssignedParams(method, ref -> isServerCallAssignment(method, ref, serverContexts));
+        parameters.forEach(parameter -> diagnosticStorage.addDiagnostic(parameter.getRange(),
+          info.getResourceString("serverCallMessage", parameter.getName(), method.getName())));
+      });
+  }
+
+  private boolean isServerCallAssignment(MethodSymbol method, Reference ref, Set<ExecutionContext> serverContexts) {
+    return documentContext.getUri().equals(ref.uri())
+      && Ranges.containsRange(method.getRange(), ref.selectionRange())
+      && compilationContextResolver.contextAt(documentContext, ref.selectionRange().getStart())
+        .map(CompilationContextResolver.MethodContext::contexts)
+        .filter(contexts -> !Collections.disjoint(contexts, serverContexts))
+        .isPresent();
   }
 
   // Для локальных методов учитываются только прямые вызовы с клиента.
