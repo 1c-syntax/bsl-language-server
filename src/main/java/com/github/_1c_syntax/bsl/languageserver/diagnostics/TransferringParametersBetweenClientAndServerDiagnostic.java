@@ -35,6 +35,7 @@ import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.references.model.OccurrenceType;
 import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
+import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.languageserver.utils.RelatedInformation;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.mdo.CommonModule;
@@ -56,6 +57,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -137,7 +139,8 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
       .filter(method -> compilationContextResolver.declarationContexts(method)
         .filter(contexts -> !Collections.disjoint(contexts, serverContexts))
         .isPresent())
-      .forEach(method -> calcNotAssignedParams(method).forEach(parameter ->
+      .forEach(method -> calcNotAssignedParams(method, ref -> documentContext.getUri().equals(ref.uri())
+        && Ranges.containsRange(method.getRange(), ref.selectionRange())).forEach(parameter ->
         diagnosticStorage.addDiagnostic(parameter.getRange(),
           info.getResourceString("serverCallMessage", parameter.getName(), method.getName()))));
   }
@@ -163,18 +166,14 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
   }
 
   private List<ParameterDefinition> calcNotAssignedParams(MethodSymbol method) {
-    var parameterDefinitions = getMethodParamsByRef(method);
-    if (parameterDefinitions.isEmpty()) {
-      return Collections.emptyList();
-    }
-    return calcNotAssignedParams(method, parameterDefinitions);
+    return calcNotAssignedParams(method, ref -> true);
   }
 
   private List<ParameterDefinition> calcNotAssignedParams(MethodSymbol method,
-                                                          List<ParameterDefinition> parameterDefinitions) {
-    return parameterDefinitions.stream()
+                                                          Predicate<Reference> assignmentScope) {
+    return getMethodParamsByRef(method).stream()
       .filter(parameterDefinition -> !isCachedValueParameter(parameterDefinition))
-      .filter(parameterDefinition -> isAssignedParam(method, parameterDefinition))
+      .filter(parameterDefinition -> isUnassignedParam(method, parameterDefinition, assignmentScope))
       .toList();
   }
 
@@ -216,10 +215,11 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
       .anyMatch(directive -> directive == CompilerDirectiveKind.AT_CLIENT);
   }
 
-  private boolean isAssignedParam(MethodSymbol method, ParameterDefinition parameterDefinition) {
+  private boolean isUnassignedParam(MethodSymbol method, ParameterDefinition parameterDefinition,
+                                    Predicate<Reference> assignmentScope) {
     return getVariableByParameter(method, parameterDefinition)
       .noneMatch(variableSymbol -> referenceIndex.getReferencesTo(variableSymbol).stream()
-        .anyMatch(ref -> ref.occurrenceType() == OccurrenceType.DEFINITION));
+        .anyMatch(ref -> ref.occurrenceType() == OccurrenceType.DEFINITION && assignmentScope.test(ref)));
   }
 
   private static Stream<VariableSymbol> getVariableByParameter(MethodSymbol method,
