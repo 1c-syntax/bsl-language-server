@@ -18,6 +18,11 @@
         <Event name="OnHover">НаведениеНаСтроку</Event>
       </Events>
     </Table>
+    <Table name="ДругойСписок" id="4">
+      <Events>
+        <Event name="OnHover">НаведениеНаСтроку</Event>
+      </Events>
+    </Table>
     <InputField name="ПолеВыбора" id="2">
       <Events>
         <Event name="ChoiceProcessing">ВыбраноЗначение</Event>

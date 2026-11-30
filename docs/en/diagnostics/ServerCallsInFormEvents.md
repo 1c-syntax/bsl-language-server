@@ -7,6 +7,8 @@ Syntax Assistant prohibits calls to &AtServer form methods from certain client e
 
 The diagnostic identifies events from handler bindings in managed form metadata. It reports direct calls to local form methods when compilation contexts confirm a client-to-server transition. For a call through `ThisObject` or its synonym `ThisForm`, type resolution must identify the current form's platform property and an exported method of the same module. Calls through variables and chained receivers fall outside this check.
 
+When several bindings share a handler, the metadata check covers it if each binding has the same restricted event name and client contexts. The handler name suffix check still applies to other shared handlers.
+
 | Event owner | Checked events |
 | --- | --- |
 | Managed form | BeforeWrite, AfterWrite, ActivationProcessing, BeforeStart, BeforeExecute |

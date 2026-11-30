@@ -233,8 +233,8 @@ public class ServerCallsInFormEventsDiagnostic extends AbstractListenerDiagnosti
       var uniqueEvent = restricted.contains(name)
         && bindings.stream().filter(other -> name.equals(other.event())).count() == 1;
       var event = uniqueEvent ? new RestrictedEvent(name, clientContexts(name, type)) : UNRESTRICTED;
-      // Учитываем все привязки имени, включая события без запрета.
-      result.merge(binding.handler(), event, (first, second) -> UNRESTRICTED);
+      // Один обработчик может обслуживать несколько владельцев с одинаковым запретом.
+      result.merge(binding.handler(), event, (first, second) -> first.equals(second) ? first : UNRESTRICTED);
     }
   }
 
