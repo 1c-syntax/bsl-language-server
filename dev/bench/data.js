@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795798598537,
+  "lastUpdate": 1796045138266,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48081,6 +48081,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 3.6567960104471164",
             "extra": "mean: 90.56587799390157 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7731fac12b84a2f042d30d1024c5c63fb64e03aa",
+          "message": "Merge pull request #5053 from 1c-syntax/fix/hbk-homonyms-in-doc-comments-20261129\n\nfix(types): сохранять типы-омонимы синтакс-помощника в BSLDoc",
+          "timestamp": "2026-11-30T14:14:12+01:00",
+          "tree_id": "3c2676e6ce1d9f1fa5c0ce98017d23eda7517094",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/7731fac12b84a2f042d30d1024c5c63fb64e03aa"
+        },
+        "date": 1796045134740,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 92.14814122517903,
+            "unit": "sec",
+            "range": "stddev: 3.645567813041603",
+            "extra": "mean: 92.14814122517903 sec\nrounds: 3"
           }
         ]
       }
