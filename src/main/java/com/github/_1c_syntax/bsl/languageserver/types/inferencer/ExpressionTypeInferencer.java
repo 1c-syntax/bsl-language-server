@@ -273,7 +273,7 @@ public class ExpressionTypeInferencer {
                                         InferredExpressionTypeIndex.ContextualQuery rootQuery) {
     var parts = new ArrayList<InferredExpressionTypeIndex.ContextualQuery>(contexts.size());
     var values = new ArrayList<TypeSet>(contexts.size());
-    var result = TypeSet.EMPTY;
+    TypeSet result = null;
     var complete = true;
     for (var context : ExecutionContext.copyOf(contexts)) {
       var query = inferredExpressionTypeIndex.contextualQuery(parent.documentContext.getUri(), ast, context);
@@ -287,12 +287,13 @@ public class ExpressionTypeInferencer {
       }
       parts.add(query);
       values.add(types);
-      result = result.union(types);
+      result = result == null ? types : result.unionAlternatives(types);
     }
+    var union = result == null ? TypeSet.EMPTY : result;
     if (complete && hasCurrentReturnInputs(parent)) {
-      inferredExpressionTypeIndex.putNeutralFromContexts(rootQuery, parts, values, result);
+      inferredExpressionTypeIndex.putNeutralFromContexts(rootQuery, parts, values, union);
     }
-    return result;
+    return union;
   }
 
   private TypeSet inferRootExpression(BslExpression expression, InferenceContext ctx,

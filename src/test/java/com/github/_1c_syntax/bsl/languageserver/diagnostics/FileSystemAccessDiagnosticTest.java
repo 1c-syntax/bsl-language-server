@@ -29,8 +29,10 @@ import com.github._1c_syntax.bsl.languageserver.types.registry.PlatformTypesProv
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypePackProvider.TypeDecl;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import org.eclipse.lsp4j.Diagnostic;
+import org.eclipse.lsp4j.Range;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -118,7 +120,11 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
       КонецПроцедуры
       """);
 
-    assertLines(diagnostics, 2, 3, 7, 8);
+    assertRanges(diagnostics,
+      Ranges.create(2, 13, 29),
+      Ranges.create(3, 11, 22),
+      Ranges.create(7, 13, 27),
+      Ranges.create(8, 11, 19));
     assertThat(diagnostics.get(1).getMessage().getLeft()).contains("ЗаписьHTML.ОткрытьФайл");
     assertThat(diagnostics.get(3).getMessage().getLeft()).contains("ЧтениеHTML.oPeNfIlE");
   }
@@ -153,7 +159,28 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
       КонецПроцедуры
       """);
 
-    assertLines(diagnostics, 2, 8, 14, 17, 19, 22);
+    assertRanges(diagnostics,
+      Ranges.create(2, 15, 31),
+      Ranges.create(8, 15, 31),
+      Ranges.create(14, 19, 35),
+      Ranges.create(17, 24, 40),
+      Ranges.create(19, 49, 65),
+      Ranges.create(22, 13, 24));
+  }
+
+  @Test
+  void skipsAFieldWithAnUnknownValueInAnotherBranch() {
+    var diagnostics = analyze("""
+      Процедура Проверка(Условие, НеизвестноеЗначение, Путь)
+        Первый = Новый Структура("Поле", Новый HTMLWriter);
+        Второй = Новый Структура("Поле", НеизвестноеЗначение);
+        Контейнер = ?(Условие, Первый, Второй);
+        Контейнер.Поле.ОткрытьФайл(Путь);
+        Первый.Поле.ОткрытьФайл(Путь);
+      КонецПроцедуры
+      """);
+
+    assertRanges(diagnostics, Ranges.create(1, 35, 51), Ranges.create(5, 14, 25));
   }
 
   @Test
@@ -161,10 +188,10 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
     var writer = typeRegistry.resolve("HTMLWriter").orElseThrow();
     typeRegistry.registerMemberSuppression(writer, List.of("ОткрытьФайл", "OpenFile"), FileType.BSL);
 
-    assertLines(analyze("""
+    assertRanges(analyze("""
       Объект = Новый HTMLWriter;
       Объект.OpenFile("test.html");
-      """), 0);
+      """), Ranges.create(0, 9, 25));
   }
 
   @Test
@@ -188,7 +215,14 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
       КонецПроцедуры
       """);
 
-    assertLines(diagnostics, 4, 7, 9, 10, 12, 13, 14);
+    assertRanges(diagnostics,
+      Ranges.create(4, 8, 16),
+      Ranges.create(7, 8, 12),
+      Ranges.create(9, 11, 37),
+      Ranges.create(10, 9, 21),
+      Ranges.create(12, 10, 35),
+      Ranges.create(13, 8, 16),
+      Ranges.create(14, 9, 14));
   }
 
   @Test
@@ -213,7 +247,10 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
       КонецПроцедуры
       """);
 
-    assertLines(diagnostics, 1, 2, 3);
+    assertRanges(diagnostics,
+      Ranges.create(1, 2, 40),
+      Ranges.create(2, 25, 34),
+      Ranges.create(3, 37, 44));
     assertThat(diagnostics.get(2).getMessage().getLeft()).contains("управлениеприложениями.Вернуть");
   }
 
@@ -242,7 +279,7 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
 
     assertThat(document.getModuleType()).isEqualTo(ModuleType.FormModule);
     var diagnostics = getDiagnostics(document);
-    assertLines(diagnostics, 3, 4);
+    assertRanges(diagnostics, Ranges.create(3, 8, 13), Ranges.create(4, 19, 35));
     assertThat(diagnostics.get(0).getMessage().getLeft()).contains("ТекстовыйДокумент.Write");
   }
 
@@ -250,9 +287,8 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
     return getDiagnostics(TestUtils.getDocumentContext(text, context));
   }
 
-  private static void assertLines(List<Diagnostic> diagnostics, Integer... lines) {
-    assertThat(diagnostics).extracting(diagnostic -> diagnostic.getRange().getStart().getLine())
-      .containsExactly(lines);
+  private static void assertRanges(List<Diagnostic> diagnostics, Range... ranges) {
+    assertThat(diagnostics).extracting(Diagnostic::getRange).containsExactly(ranges);
   }
 
   @TestConfiguration(proxyBeanMethods = false)

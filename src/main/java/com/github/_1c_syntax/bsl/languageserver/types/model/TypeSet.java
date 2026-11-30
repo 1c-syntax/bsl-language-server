@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -134,6 +135,10 @@ public record TypeSet(
    *         наборов сохраняются, при пересечении ref union-ятся per-key.
    */
   public TypeSet union(TypeSet other) {
+    return merge(other, false);
+  }
+
+  private TypeSet merge(TypeSet other, boolean alternatives) {
     // Объединение набора с самим собой — это он же. Проверка по ссылке, а не по равенству:
     // она бесплатна, а случай частый. При слиянии путей расчёта по потоку у переменной,
     // которой ни одна ветка не касалась, по обеим сторонам лежит один и тот же набор —
@@ -141,7 +146,8 @@ public record TypeSet(
     if (this == other) {
       return this;
     }
-    var unknownAlternative = hasUnknownAlternative || other.hasUnknownAlternative;
+    var unknownAlternative = hasUnknownAlternative || other.hasUnknownAlternative
+      || (alternatives && isEmpty() != other.isEmpty());
     if (other.isEmpty() && !other.hasDecorations()) {
       return withUnknownAlternative(unknownAlternative);
     }
@@ -151,10 +157,12 @@ public record TypeSet(
     var merged = new LinkedHashSet<>(this.refs);
     merged.addAll(other.refs);
 
+    BinaryOperator<TypeSet> mergeElements = alternatives ? TypeSet::unionAlternatives : TypeSet::union;
+    BinaryOperator<LocalField> mergeFields = alternatives ? LocalField::mergeAlternatives : LocalField::merge;
     return new TypeSet(
       merged,
-      TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, TypeSet::union),
-      TypeDecorations.mergedNested(this.localFields, other.localFields, LocalField::merge),
+      TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, mergeElements),
+      TypeDecorations.mergedNested(this.localFields, other.localFields, mergeFields),
       TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine),
       TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge),
       TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union),
@@ -167,8 +175,7 @@ public record TypeSet(
    * сохраняем отдельно признак неполного вывода. Список известных типов при этом не меняется.
    */
   public TypeSet unionAlternatives(TypeSet other) {
-    var result = union(other);
-    return result.withUnknownAlternative(result.hasUnknownAlternative || isEmpty() != other.isEmpty());
+    return merge(other, true);
   }
 
   /** Сохранить признак неизвестной альтернативы при преобразовании результата вывода. */
