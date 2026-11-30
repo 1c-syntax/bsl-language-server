@@ -68,6 +68,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -133,6 +134,9 @@ public class TypeRegistry {
   private final GenericInterner<TypeRef> refInterner = new GenericInterner<>();
   /** Алиасы (включая Ru/En) → канонический TypeRef. Ключ — имя без учёта регистра. */
   private final Map<NameKey, TypeRef> aliasIndex = new ConcurrentHashMap<>();
+
+  /** Неоднозначные русские имена из HBK, собранные при инициализации реестра. */
+  private final Map<NameKey, TypeSet> hbkHomonymsByAlias = new HashMap<>();
 
   /**
    * Имя типа как ключ без учёта регистра. Ключ держит само имя, а не его копию в нижнем
@@ -357,8 +361,12 @@ public class TypeRegistry {
     }
     for (var provider : platformProviders) {
       var fileType = provider.getFileType();
-      for (var decl : provider.getTypes()) {
+      var declarations = provider.getTypes();
+      for (var decl : declarations) {
         registerPack(decl, fileType);
+      }
+      if (provider instanceof BslContextPlatformTypesProvider) {
+        collectHbkHomonyms(declarations);
       }
     }
     // Единый источник членов GLOBAL_CONTEXT из типов-глобал-свойств. Override
@@ -413,6 +421,26 @@ public class TypeRegistry {
       return definedTypes.compositionOf(name, this::asTypeSet);
     }
     return asTypeSet(name);
+  }
+
+  /**
+   * Найти платформенные альтернативы имени в BSLDoc.
+   *
+   * @param name имя типа без внешних пробелов.
+   * @return группа омонимов, если имя принадлежит ей и не перекрыто определяемым типом
+   * или другим алиасом.
+   */
+  public Optional<TypeSet> resolveDocumentedHomonyms(String name) {
+    if (hbkHomonymsByAlias.isEmpty()) {
+      return Optional.empty();
+    }
+    var key = new NameKey(name);
+    var homonyms = hbkHomonymsByAlias.get(key);
+    if (homonyms == null || definedTypes.knows(name)) {
+      return Optional.empty();
+    }
+    var current = aliasIndex.get(key);
+    return current != null && homonyms.refs().contains(current) ? Optional.of(homonyms) : Optional.empty();
   }
 
   /**
@@ -1741,6 +1769,23 @@ public class TypeRegistry {
     if (!bnEn.isEmpty()) {
       addAlias(bnEn, ref);
     }
+  }
+
+  private void collectHbkHomonyms(Collection<TypePackProvider.TypeDecl> declarations) {
+    Map<NameKey, Set<TypeRef>> byRussianName = new HashMap<>();
+    for (var decl : declarations) {
+      var name = decl.name().ru();
+      if (!name.isEmpty() && !name.equalsIgnoreCase(decl.qualifiedName())) {
+        byRussianName.computeIfAbsent(new NameKey(name), ignored -> new TreeSet<>())
+          .add(intern(decl.kind(), decl.qualifiedName()));
+      }
+    }
+    byRussianName.forEach((NameKey alias, Set<TypeRef> refs) -> {
+      if (refs.size() > 1
+        && declarations.stream().noneMatch(decl -> alias.name().equalsIgnoreCase(decl.qualifiedName()))) {
+        hbkHomonymsByAlias.put(alias, TypeSet.of(refs));
+      }
+    });
   }
 
   /**

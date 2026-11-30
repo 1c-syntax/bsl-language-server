@@ -173,7 +173,7 @@ final class MemberAccessAnalysis {
     var expected = access.method() ? MemberKind.METHOD : MemberKind.PROPERTY;
     var byOwner = platformTargets(members, expected);
     for (var entry : byOwner.entrySet()) {
-      checkPlatformOwner(access, entry.getKey(), entry.getValue(), expected, remaining);
+      checkPlatformOwner(access, entry.getKey(), canonicalCandidates(entry.getValue()), expected, remaining);
     }
   }
 
@@ -190,6 +190,15 @@ final class MemberAccessAnalysis {
   private static boolean isPlatformTarget(TypedMember member, MemberKind expected) {
     return member.descriptor().kind() == expected && !TypeRef.ANY.equals(member.owner())
       && !(member.descriptor().getSourceSymbol().orElse(null) instanceof MethodSymbol);
+  }
+
+  /** Доступность одноимённого локального поля определяется каноническим членом того же владельца. */
+  private static List<TypedMember> canonicalCandidates(List<TypedMember> candidates) {
+    if (candidates.size() <= 1 || candidates.stream().noneMatch(TypedMember::localField)) {
+      return candidates;
+    }
+    var canonical = candidates.stream().filter(member -> !member.localField()).toList();
+    return canonical.isEmpty() ? candidates : canonical;
   }
 
   private void checkPlatformOwner(MemberAccessSite access, @Nullable TypeRef owner, List<TypedMember> candidates,
@@ -210,8 +219,8 @@ final class MemberAccessAnalysis {
       return false;
     }
     var targets = contextData.targetsInContext(access, context);
-    var actual = targets.stream()
-      .filter(member -> Objects.equals(member.owner(), owner) && member.descriptor().kind() == expected).toList();
+    var actual = canonicalCandidates(targets.stream()
+      .filter(member -> Objects.equals(member.owner(), owner) && member.descriptor().kind() == expected).toList());
     return !actual.isEmpty() && actual.stream().allMatch(member -> contextData.platformUnavailable(member, context))
       && !hasAvailablePlatformAlternative(owner, targets, expected, context);
   }
@@ -230,6 +239,8 @@ final class MemberAccessAnalysis {
       .filter(member -> !Objects.equals(member.owner(), owner))
       .filter(member -> member.owner() != null && !TypeRef.UNKNOWN.equals(member.owner()))
       .filter(member -> isPlatformTarget(member, expected))
+      .filter(member -> !member.localField() || targets.stream().noneMatch(other ->
+        !other.localField() && Objects.equals(member.owner(), other.owner()) && isPlatformTarget(other, expected)))
       .anyMatch(member -> contextData.platformAvailable(member, context));
   }
 
