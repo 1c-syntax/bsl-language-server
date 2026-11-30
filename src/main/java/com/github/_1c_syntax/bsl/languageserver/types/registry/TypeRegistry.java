@@ -77,6 +77,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import java.util.function.UnaryOperator;
 
 /**
@@ -2102,6 +2103,10 @@ public class TypeRegistry {
    */
   public boolean isReadOnlyMember(@Nullable TypeRef typeRef, @Nullable String name) {
     return typeRef != null && name != null && memberMetadataIndex.isReadOnly(typeRef, name);
+  }
+
+  void indexGeneratedMemberNames(TypeRef genericRef, Supplier<Stream<BilingualString>> names) {
+    memberMetadataIndex.indexGeneratedNames(genericRef, names);
   }
 
   /**
