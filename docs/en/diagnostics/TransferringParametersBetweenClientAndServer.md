@@ -18,7 +18,11 @@ Possible scenarios:
 
 As a result, the absence of the Val modifier in client-server interaction can lead to performance degradation and unnecessary/unnecessary load both by the client and the server.
 
-The current rule finds server methods that execute from client methods and throws remarks on parameters without the Val modifier that are not set to a value.
+The diagnostic finds direct calls to methods marked `&AtServer` or `&AtServerNoContext` from methods marked `&AtClient`.
+
+In a configuration whose default run mode is Managed application, the diagnostic also checks exported methods in non-global common modules with the Server and Server call properties enabled. The declaration must compile for a server reachable by a managed client. The diagnostic uses the module's client compilation flag, the method's compiler directive, and its preprocessor branch. Exporting the method makes it available for client calls, so the diagnostic does not require a call site.
+
+Ordinary applications follow different client/server execution rules. Following the scope of APC_01204, the common-module check applies when the default run mode is Managed application. Both checks skip parameters declared with `Val`, parameters with a detected assignment, and parameters covered by the `cachedValueNames` exception.
 
 ## Examples 
 <!-- This section contains examples for which the diagnostics work, and you can also give an example of how to fix the situation -->
@@ -102,6 +106,14 @@ Return MessageToUser;
 EndFunction
 ```
 
+3. Exported function in a common module with the Server and Server call properties enabled. The diagnostic suggests adding `Val` to `Ref`.
+
+```bsl
+Function GetCode(Ref) Export
+    Return Ref.Code;
+EndFunction
+```
+
 ## Parameters
 
 ### cachedValueNames
@@ -153,3 +165,5 @@ EndProcedure
 * Source: [Cognitive complexity, ver. 1.4](https://www.sonarsource.com/docs/CognitiveComplexity.pdf) -->
 
 - [Article on 1C:ITS - Call with transfer of control from client to server](https://its.1c.ru/db/v8318doc#bookmark:dev:TI000000153)
+- [1C:Enterprise Developer Guide, § 5.5.2.1, Various contexts and common modules](https://1c-dn.com/library/tutorials/1c_enterprise_developer_guide_8_3_27/)
+- [Proposal #3204](https://github.com/1c-syntax/bsl-language-server/issues/3204) and [APC_01204 check](https://github.com/artbear/stat-analyse-bsl-sonar/issues/352#issuecomment-1854357827)
