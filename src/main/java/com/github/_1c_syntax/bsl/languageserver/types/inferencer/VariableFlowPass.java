@@ -229,7 +229,7 @@ final class VariableFlowPass {
       var atPredecessor = facts.get(predecessor);
       if (atPredecessor != null) {
         var outgoing = outgoingOf(predecessor, atPredecessor);
-        joined = joined.union(FlowConditionNarrowing.narrow(predecessor, edge.getType(), outgoing,
+        joined = joined.joinAlternatives(FlowConditionNarrowing.narrow(predecessor, edge.getType(), outgoing,
           inputs.narrowing(), bodyVariables.variables(), bodyVariables.indexes()));
       }
     }
