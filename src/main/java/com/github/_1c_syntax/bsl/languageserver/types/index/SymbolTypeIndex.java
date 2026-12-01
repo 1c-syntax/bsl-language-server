@@ -265,7 +265,57 @@ public class SymbolTypeIndex {
    * @return объединённый тип; пустой набор, если оба источника пусты.
    */
   public TypeSet getReturnTypes(MethodSymbol method, TypeSet inferred) {
-    return combine(getDeclaredReturnTypes(method), inferred);
+    return ReturnTypeCombiner.combine(getDeclaredReturnTypes(method), inferred);
+  }
+
+  /**
+   * Прочитать источники предварительного типа, которым воспользуется расчёт.
+   *
+   * @param method метод, чьё значение используется.
+   * @return объявленные и выведенные типы, прочитанные для этого обращения.
+   */
+  public ReturnTypeInputs returnTypeInputs(MethodSymbol method) {
+    var inferred = inferredReturnTypes.getOrDefault(method, TypeSet.EMPTY);
+    return new ReturnTypeInputs(method, getDeclaredReturnTypes(method), inferred);
+  }
+
+  /**
+   * Источники типа возврата, по которым можно проверить актуальность результата.
+   *
+   * @param method объявление, из которого взяты типы.
+   * @param declared тип из описания метода.
+   * @param inferred тип, выведенный по телу метода.
+   */
+  public record ReturnTypeInputs(MethodSymbol method, TypeSet declared, TypeSet inferred) {
+    /**
+     * @param other источники, прочитанные другим обращением.
+     * @return совпадают ли источники по ссылкам или по значению для одиночных типов без уточнений.
+     */
+    public boolean sameSources(ReturnTypeInputs other) {
+      return sameSource(declared, other.declared) && sameSource(inferred, other.inferred);
+    }
+
+    private static boolean sameSource(TypeSet source, TypeSet other) {
+      // У одиночного типа без уточнений равенство покрывает все исходные данные.
+      // Для других наборов важны также порядок типов и сами ленивые источники.
+      return source == other
+        || (source.size() <= 1 && !source.hasDecorations() && source.equals(other));
+    }
+
+    /** @return точный тип из этих источников по правилам объединения индекса. */
+    public TypeSet types() {
+      return ReturnTypeCombiner.combine(declared, inferred);
+    }
+  }
+
+  /**
+   * Вывести возвращаемый тип из уже прочитанной пары источников.
+   *
+   * @param inputs объявленные и выведенные типы, прочитанные для расчёта.
+   * @return объединённый тип из переданных источников.
+   */
+  public TypeSet getReturnTypesFromInputs(ReturnTypeInputs inputs) {
+    return combineReturnTypes(inputs.method(), inputs.declared(), inputs.inferred());
   }
 
   /**
@@ -282,6 +332,10 @@ public class SymbolTypeIndex {
   public TypeSet getReturnTypes(MethodSymbol method) {
     var inferred = inferredReturnTypes.get(method);
     var declared = getDeclaredReturnTypes(method);
+    return combineReturnTypes(method, declared, inferred);
+  }
+
+  private TypeSet combineReturnTypes(MethodSymbol method, TypeSet declared, @Nullable TypeSet inferred) {
     if (inferred == null || inferred.isEmpty()) {
       return declared;
     }
@@ -294,40 +348,9 @@ public class SymbolTypeIndex {
     if (remembered != null && remembered.declared() == declared && remembered.inferred() == inferred) {
       return remembered.value();
     }
-    var value = combine(declared, inferred);
+    var value = ReturnTypeCombiner.combine(declared, inferred);
     combinedReturnTypes.put(method, new CombinedReturnTypes(declared, inferred, value));
     return value;
-  }
-
-  /**
-   * Соединяет объявленное описанием значение с выведенным по телу.
-   * <p>
-   * За описанием остаётся состав элементов: у {@code Массив из Число} из комментария он
-   * точнее собранного по телу, — поэтому названный в описании тип вычитается из
-   * выведенного. Но вычитание уносит ссылку со всеми её декорациями, включая поля, а их
-   * описание перечисляет редко: у функции с описанием «Структура» состав ключей, собранный
-   * из {@code Вставить}, пропадал целиком. Поля возвращаются — и жадные, и ленивые.
-   *
-   * @param declared объявленное в описании метода.
-   * @param inferred выведенное по телу.
-   * @return значение метода.
-   */
-  private static TypeSet combine(TypeSet declared, TypeSet inferred) {
-    var extra = inferred;
-    for (var ref : declared.refs()) {
-      extra = extra.without(ref);
-    }
-    var result = declared.union(extra);
-    for (var ref : declared.refs()) {
-      // Карта берётся сырой. getLocalFields склеил бы её с ленивыми полями, а склейка их
-      // форсирует: у рекурсивных и `см.`-типов источник ведёт обратно сюда же, и разворот
-      // пошёл бы вглубь на ровном месте.
-      var eager = inferred.localFields().get(ref);
-      if (eager != null && !eager.isEmpty()) {
-        result = result.withFields(ref, eager);
-      }
-    }
-    return result;
   }
 
   /**

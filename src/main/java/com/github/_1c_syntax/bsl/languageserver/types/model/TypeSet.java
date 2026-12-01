@@ -208,8 +208,8 @@ public record TypeSet(
     return lazy.map(types -> types.mapRefs(mapper));
   }
 
-  /** Есть ли у набора декорации (element/field/описываемые типы, в т.ч. ленивые). */
-  private boolean hasDecorations() {
+  /** @return есть ли у набора уточнения элементов, полей или описываемых типов, включая ленивые. */
+  public boolean hasDecorations() {
     return !elementTypes.isEmpty() || !localFields.isEmpty()
       || !lazyElements.isEmpty() || !lazyFields.isEmpty() || !describedTypes.isEmpty();
   }

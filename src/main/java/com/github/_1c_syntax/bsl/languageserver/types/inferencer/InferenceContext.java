@@ -28,11 +28,13 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymb
 import com.github._1c_syntax.bsl.languageserver.types.AssignmentCommentCache;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ConfigurationGeneration;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
+import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -155,46 +157,23 @@ final class InferenceContext {
 
   /** Недоступны данные, а не только возвращаемое значение известной функции. */
   void noteMissingData() {
-    missingInputs().methods = null;
+    missingInputs().noteUnavailable();
   }
 
   void noteIncompleteCellInput() {
-    missingInputs().incompleteCell = true;
-  }
-
-  void noteMissingMethod(MethodSymbol method) {
-    var methods = missingInputs().methods;
-    if (methods != null) {
-      methods.add(method);
-    }
+    missingInputs().noteIncompleteCell();
   }
 
   void inheritMissingInputs(InferenceContext nested) {
-    inheritMissingInputs(nested.flowSession.cellsIncomplete() ? null : nested.missingMethodInputs(),
-      nested.hasIncompleteCellInput());
-  }
-
-  void inheritMissingInputs(@Nullable Set<MethodSymbol> missing, boolean incompleteCell) {
-    if (incompleteCell) {
-      noteIncompleteCellInput();
-    }
-    if (missing == null) {
-      noteMissingData();
+    if (nested.flowSession.cellsIncomplete()) {
+      missingInputs().inherit(null, nested.hasIncompleteCellInput());
       return;
     }
-    if (missing.isEmpty()) {
-      return;
-    }
-    var methods = missingInputs().methods;
-    if (methods != null) {
-      methods.addAll(missing);
-    }
-  }
 
-  /** Снимок недостающих входов сохраняет причину неполноты при повторном чтении результата. */
-  @Nullable Set<MethodSymbol> missingInputSnapshot() {
-    var methods = missingMethodInputs();
-    return methods == null || flowSession.cellsIncomplete() ? null : Set.copyOf(methods);
+    var inherited = nested.missingInputs;
+    if (inherited != null) {
+      missingInputs().inherit(inherited);
+    }
   }
 
   boolean sawMissing() {
@@ -202,19 +181,18 @@ final class InferenceContext {
   }
 
   boolean hasIncompleteCellInput() {
-    return missingInputs != null && missingInputs.incompleteCell;
+    return missingInputs != null && missingInputs.hasIncompleteCell();
   }
 
   boolean hasOtherMissingInputs() {
-    var methods = missingMethodInputs();
-    return methods == null || !methods.isEmpty();
+    return missingInputs != null && missingInputs.hasOtherMissingInputs();
   }
 
-  private @Nullable Set<MethodSymbol> missingMethodInputs() {
-    return missingInputs == null ? Set.of() : missingInputs.methods;
+  @Nullable MissingInputs existingMissingInputs() {
+    return missingInputs;
   }
 
-  private MissingInputs missingInputs() {
+  MissingInputs missingInputs() {
     if (missingInputs == null) {
       missingInputs = new MissingInputs();
     }
@@ -227,29 +205,9 @@ final class InferenceContext {
     }
   }
 
-  /** Только перечисленные возвращаемые значения мешают завершению; null сохраняет прочую неполноту. */
-  @Nullable Set<MethodSymbol> incompleteMethodReturns() {
-    if (!sawMissing() && !failed) {
-      return Set.of();
-    }
-    var methods = missingMethodInputs();
-    if (hasIncompleteCellInput() || methods == null || failed || flowSession.cellsIncomplete()) {
-      return null;
-    }
-    if (depthCut || bodyInFlowCut || methods.isEmpty()) {
-      return null;
-    }
-    return Set.copyOf(methods);
-  }
-
-  private static final class MissingInputs {
-    /** Недостающие возвраты. {@code null} также допускает другую причину неполноты. */
-    private @Nullable Set<MethodSymbol> methods;
-    private boolean incompleteCell;
-
-    private MissingInputs() {
-      methods = new HashSet<>();
-    }
+  Optional<MethodSymbol> methodOfBody(BSLParser.CodeBlockContext body) {
+    BSLParser.SubContext sub = Trees.getAncestorByRuleIndex(body, BSLParser.RULE_sub);
+    return sub == null ? Optional.empty() : documentContext.getSymbolTreeNoLock().getMethodSymbol(sub);
   }
 
   /** Запрос без выбора одного режима объединяет результаты доступных контекстов. */

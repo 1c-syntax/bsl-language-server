@@ -46,6 +46,7 @@ import com.github._1c_syntax.bsl.languageserver.types.CommentTypeResolver;
 import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer;
 import com.github._1c_syntax.bsl.languageserver.types.index.SymbolTypeIndex;
+import com.github._1c_syntax.bsl.languageserver.types.index.SymbolTypeIndex.ReturnTypeInputs;
 import com.github._1c_syntax.bsl.languageserver.types.symbol.PlatformMemberSymbol;
 import com.github._1c_syntax.bsl.languageserver.types.model.LazyTypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.model.LocalField;
@@ -1205,10 +1206,11 @@ public class ExpressionTypeInferencer {
     TypeSet result;
     if (method.getOwner() == ctx.documentContext) {
       result = neutralReturnTypes(method, ctx);
+    } else if (method.isFunction() && !methodReturnTypeIndexer.isIndexed(method)) {
+      var inputs = symbolTypeIndex.returnTypeInputs(method);
+      ctx.missingInputs().remember(inputs);
+      result = symbolTypeIndex.getReturnTypesFromInputs(inputs);
     } else {
-      if (method.isFunction() && !methodReturnTypeIndexer.isIndexed(method)) {
-        ctx.noteMissingMethod(method);
-      }
       result = symbolTypeIndex.getReturnTypes(method);
     }
     // Объявленное значение ссылается на ещё не разобранный модуль. По самому типу
@@ -1258,7 +1260,11 @@ public class ExpressionTypeInferencer {
   }
 
   private static void inheritReturn(ContextualReturnCache.Result result, InferenceContext ctx) {
-    ctx.inheritMissingInputs(result.missingInputs(), result.incompleteCellInput());
+    var missing = result.missingInputs();
+    if (missing == null || !missing.isEmpty() || result.incompleteCellInput()) {
+      ctx.missingInputs().inherit(missing, result.incompleteCellInput());
+    }
+
     ctx.cycleCut |= result.cycleCut();
     ctx.bodyInFlowCut |= result.bodyInFlowCut();
     ctx.depthCut |= result.depthCut();
@@ -1271,7 +1277,17 @@ public class ExpressionTypeInferencer {
   private static ContextualReturnCache.Result returnSnapshot(TypeSet types, InferenceContext ctx) {
     return new ContextualReturnCache.Result(types, Set.copyOf(ctx.consulted), Set.copyOf(ctx.dependencies),
       Set.copyOf(ctx.cutMethods), Set.copyOf(ctx.flowBodiesRead), ctx.cycleCut, ctx.bodyInFlowCut, ctx.depthCut,
-      ctx.missingInputSnapshot(), ctx.hasIncompleteCellInput());
+      missingInputSnapshot(ctx), ctx.hasIncompleteCellInput());
+  }
+
+  /** Снимок недостающих входов сохраняет причину неполноты при повторном чтении результата. */
+  private static @Nullable List<ReturnTypeInputs> missingInputSnapshot(InferenceContext ctx) {
+    if (ctx.flowSession.cellsIncomplete()) {
+      return null;
+    }
+
+    var missing = ctx.existingMissingInputs();
+    return missing == null ? List.of() : missing.snapshot();
   }
 
   /** Локальная функция без ограничений компиляции, возвращающая только имена общих модулей. */
@@ -1581,7 +1597,7 @@ public class ExpressionTypeInferencer {
         types = refinedByOwnValue(method, types, ctx);
       }
       return new MethodReturnTypeIndexer.ComputedReturnTypes(types, Set.copyOf(ctx.consulted),
-        ctx.sawMissing() || ctx.failed, ctx.incompleteMethodReturns());
+        ctx.sawMissing() || ctx.failed, incompleteMethodReturns(ctx));
     } catch (StackOverflowError | RuntimeException e) {
       // Пустое значение метода сохранится как окончательное, и все его вызывающие останутся
       // ни с чем. Без записи в журнал это выглядит как «у метода не выводится тип», а не
@@ -1591,6 +1607,19 @@ public class ExpressionTypeInferencer {
       ctx.failed = true;
       return new MethodReturnTypeIndexer.ComputedReturnTypes(TypeSet.EMPTY, Set.of(), true);
     }
+  }
+
+  /** Только перечисленные возвращаемые значения мешают завершению; null сохраняет прочую неполноту. */
+  static @Nullable List<ReturnTypeInputs> incompleteMethodReturns(InferenceContext ctx) {
+    if (!ctx.sawMissing() && !ctx.failed) {
+      return List.of();
+    }
+    if (ctx.hasIncompleteCellInput() || ctx.failed || ctx.depthCut || ctx.bodyInFlowCut) {
+      return null;
+    }
+
+    var methods = missingInputSnapshot(ctx);
+    return methods == null || methods.isEmpty() ? null : methods;
   }
 
   /**
