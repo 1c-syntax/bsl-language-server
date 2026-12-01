@@ -37,7 +37,6 @@ import com.github._1c_syntax.bsl.languageserver.references.model.SymbolOccurrenc
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.GenericInterner;
 import com.github._1c_syntax.utils.StringInterner;
-import com.google.common.base.Equivalence;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
@@ -129,12 +128,12 @@ public class ReferenceIndex {
   }
 
   /**
-   * Цель ссылки без данных места обращения.
-   * Для символов другого документа читается последнее опубликованное дерево.
+   * Цель ссылки для вывода типов без данных места обращения и без ожидания перестроения дерева.
    *
    * @param uri URI документа.
    * @param position позиция обращения.
    * @return доступный символ по тем же правилам, что и {@link #getReference}.
+   * @throws ReferenceTargetUnavailableException если дерево нужного документа перестраивается.
    */
   public Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> getTargetSymbol(
     URI uri, Position position) {
@@ -156,8 +155,7 @@ public class ReferenceIndex {
         occurrence.symbol().symbolName());
     }
     return getSourceDefinedSymbol(server, occurrence.symbol(),
-      document -> Equivalence.identity().equivalent(document, fromOwner)
-        ? document.getSymbolTree() : document.getSymbolTreeNoLock())
+      document -> document.tryGetSymbolTree().orElseThrow(ReferenceTargetUnavailableException::new))
       .filter(target -> ReferenceAccessibility.isAccessible(fromOwner, target))
       .map(target -> target);
   }

@@ -40,11 +40,16 @@ import com.github._1c_syntax.utils.StringInterner;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.SymbolKind;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.URI;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -70,8 +75,9 @@ class ReferenceTargetLookupTest {
     when(provider.getServerContext(uri)).thenReturn(Optional.of(server));
     when(server.getDocumentNoLock(uri)).thenReturn(document);
     when(document.getSymbolTree()).thenReturn(tree);
+    when(document.tryGetSymbolTree()).thenReturn(Optional.of(tree));
     when(foreign.getSymbolTree()).thenReturn(foreignTree);
-    when(foreign.getSymbolTreeNoLock()).thenReturn(foreignTree);
+    when(foreign.tryGetSymbolTree()).thenReturn(Optional.of(foreignTree));
     var from = mock(ModuleSymbol.class);
     when(from.getOwner()).thenReturn(document);
     when(tree.getSymbolAtPosition(any())).thenReturn(from);
@@ -87,7 +93,7 @@ class ReferenceTargetLookupTest {
   }
 
   @Test
-  void foreignModuleTargetReadsTheLatestPublishedTree() {
+  void unavailableForeignTreeCannotProduceAStaleTarget() {
     var module = mock(ModuleSymbol.class);
     when(module.getOwner()).thenReturn(foreign);
     when(foreignTree.getModule()).thenReturn(module);
@@ -103,13 +109,32 @@ class ReferenceTargetLookupTest {
     when(server.getDocument("CommonModule.Test", ModuleType.CommonModule)).thenReturn(Optional.of(foreign));
 
     assertThat(index.getTargetSymbol(uri, position)).containsSame(module);
-    when(foreign.getSymbolTreeNoLock()).thenReturn(updatedTree);
+    when(foreign.tryGetSymbolTree()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> index.getTargetSymbol(uri, position))
+      .isInstanceOf(ReferenceTargetUnavailableException.class);
+    when(foreign.tryGetSymbolTree()).thenReturn(Optional.of(updatedTree));
     assertThat(index.getTargetSymbol(uri, position)).containsSame(updatedModule);
     verify(foreign, never()).getSymbolTree();
+    verify(foreign, never()).getSymbolTreeNoLock();
 
     when(foreign.getSymbolTree()).thenReturn(updatedTree);
     assertThat(index.getReference(uri, position)).get().extracting(Reference::symbol).isSameAs(updatedModule);
     verify(foreign).getSymbolTree();
+  }
+
+  @Test
+  void symbolsAreUnavailableDuringAnotherThreadsRebuild() throws Exception {
+    var target = new DocumentContext(uri, server);
+    var lock = (ReentrantLock) ReflectionTestUtils.getField(target, "computeLock");
+    assertThat(lock).isNotNull();
+    lock.lock();
+    try {
+      var lookup = CompletableFuture.supplyAsync(target::tryGetSymbolTree);
+      assertThat(lookup.get(5, TimeUnit.SECONDS)).isEmpty();
+    } finally {
+      lock.unlock();
+    }
+    assertThat(target.tryGetSymbolTree()).containsSame(target.getSymbolTree());
   }
 
   @Test

@@ -23,9 +23,15 @@ package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
+import com.github._1c_syntax.bsl.languageserver.references.ReferenceResolver;
+import com.github._1c_syntax.bsl.languageserver.references.ReferenceTargetUnavailableException;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.bsl.languageserver.utils.Trees;
+import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor;
+import com.github._1c_syntax.bsl.parser.BSLParser;
+import org.antlr.v4.runtime.tree.TerminalNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,13 +43,38 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 class ContextualRecursionReuseTest extends AbstractServerContextAwareTest {
   @Autowired
   private ExpressionTypeInferencer inferencer;
+
+  @Test
+  void busyReferenceTargetLeavesInferenceIncomplete() {
+    initServerContext();
+    var document = TestUtils.getDocumentContext("Result = Target();", context);
+    var source = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(document.getAst(), BSLParser.RULE_expression)
+      .iterator().next();
+    var expression = ExpressionTreeBuildingVisitor.buildExpressionTree(source);
+    ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var original = ReflectionTestUtils.getField(target, "referenceResolver");
+    var busy = mock(ReferenceResolver.class);
+    when(busy.findTargetSymbol(any(), any(TerminalNode.class))).thenThrow(new ReferenceTargetUnavailableException());
+    ReflectionTestUtils.setField(target, "referenceResolver", busy);
+    try {
+      var inference = new InferenceContext(document, ExecutionContext.SERVER);
+      TypeSet types = ReflectionTestUtils.invokeMethod(target, "inferInternal", expression, inference);
+      assertThat(types).isEqualTo(TypeSet.EMPTY);
+      assertThat(inference.sawMissing()).isTrue();
+    } finally {
+      ReflectionTestUtils.setField(target, "referenceResolver", original);
+    }
+  }
 
   @Test
   void onlyReturnsWithoutCellInputsSurviveARevision() {
