@@ -236,7 +236,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
       activeFiles, root, "%s|%d|%d");
 
     assertThat(description).startsWith("Oldest.bsl|").endsWith("|2");
-    assertThat(activeFiles.size()).isZero();
+    assertThat(activeFiles).isEmpty();
   }
 
   @Test
@@ -422,13 +422,12 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     var refresh = CompletableFuture.runAsync(() -> WorkspaceContextHolder.run(workspaceUri, () ->
       provider.handleConfigurationChangedEvent(
         new LanguageServerConfigurationChangedEvent(context.getLanguageServerConfiguration()))));
-    CompletableFuture<Void> stopping = null;
+    FutureTask<Void> stopping = null;
     try {
       assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
-      stopping = CompletableFuture.runAsync(context::stopBackgroundWork);
-      await().atMost(Duration.ofSeconds(10)).until(context::isBackgroundWorkStopped);
-      assertThat(stopping).failsWithin(200, TimeUnit.MILLISECONDS)
-        .withThrowableOfType(java.util.concurrent.TimeoutException.class);
+      stopping = new FutureTask<>(context::stopBackgroundWork, null);
+      var stopThread = Thread.ofPlatform().start(stopping);
+      awaitWorkspaceDrain(workspaceDrainLock(), stopThread, stopping);
     } finally {
       release.countDown();
       var stoppingToAwait = stopping;
@@ -633,24 +632,38 @@ class ServerContextTest extends AbstractServerContextAwareTest {
       entered.countDown();
       awaitWithinTestTimeout(release);
     }));
-    assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+    FutureTask<Void> stopping = null;
+    try {
+      assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
 
-    // when
-    var stop = CompletableFuture.runAsync(context::stopBackgroundWork);
-
-    // then — остановка объявлена сразу, но ждёт конца идущей работы
-    await().atMost(Duration.ofSeconds(10)).until(context::isBackgroundWorkStopped);
-    assertThat(stop).failsWithin(300, TimeUnit.MILLISECONDS)
-      .withThrowableOfType(java.util.concurrent.TimeoutException.class);
-
-    release.countDown();
-    stop.get(10, TimeUnit.SECONDS);
-    work.get(10, TimeUnit.SECONDS);
+      stopping = new FutureTask<>(context::stopBackgroundWork, null);
+      var stopThread = Thread.ofPlatform().start(stopping);
+      awaitWorkspaceDrain(workspaceDrainLock(), stopThread, stopping);
+    } finally {
+      release.countDown();
+      awaitPopulationAndStop(work, stopping);
+    }
 
     // и новая работа уже не начинается
     var started = new boolean[1];
     assertThat(context.runBackgroundWork(() -> started[0] = true)).isFalse();
     assertThat(started[0]).isFalse();
+  }
+
+  @Test
+  void finishingPreparationSkipsSecondRebindAfterStop() {
+    initServerContext();
+    var preparing = spy(context);
+    preparing.beginPreparation();
+    doAnswer(invocation -> {
+      preparing.requestBackgroundWorkStop();
+      return null;
+    }).when(preparing).refreshDocumentsCreatedWhilePreparing();
+
+    preparing.finishPreparation();
+    preparing.awaitPreparation();
+
+    verify(preparing).refreshDocumentsCreatedWhilePreparing();
   }
 
   private ReentrantReadWriteLock workspaceDrainLock() {

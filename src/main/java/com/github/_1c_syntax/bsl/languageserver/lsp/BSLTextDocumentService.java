@@ -735,8 +735,14 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
           return false;
         }
 
-        WorkspaceContextHolder.run(serverContext.getWorkspaceUri(), () -> {
+        try (var workspace = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
           var documentContext = serverContext.addDocument(uri);
+          serverContext.openDocument(documentContext, textDocumentItem.getText(), textDocumentItem.getVersion());
+          // Удаление дождётся допуска и очистит проигравшую попытку открытия.
+          if (serverContext.isBackgroundWorkStopped()) {
+            return false;
+          }
+
           documentExecutors.computeIfAbsent(new DocumentKey(serverContext, uri), key ->
             new DocumentChangeExecutor(
               documentContext,
@@ -746,13 +752,11 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
             )
           );
 
-          serverContext.openDocument(documentContext, textDocumentItem.getText(), textDocumentItem.getVersion());
-
           if (configuration.getDiagnosticsOptions().getComputeTrigger() != ComputeTrigger.NEVER) {
             validate(documentContext);
           }
-        });
-        return true;
+          return true;
+        }
       } finally {
         lock.unlock();
       }
@@ -805,7 +809,11 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
       return;
     }
     var documentContext = maybeDocument.get();
+    var serverContext = documentContext.getServerContext();
+    serverContext.runBackgroundWork(() -> closeDocument(documentContext));
+  }
 
+  private void closeDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
     var serverContext = documentContext.getServerContext();
 
@@ -1133,9 +1141,13 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
       version
     );
 
-    if (!serverContext.isBackgroundWorkStopped()
-      && configuration.getDiagnosticsOptions().getComputeTrigger() == ComputeTrigger.ONTYPE) {
-      validate(documentContext);
+    try {
+      if (!serverContext.isBackgroundWorkStopped()
+        && configuration.getDiagnosticsOptions().getComputeTrigger() == ComputeTrigger.ONTYPE) {
+        validate(documentContext);
+      }
+    } catch (RuntimeException e) {
+      LOGGER.error("Error refreshing diagnostics for document {} at version {}", documentContext.getUri(), version, e);
     }
   }
 

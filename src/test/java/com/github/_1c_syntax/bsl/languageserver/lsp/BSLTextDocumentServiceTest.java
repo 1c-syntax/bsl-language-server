@@ -23,11 +23,13 @@ package com.github._1c_syntax.bsl.languageserver.lsp;
 
 import com.github._1c_syntax.bsl.languageserver.completion.CompletionData;
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
+import com.github._1c_syntax.bsl.languageserver.configuration.diagnostics.ComputeTrigger;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentState;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentAddedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClosedEvent;
 import com.github._1c_syntax.bsl.languageserver.events.WorkspaceRemovedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
@@ -357,6 +359,55 @@ class BSLTextDocumentServiceTest {
   }
 
   @Test
+  void didOpenRetriesWhenRetirementStartsBeforeTheAddEventIsIndexed() {
+    var item = new TextDocumentItem("untitled:OpenDuringRetirement", "bsl", 1, "Перем Буфер;");
+    var uri = Absolute.uri(item.getUri());
+    var retiring = serverContextProvider.resolveContextForDocument(uri);
+    var folder = new WorkspaceFolder(retiring.getWorkspaceUri().toString(), "test-workspace");
+    var entered = new CompletableFuture<Void>();
+    var release = new CompletableFuture<Void>();
+    var listener = new SmartApplicationListener() {
+      @Override
+      public boolean supportsEventType(Class<? extends ApplicationEvent> eventType) {
+        return ServerContextDocumentAddedEvent.class.isAssignableFrom(eventType);
+      }
+
+      @Override
+      public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+      }
+
+      @Override
+      public void onApplicationEvent(ApplicationEvent event) {
+        if (event instanceof ServerContextDocumentAddedEvent added && added.getSource() == retiring
+          && uri.equals(added.getUri())) {
+          entered.complete(null);
+          release.orTimeout(10, TimeUnit.SECONDS).join();
+        }
+      }
+    };
+    applicationContext.addApplicationListener(listener);
+    try {
+      var opening = CompletableFuture.runAsync(() -> textDocumentService.didOpen(new DidOpenTextDocumentParams(item)));
+      assertThat(entered).succeedsWithin(Duration.ofSeconds(10));
+      var removal = CompletableFuture.runAsync(() -> serverContextProvider.removeWorkspaceKeepingFallback(folder));
+      await().atMost(Duration.ofSeconds(10)).until(retiring::isBackgroundWorkStopped);
+      release.complete(null);
+
+      assertThat(opening).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(removal).succeedsWithin(Duration.ofSeconds(10));
+      var reopened = serverContextProvider.getDocumentUnsafe(item.getUri()).orElseThrow();
+      assertThat(reopened.getServerContext().getWorkspaceUri()).isEqualTo(ServerContextProvider.DEFAULT_WORKSPACE_URI);
+      assertThat(reopened.getContent()).isEqualTo(item.getText());
+      assertThat(reopened.getVersion()).isEqualTo(item.getVersion());
+      assertThat(retiring.getDocuments()).isEmpty();
+    } finally {
+      release.complete(null);
+      applicationContext.removeApplicationListener(listener);
+    }
+  }
+
+  @Test
   void didOpenRetriesInFallbackWhenWorkspaceStopsDuringLockWait() throws IOException {
     var item = getTextDocumentItem();
     var uri = Absolute.uri(item.getUri());
@@ -562,6 +613,60 @@ class BSLTextDocumentServiceTest {
 
     await().atMost(Duration.ofSeconds(2))
       .untilAsserted(() -> assertThat(documentContext.getContent()).doesNotStartWith(textDocumentItem.getText().substring(0, 5)));
+  }
+
+  @Test
+  void didCloseLeavesTheOpenedDocumentForRetirementIfAdmissionIsRejected() throws IOException {
+    var item = getTextDocumentItem();
+    textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+    var document = serverContextProvider.getDocumentUnsafe(item.getUri()).orElseThrow();
+    var retiring = document.getServerContext();
+    retiring.stopBackgroundWork();
+
+    textDocumentService.didClose(new DidCloseTextDocumentParams(new TextDocumentIdentifier(item.getUri())));
+
+    assertThat(retiring.isDocumentOpened(document)).isTrue();
+  }
+
+  @Test
+  void workspaceRetirementWaitsForAnAdmittedDidClose() throws IOException {
+    var item = getTextDocumentItem();
+    textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+    var document = serverContextProvider.getDocumentUnsafe(item.getUri()).orElseThrow();
+    var retiring = document.getServerContext();
+    var folder = new WorkspaceFolder(retiring.getWorkspaceUri().toString(), "test-workspace");
+    var entered = new CompletableFuture<Void>();
+    var release = new CompletableFuture<Void>();
+    var listener = new SmartApplicationListener() {
+      @Override
+      public boolean supportsEventType(Class<? extends ApplicationEvent> eventType) {
+        return ServerContextDocumentClosedEvent.class.isAssignableFrom(eventType);
+      }
+
+      @Override
+      public void onApplicationEvent(ApplicationEvent event) {
+        if (event.getSource() == retiring) {
+          entered.complete(null);
+          release.orTimeout(10, TimeUnit.SECONDS).join();
+        }
+      }
+    };
+    applicationContext.addApplicationListener(listener);
+    try {
+      var closing = CompletableFuture.runAsync(() -> textDocumentService.didClose(
+        new DidCloseTextDocumentParams(new TextDocumentIdentifier(item.getUri()))));
+      assertThat(entered).succeedsWithin(Duration.ofSeconds(10));
+      var removal = CompletableFuture.runAsync(() -> serverContextProvider.removeWorkspaceKeepingFallback(folder));
+      await().atMost(Duration.ofSeconds(10)).until(retiring::isBackgroundWorkStopped);
+      await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2)).until(() -> !removal.isDone());
+      release.complete(null);
+      assertThat(closing).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(removal).succeedsWithin(Duration.ofSeconds(10));
+      assertThat(retiring.getDocuments()).isEmpty();
+    } finally {
+      release.complete(null);
+      applicationContext.removeApplicationListener(listener);
+    }
   }
 
   @Test
@@ -959,6 +1064,38 @@ class BSLTextDocumentServiceTest {
         .isNotNull()
         .startsWith("// fresh change marker")
     );
+  }
+
+  @Test
+  void requestSeesAppliedChangeWhenOnTypeDiagnosticsFail() throws IOException {
+    var item = getTextDocumentItem();
+    textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+    when(clientCapabilitiesHolder.getCapabilities()).thenReturn(Optional.of(new ClientCapabilities()));
+    textDocumentService.handleInitializeEvent(null);
+
+    var uri = Absolute.uri(item.getUri());
+    var document = serverContextProvider.getDocument(uri).orElseThrow();
+    var serverContext = document.getServerContext();
+    WorkspaceContextHolder.run(serverContext.getWorkspaceUri(), () ->
+      serverContext.getLanguageServerConfiguration().getDiagnosticsOptions().setComputeTrigger(ComputeTrigger.ONTYPE));
+
+    var updatedContent = "// changed\n";
+    var changed = new CompletableFuture<String>();
+    doAnswer(invocation -> {
+      changed.complete(document.getContent());
+      throw new IllegalStateException("diagnostic refresh failed");
+    }).when(diagnosticProvider).computeAndPublishDiagnostics(document);
+
+    var change = new DidChangeTextDocumentParams();
+    change.setTextDocument(new VersionedTextDocumentIdentifier(item.getUri(), 2));
+    change.setContentChanges(List.of(new TextDocumentContentChangeEvent(updatedContent)));
+    textDocumentService.didChange(change);
+
+    assertThat(changed).succeedsWithin(Duration.ofSeconds(10)).isEqualTo(updatedContent);
+    var request = textDocumentService.foldingRange(new FoldingRangeRequestParams(
+      new TextDocumentIdentifier(item.getUri())));
+    assertThat(request).succeedsWithin(Duration.ofSeconds(5));
+    assertThat(document.getVersion()).isEqualTo(2);
   }
 
   @Test

@@ -45,7 +45,7 @@ final class WorkspaceBackgroundWork {
   }
 
   boolean run(Runnable work) {
-    return withAdmission(work, runnable -> {
+    return withAdmission(work, (Runnable runnable) -> {
       runnable.run();
       return true;
     }, () -> false);

@@ -177,7 +177,7 @@ public class ServerContext {
     }
     // Документ, заведённый, пока перепривязывались прочие, остался в очереди, если узнал о
     // подготовке до её конца; узнавший после перепривязал себя сам (createDocumentContext).
-    refreshDocumentsCreatedWhilePreparing();
+    runBackgroundWork(this::refreshDocumentsCreatedWhilePreparing);
   }
 
   /**

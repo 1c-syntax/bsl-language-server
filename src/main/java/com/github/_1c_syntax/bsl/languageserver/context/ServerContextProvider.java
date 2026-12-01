@@ -244,7 +244,8 @@ public class ServerContextProvider {
       registerDefaultWorkspace();
     }
 
-    // Новые внешние документы сразу направляются в оставшуюся рабочую область.
+    // Контекст для новых открытий уже зарегистрирован. Запрещаем допуск до смены маршрута.
+    removed.requestBackgroundWorkStop();
     repointPrimaryBeforeRemoval(uri);
     // Пока рабочая область на месте: фоновая работа может искать её в этой карте.
     removed.stopBackgroundWork();
@@ -337,7 +338,7 @@ public class ServerContextProvider {
       var context = Optional.ofNullable(documentIndex.get(documentUri))
         .filter(indexed -> !indexed.isBackgroundWorkStopped())
         .or(() -> findWorkspaceForDocument(documentUri, true))
-        .or(() -> Optional.ofNullable(primary).filter(fallback -> !fallback.isBackgroundWorkStopped()));
+        .or(() -> findOpenFallback(primary));
       if (context.isEmpty()) {
         var currentPrimaryUri = primaryWorkspaceUri.get();
         var currentPrimary = currentPrimaryUri == null ? null : contexts.get(currentPrimaryUri);
@@ -348,10 +349,28 @@ public class ServerContextProvider {
       }
 
       var target = context.get();
-      if (target.callBackgroundWork(() -> open.test(target), () -> false)) {
+      if (Boolean.TRUE.equals(target.callBackgroundWork(() -> open.test(target), () -> false))) {
         return;
       }
     }
+  }
+
+  private Optional<ServerContext> findOpenFallback(@Nullable ServerContext primary) {
+    if (primary == null) {
+      return Optional.empty();
+    }
+    if (!primary.isBackgroundWorkStopped()) {
+      return Optional.of(primary);
+    }
+
+    // Между остановкой прежнего главного и сменой маршрута замена уже зарегистрирована.
+    return contexts.entrySet().stream()
+      .filter(entry -> !DEFAULT_WORKSPACE_URI.equals(entry.getKey()))
+      .map(Map.Entry::getValue)
+      .filter(context -> !context.isBackgroundWorkStopped())
+      .findFirst()
+      .or(() -> Optional.ofNullable(contexts.get(DEFAULT_WORKSPACE_URI))
+        .filter(context -> !context.isBackgroundWorkStopped()));
   }
 
   /**

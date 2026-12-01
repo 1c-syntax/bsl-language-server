@@ -37,6 +37,7 @@ import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -56,6 +57,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ServerContextProviderLifecycleTest {
 
@@ -200,6 +202,45 @@ class ServerContextProviderLifecycleTest {
       });
 
       assertThat(opened.get()).isSameAs(remaining);
+    } finally {
+      provider.clear();
+    }
+  }
+
+  @Test
+  void opensInFallbackWhileStoppedPrimaryHasNotYetBeenRepointed(@TempDir Path root) {
+    var retiring = mock(ServerContext.class);
+    var fallback = mock(ServerContext.class);
+    var beans = new StaticListableBeanFactory();
+    beans.addBean("serverContext", retiring);
+    var provider = new ServerContextProvider(beans.getBeanProvider(ServerContext.class),
+      mock(LanguageServerConfiguration.class), mock(WorkspaceBeanScope.class));
+    var uri = Absolute.uri(root.toUri());
+    var folder = new WorkspaceFolder(uri.toString(), "retiring");
+    provider.addWorkspace(folder);
+    beans.addBean("serverContext", fallback);
+    var stopped = new AtomicBoolean();
+    when(retiring.isBackgroundWorkStopped()).thenAnswer(ignored -> stopped.get());
+    doAnswer(invocation -> invocation.<Supplier<Boolean>>getArgument(0).get())
+      .when(fallback).callBackgroundWork(any(), any());
+    doAnswer(invocation -> {
+      assertThat(provider.getPrimaryContext()).isSameAs(retiring);
+      assertThat(provider.getAllContexts()).containsEntry(ServerContextProvider.DEFAULT_WORKSPACE_URI, fallback);
+      stopped.set(true);
+
+      var opened = new AtomicReference<ServerContext>();
+      CompletableFuture.runAsync(() -> provider.runDocumentOpen(URI.create("untitled:DuringStop"), target -> {
+        opened.set(target);
+        return true;
+      })).get(5, TimeUnit.SECONDS);
+      assertThat(opened.get()).isSameAs(fallback);
+      return null;
+    }).when(retiring).requestBackgroundWorkStop();
+
+    try {
+      provider.removeWorkspaceKeepingFallback(folder);
+      verify(retiring).requestBackgroundWorkStop();
+      assertThat(provider.getPrimaryContext()).isSameAs(fallback);
     } finally {
       provider.clear();
     }
