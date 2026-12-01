@@ -817,45 +817,8 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     var uri = documentContext.getUri();
     var serverContext = documentContext.getServerContext();
 
-    // Remove and shutdown the executor for this document, waiting for all pending changes
-    var docExecutor = documentExecutors.remove(new DocumentKey(serverContext, uri));
-    if (docExecutor != null) {
-      docExecutor.shutdown();
-      try {
-        // Wait for all queued changes to complete (with timeout to avoid hanging)
-        if (!docExecutor.awaitTermination(AWAIT_CLOSE, TimeUnit.SECONDS)) {
-          docExecutor.shutdownNow();
-          // Must wait for worker thread to finish even after shutdownNow,
-          // because finally block in worker may still be executing flushPendingChanges
-          boolean terminated = docExecutor.awaitTermination(AWAIT_FORCE_TERMINATION, TimeUnit.SECONDS);
-          if (!terminated) {
-            LOGGER.warn(
-              "Document executor for URI {} did not terminate within the additional timeout after shutdownNow()",
-              uri
-            );
-          }
-        }
-      } catch (InterruptedException e) {
-        docExecutor.shutdownNow();
-        // Wait briefly for worker to finish after interrupt
-        try {
-          boolean terminated = docExecutor.awaitTermination(AWAIT_FORCE_TERMINATION, TimeUnit.SECONDS);
-          if (!terminated) {
-            LOGGER.warn(
-              "Document executor for URI {} did not terminate within {} seconds after interrupt during document close",
-              uri,
-              AWAIT_FORCE_TERMINATION
-            );
-          }
-        } catch (InterruptedException ignored) {
-          LOGGER.warn(
-            "Interrupted again while waiting for document executor for URI {} to terminate after shutdownNow",
-            uri
-          );
-        }
-        Thread.currentThread().interrupt();
-      }
-    }
+    // Обработчик правок может ждать блокировку записи документа.
+    shutdownDocumentExecutor(new DocumentKey(serverContext, uri));
 
     // didClose приходит с потока диспетчеризации LSP4J, на котором workspace-контекст
     // не установлен, — выставляем его явно (как в didOpen), чтобы workspace-scoped
@@ -879,6 +842,50 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
 
     if (!clientSupportsPullDiagnostics) {
       diagnosticProvider.publishEmptyDiagnosticList(documentContext);
+    }
+  }
+
+  private void shutdownDocumentExecutor(DocumentKey key) {
+    var docExecutor = documentExecutors.remove(key);
+    if (docExecutor == null) {
+      return;
+    }
+
+    var uri = key.uri();
+    docExecutor.shutdown();
+    try {
+      // Wait for all queued changes to complete (with timeout to avoid hanging)
+      if (!docExecutor.awaitTermination(AWAIT_CLOSE, TimeUnit.SECONDS)) {
+        docExecutor.shutdownNow();
+        // Must wait for worker thread to finish even after shutdownNow,
+        // because finally block in worker may still be executing flushPendingChanges
+        boolean terminated = docExecutor.awaitTermination(AWAIT_FORCE_TERMINATION, TimeUnit.SECONDS);
+        if (!terminated) {
+          LOGGER.warn(
+            "Document executor for URI {} did not terminate within the additional timeout after shutdownNow()",
+            uri
+          );
+        }
+      }
+    } catch (InterruptedException e) {
+      docExecutor.shutdownNow();
+      // Wait briefly for worker to finish after interrupt
+      try {
+        boolean terminated = docExecutor.awaitTermination(AWAIT_FORCE_TERMINATION, TimeUnit.SECONDS);
+        if (!terminated) {
+          LOGGER.warn(
+            "Document executor for URI {} did not terminate within {} seconds after interrupt during document close",
+            uri,
+            AWAIT_FORCE_TERMINATION
+          );
+        }
+      } catch (InterruptedException ignored) {
+        LOGGER.warn(
+          "Interrupted again while waiting for document executor for URI {} to terminate after shutdownNow",
+          uri
+        );
+      }
+      Thread.currentThread().interrupt();
     }
   }
 
