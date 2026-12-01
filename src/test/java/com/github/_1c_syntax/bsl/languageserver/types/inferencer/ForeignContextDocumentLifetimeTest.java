@@ -36,6 +36,7 @@ import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex;
 import com.github._1c_syntax.bsl.languageserver.types.index.SymbolTypeIndex;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.apache.commons.io.FileUtils;
@@ -46,6 +47,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +58,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Lock;
 import java.util.function.Consumer;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -69,8 +72,13 @@ class ForeignContextDocumentLifetimeTest extends AbstractServerContextAwareTest 
   private static final Path METADATA = Path.of("src/test/resources/metadata/commonModuleCalls");
   private static final String CALLER = """
     Процедура Вызов()
-      Результат = КлиентСерверныйМодуль.Проверка();
+      Результат = %s.Проверка();
     КонецПроцедуры
+    """;
+  private static final String NUMBER_CALLEE = """
+    Функция Проверка() Экспорт
+      Возврат 1;
+    КонецФункции
     """;
   private static final String CONTEXTUAL_CALLEE = """
     Функция Проверка() Экспорт
@@ -186,6 +194,149 @@ class ForeignContextDocumentLifetimeTest extends AbstractServerContextAwareTest 
   }
 
   @Test
+  void unloadedCalleeDoesNotResurrectExcludedDeclaration() throws Exception {
+    var documents = documents("""
+      #Если Сервер Тогда
+      Функция Проверка() Экспорт
+        Возврат 1;
+      КонецФункции
+      #КонецЕсли
+      """);
+
+    assertThat(indexedTypes(documents.callee())).containsExactly("Число");
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.THIN_CLIENT)).isEmpty();
+
+    assertCleared(documents.callee());
+    variableFlowAnalyzer.clear(documents.caller().getUri());
+    expressionTypeIndex.clear(documents.caller().getUri());
+
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.THIN_CLIENT))
+      .as("the explicitly excluded foreign declaration after releasing its AST").isEmpty();
+    assertThat(context.getDocumentState(documents.callee())).isEqualTo(DocumentState.WITHOUT_CONTENT);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ExecutionContext.class, names = {"EXTERNAL_CONNECTION", "THICK_CLIENT_MANAGED"})
+  void unloadedCalleeKeepsModuleProfileExclusions(ExecutionContext mode) throws Exception {
+    context.getLanguageServerConfiguration().setSupportThickClientFileMode(true);
+    var module = mode == ExecutionContext.EXTERNAL_CONNECTION ? "КлиентСерверныйМодуль" : "СерверныйМодуль";
+    var documents = documents(NUMBER_CALLEE, module, "ОбщегоНазначения");
+    assertThat(indexedTypes(documents.callee())).containsExactly("Число");
+    assertThat(typesAtCall(documents.caller(), mode)).isEmpty();
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.THICK_CLIENT_MANAGED_FILE)).containsExactly("Число");
+
+    assertCleared(documents.callee());
+    variableFlowAnalyzer.clear(documents.caller().getUri());
+    expressionTypeIndex.clear(documents.caller().getUri());
+
+    assertThat(typesAtCall(documents.caller(), mode)).isEmpty();
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.SERVER)).containsExactly("Число");
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.THICK_CLIENT_MANAGED_FILE)).containsExactly("Число");
+    assertThat(context.getDocumentState(documents.callee())).isEqualTo(DocumentState.WITHOUT_CONTENT);
+  }
+
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void documentedTypeDoesNotOverrideConfirmedExclusion(boolean unloaded) throws Exception {
+    var documents = documents("""
+      // Возвращаемое значение:
+      // Число - результат.
+      Функция Проверка() Экспорт
+        Возврат 1;
+      КонецФункции
+      """, "СерверныйМодуль", "ОбщегоНазначения");
+    assertThat(indexedTypes(documents.callee())).containsExactly("Число");
+    if (unloaded) {
+      assertCleared(documents.callee());
+    }
+
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.EXTERNAL_CONNECTION)).isEmpty();
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.SERVER)).containsExactly("Число");
+  }
+
+  @Test
+  void unloadedCalleeKeepsPermittedServerTransition() throws Exception {
+    var documents = documents("""
+      #Если Сервер Тогда
+      Функция Проверка() Экспорт
+        Возврат 1;
+      КонецФункции
+      #КонецЕсли
+      """, "СерверныйМодульВызовСервера", "ОбщегоНазначения");
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.THIN_CLIENT)).containsExactly("Число");
+
+    assertCleared(documents.callee());
+    variableFlowAnalyzer.clear(documents.caller().getUri());
+    expressionTypeIndex.clear(documents.caller().getUri());
+
+    assertThat(typesAtCall(documents.caller(), ExecutionContext.THIN_CLIENT)).containsExactly("Число");
+    assertThat(context.getDocumentState(documents.callee())).isEqualTo(DocumentState.WITHOUT_CONTENT);
+  }
+
+  @Test
+  void busyUnloadedCalleeDoesNotCacheAnUnverifiedApproximation() throws Exception {
+    var documents = documents(NUMBER_CALLEE, "СерверныйМодуль", "ОбщегоНазначения");
+    assertCleared(documents.callee());
+    var target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var previousPopulation = ReflectionTestUtils.getField(target, "workspacePopulated");
+    ReflectionTestUtils.setField(target, "workspacePopulated", true);
+    try {
+      var lock = context.getDocumentLock(documents.callee().getUri()).writeLock();
+      var uri = context.getWorkspaceUri();
+
+      try (var reader = Executors.newSingleThreadExecutor()) {
+        lock.lock();
+        try {
+          var result = reader.submit(() -> WorkspaceContextHolder.call(uri,
+            () -> typesAtCall(documents.caller(), ExecutionContext.EXTERNAL_CONNECTION)));
+          assertThat(result.get(5, SECONDS)).containsExactly("Число");
+        } finally {
+          lock.unlock();
+        }
+      }
+
+      assertThat(typesAtCall(documents.caller(), ExecutionContext.EXTERNAL_CONNECTION)).isEmpty();
+      assertThat(context.getDocumentState(documents.callee())).isEqualTo(DocumentState.WITHOUT_CONTENT);
+    } finally {
+      ReflectionTestUtils.setField(target, "workspacePopulated", previousPopulation);
+    }
+  }
+
+  @Test
+  void busyRetainedSymbolsReturnAnIncompleteApproximation() throws Exception {
+    var documents = documents(NUMBER_CALLEE, "СерверныйМодуль", "ОбщегоНазначения");
+    var method = documents.callee().getSymbolTree().getMethodSymbol("Проверка").orElseThrow();
+    assertCleared(documents.callee());
+
+    var target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var lock = (Lock) ReflectionTestUtils.getField(documents.callee(), "computeLock");
+    var uri = context.getWorkspaceUri();
+    var mode = ExecutionContext.EXTERNAL_CONNECTION;
+
+    try (var reader = Executors.newSingleThreadExecutor()) {
+      lock.lock();
+      try {
+        var result = reader.submit(() -> WorkspaceContextHolder.call(uri, () -> {
+          var inference = new InferenceContext(documents.caller(), mode);
+          TypeSet returned = ReflectionTestUtils.invokeMethod(target, "methodReturnType", method, inference);
+          assertThat(inference.sawMissing()).isTrue();
+          return returned;
+        }));
+        assertThat(result.get(5, SECONDS).refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+      } finally {
+        lock.unlock();
+      }
+    }
+
+    var inference = new InferenceContext(documents.caller(), mode);
+    TypeSet returned = ReflectionTestUtils.invokeMethod(target, "methodReturnType", method, inference);
+    assertThat(returned.refs()).isEmpty();
+    assertThat(inference.sawMissing()).isFalse();
+    assertThat(context.getDocumentState(documents.callee())).isEqualTo(DocumentState.WITHOUT_CONTENT);
+  }
+
+  @Test
   void sameDocumentCallsStillNarrowByCompilationContext() {
     var documents = documents(CONTEXTUAL_CALLEE + """
       Процедура Вызов()
@@ -199,10 +350,14 @@ class ForeignContextDocumentLifetimeTest extends AbstractServerContextAwareTest 
   }
 
   private Documents documents(String calleeSource) {
+    return documents(calleeSource, "КлиентСерверныйМодуль", "КлиентскийМодуль");
+  }
+
+  private Documents documents(String calleeSource, String calleeModule, String callerModule) {
     var callee = TestUtils.getDocumentContext(
-      workspace.resolve("CommonModules/КлиентСерверныйМодуль/Ext/Module.bsl").toUri(), calleeSource, context);
+      workspace.resolve("CommonModules/" + calleeModule + "/Ext/Module.bsl").toUri(), calleeSource, context);
     var caller = TestUtils.getDocumentContext(
-      workspace.resolve("CommonModules/КлиентскийМодуль/Ext/Module.bsl").toUri(), CALLER, context);
+      workspace.resolve("CommonModules/" + callerModule + "/Ext/Module.bsl").toUri(), CALLER.formatted(calleeModule), context);
     var method = callee.getSymbolTree().getMethodSymbol("Проверка").orElseThrow();
     typeService.inferReturnTypes(method);
 
