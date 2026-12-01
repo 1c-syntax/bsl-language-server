@@ -40,6 +40,7 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.Variable
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceResolver;
+import com.github._1c_syntax.bsl.languageserver.references.ReferenceTargetUnavailableException;
 import com.github._1c_syntax.bsl.languageserver.references.model.OccurrenceType;
 import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
 import com.github._1c_syntax.bsl.languageserver.types.CommentTypeResolver;
@@ -384,6 +385,11 @@ public class ExpressionTypeInferencer {
         inferredExpressionTypeIndex.put(uri, cacheKey, result, ctx.dependencies, revision);
       }
       return result;
+    } catch (ReferenceTargetUnavailableException e) {
+      LOGGER.trace("Indexed reference target temporarily unavailable while inferring {}", uri, e);
+      ctx.noteMissingData();
+      markContextSensitive(ctx);
+      return TypeSet.EMPTY;
     } finally {
       ctx.depth--;
     }

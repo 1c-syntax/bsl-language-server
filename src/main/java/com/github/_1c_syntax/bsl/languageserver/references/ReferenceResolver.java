@@ -82,11 +82,12 @@ public class ReferenceResolver {
   }
 
   /**
-   * Найти только цель с тем же порядком поисковиков, что у терминальной ссылки.
+   * Найти цель для вывода типов с тем же порядком поисковиков, что у терминальной ссылки.
    *
    * @param uri URI документа.
    * @param terminal терминал обращения.
    * @return первый найденный символ.
+   * @throws ReferenceTargetUnavailableException если индексированная цель временно недоступна.
    */
   public Optional<Symbol> findTargetSymbol(URI uri, TerminalNode terminal) {
     for (var finder : finders) {

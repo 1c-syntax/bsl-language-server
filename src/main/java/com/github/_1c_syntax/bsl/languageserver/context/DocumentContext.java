@@ -196,6 +196,22 @@ public class DocumentContext implements Comparable<DocumentContext> {
   }
 
   /**
+   * Прочитать дерево под блокировкой, не дожидаясь перестроения документа в другом потоке.
+   *
+   * @return дерево либо пустой результат, если блокировка занята.
+   */
+  public Optional<SymbolTree> tryGetSymbolTree() {
+    if (!computeLock.tryLock()) {
+      return Optional.empty();
+    }
+    try {
+      return Optional.of(symbolTree.get());
+    } finally {
+      computeLock.unlock();
+    }
+  }
+
+  /**
    * Дерево символов, не дожидаясь идущего перестроения документа: пока оно идёт, отдаётся
    * дерево прежнего содержимого.
    * <p>
