@@ -37,25 +37,90 @@ import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ServerContextProviderLifecycleTest {
+
+  @Test
+  void shutdownSignalsEveryWorkspaceBeforeWaitingForTheFirst(@TempDir Path root) throws Exception {
+    var firstWork = new WorkspaceBackgroundWork();
+    var secondWork = new WorkspaceBackgroundWork();
+    var waitingForWorkspace = new CountDownLatch(1);
+    var first = contextWithBackgroundWork(firstWork, waitingForWorkspace);
+    var second = contextWithBackgroundWork(secondWork, waitingForWorkspace);
+    var beans = new StaticListableBeanFactory();
+    beans.addBean("serverContext", first);
+    var provider = new ServerContextProvider(beans.getBeanProvider(ServerContext.class),
+      mock(LanguageServerConfiguration.class), mock(WorkspaceBeanScope.class));
+    provider.addWorkspace(Absolute.uri(root.resolve("first").toUri()));
+    beans.addBean("serverContext", second);
+    provider.addWorkspace(Absolute.uri(root.resolve("second").toUri()));
+
+    var started = new CountDownLatch(2);
+    var releaseWorkers = new CountDownLatch(1);
+    Runnable work = () -> {
+      started.countDown();
+      await().atMost(Duration.ofSeconds(5)).until(() -> releaseWorkers.getCount() == 0);
+    };
+    try (var executor = Executors.newFixedThreadPool(3)) {
+      var firstTask = executor.submit(() -> firstWork.run(work));
+      var secondTask = executor.submit(() -> secondWork.run(work));
+      try {
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        var shutdown = executor.submit(provider::clear);
+        try {
+          assertThat(waitingForWorkspace.await(5, TimeUnit.SECONDS)).isTrue();
+          assertThat(firstWork.isStopped()).isTrue();
+          assertThat(secondWork.isStopped()).isTrue();
+          assertThat(shutdown.isDone()).isFalse();
+        } finally {
+          releaseWorkers.countDown();
+          shutdown.get(5, TimeUnit.SECONDS);
+        }
+        assertThat(firstTask.get(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(secondTask.get(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(provider.getAllContexts()).isEmpty();
+      } finally {
+        releaseWorkers.countDown();
+        provider.clear();
+      }
+    }
+  }
+
+  private static ServerContext contextWithBackgroundWork(WorkspaceBackgroundWork work, CountDownLatch waiting) {
+    var context = mock(ServerContext.class);
+    doAnswer(invocation -> {
+      work.requestStop();
+      return null;
+    }).when(context).requestBackgroundWorkStop();
+    doAnswer(invocation -> {
+      work.requestStop();
+      waiting.countDown();
+      work.stop();
+      return null;
+    }).when(context).stopBackgroundWork();
+    return context;
+  }
 
   /** Новые внешние документы выбирают оставшийся контекст, пока старый ещё завершает подготовку. */
   @ParameterizedTest
@@ -99,6 +164,85 @@ class ServerContextProviderLifecycleTest {
     } finally {
       WorkspaceContextHolder.unregisterWorkspace(removedUri);
       WorkspaceContextHolder.unregisterWorkspace(remainingUri);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void opensAnUntitledDocumentWhenThePrimaryRetiresDuringSelection(boolean sameUri, @TempDir Path root) {
+    var retired = mock(ServerContext.class);
+    var remaining = mock(ServerContext.class);
+    var beans = new StaticListableBeanFactory();
+    beans.addBean("serverContext", retired);
+    var provider = new ServerContextProvider(beans.getBeanProvider(ServerContext.class),
+      mock(LanguageServerConfiguration.class), mock(WorkspaceBeanScope.class));
+    var retiredUri = Absolute.uri(root.resolve("retired").toUri());
+    var remainingUri = Absolute.uri(root.resolve("remaining").toUri());
+    var formerPrimary = new WorkspaceFolder(retiredUri.toString(), "retired");
+    provider.addWorkspace(formerPrimary);
+    beans.addBean("serverContext", remaining);
+    if (!sameUri) {
+      provider.addWorkspace(remainingUri);
+    }
+
+    doAnswer(invocation -> {
+      provider.removeWorkspace(formerPrimary);
+      if (sameUri) {
+        provider.addWorkspace(formerPrimary);
+      }
+      return true;
+    }).when(retired).isBackgroundWorkStopped();
+    doAnswer(invocation -> invocation.<Supplier<Boolean>>getArgument(0).get())
+      .when(remaining).callBackgroundWork(any(), any());
+    var opened = new AtomicReference<ServerContext>();
+    try {
+      provider.runDocumentOpen(URI.create("untitled:DuringPrimaryChange"), target -> {
+        opened.set(target);
+        return true;
+      });
+
+      assertThat(opened.get()).isSameAs(remaining);
+    } finally {
+      provider.clear();
+    }
+  }
+
+  @Test
+  void opensInFallbackWhileStoppedPrimaryHasNotYetBeenRepointed(@TempDir Path root) {
+    var retiring = mock(ServerContext.class);
+    var fallback = mock(ServerContext.class);
+    var beans = new StaticListableBeanFactory();
+    beans.addBean("serverContext", retiring);
+    var provider = new ServerContextProvider(beans.getBeanProvider(ServerContext.class),
+      mock(LanguageServerConfiguration.class), mock(WorkspaceBeanScope.class));
+    var uri = Absolute.uri(root.toUri());
+    var folder = new WorkspaceFolder(uri.toString(), "retiring");
+    provider.addWorkspace(folder);
+    beans.addBean("serverContext", fallback);
+    var stopped = new AtomicBoolean();
+    when(retiring.isBackgroundWorkStopped()).thenAnswer(ignored -> stopped.get());
+    doAnswer(invocation -> invocation.<Supplier<Boolean>>getArgument(0).get())
+      .when(fallback).callBackgroundWork(any(), any());
+    doAnswer(invocation -> {
+      assertThat(provider.getPrimaryContext()).isSameAs(retiring);
+      assertThat(provider.getAllContexts()).containsEntry(ServerContextProvider.DEFAULT_WORKSPACE_URI, fallback);
+      stopped.set(true);
+
+      var opened = new AtomicReference<ServerContext>();
+      CompletableFuture.runAsync(() -> provider.runDocumentOpen(URI.create("untitled:DuringStop"), target -> {
+        opened.set(target);
+        return true;
+      })).get(5, TimeUnit.SECONDS);
+      assertThat(opened.get()).isSameAs(fallback);
+      return null;
+    }).when(retiring).requestBackgroundWorkStop();
+
+    try {
+      provider.removeWorkspaceKeepingFallback(folder);
+      verify(retiring).requestBackgroundWorkStop();
+      assertThat(provider.getPrimaryContext()).isSameAs(fallback);
+    } finally {
+      provider.clear();
     }
   }
 

@@ -30,6 +30,7 @@ import com.github._1c_syntax.bsl.languageserver.events.WorkspaceAddedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceBeanScope;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.utils.Absolute;
+import com.google.common.base.Equivalence;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.jspecify.annotations.Nullable;
@@ -44,9 +45,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 /**
  * Провайдер контекстов сервера для мульти-workspace окружения.
@@ -210,17 +213,52 @@ public class ServerContextProvider {
 
   /**
    * Удалить workspace folder и очистить ее контекст сервера.
+   * <p>
+   * Фоновая работа над рабочей областью — наполнение и то, что идёт по его окончании, —
+   * сначала останавливается, и удаление дожидается её конца
+   * ({@link ServerContext#stopBackgroundWork()}).
    *
    * @param workspaceFolder информация о workspace folder
    */
   public synchronized void removeWorkspace(WorkspaceFolder workspaceFolder) {
+    removeWorkspace(workspaceFolder, false);
+  }
+
+  /**
+   * Удалить рабочую папку по уведомлению LSP, сохранив контекст для одиночных файлов.
+   *
+   * @param workspaceFolder удаляемая рабочая папка
+   */
+  public synchronized void removeWorkspaceKeepingFallback(WorkspaceFolder workspaceFolder) {
+    removeWorkspace(workspaceFolder, true);
+  }
+
+  private void removeWorkspace(WorkspaceFolder workspaceFolder, boolean keepFallback) {
+    var uri = Absolute.uri(workspaceFolder.getUri());
+    var removed = contexts.get(uri);
+    if (removed == null) {
+      return;
+    }
+
+    if (keepFallback && !DEFAULT_WORKSPACE_URI.equals(uri) && contexts.size() == 1) {
+      registerDefaultWorkspace();
+    }
+
+    // Контекст для новых открытий уже зарегистрирован. Запрещаем допуск до смены маршрута.
+    removed.requestBackgroundWorkStop();
+    repointPrimaryBeforeRemoval(uri);
+    // Пока рабочая область на месте: фоновая работа может искать её в этой карте.
+    removed.stopBackgroundWork();
+    removeStoppedWorkspace(workspaceFolder);
+  }
+
+  /** Удалить остановленную область, сохраняя её контекст для уведомления об удалении. */
+  private void removeStoppedWorkspace(WorkspaceFolder workspaceFolder) {
     var uri = Absolute.uri(workspaceFolder.getUri());
     var preparing = contexts.get(uri);
     if (preparing == null) {
       return;
     }
-    // Новые untitled-буферы и внешние файлы не должны попасть в контекст, который скоро очистится.
-    repointPrimaryBeforeRemoval(uri);
     // Обработчик подготовки ищет контекст в этой карте, чтобы завершить её.
     // Сохраняем контекст и его бины до конца подготовки, даже если обработчик ещё не запущен.
     preparing.awaitPreparation();
@@ -274,14 +312,65 @@ public class ServerContextProvider {
       return Optional.of(indexed);
     }
 
-    // Fall back to URI-based lookup for new documents
-    // URI is already normalized by caller
+    return findWorkspaceForDocument(documentUri, false);
+  }
+
+  private Optional<ServerContext> findWorkspaceForDocument(URI documentUri, boolean onlyActive) {
     var documentUriString = documentUri.toString();
 
-    return contexts.keySet().stream()
-      .filter(workspaceUri -> documentUriString.startsWith(workspaceUri.toString()))
+    return contexts.entrySet().stream()
+      .filter(entry -> documentUriString.startsWith(entry.getKey().toString()))
+      .map(Map.Entry::getValue)
+      .filter(context -> !onlyActive || !context.isBackgroundWorkStopped())
+      .findFirst();
+  }
+
+  /**
+   * Открыть документ в работающей области и удержать её до завершения открытия.
+   *
+   * @param documentUri нормализованный URI документа
+   * @param open открытие в выбранном контексте, возвращает false для повторного выбора
+   */
+  public void runDocumentOpen(URI documentUri, Predicate<ServerContext> open) {
+    while (true) {
+      var primaryUri = primaryWorkspaceUri.get();
+      var primary = primaryUri == null ? null : contexts.get(primaryUri);
+      var context = Optional.ofNullable(documentIndex.get(documentUri))
+        .filter(indexed -> !indexed.isBackgroundWorkStopped())
+        .or(() -> findWorkspaceForDocument(documentUri, true))
+        .or(() -> findOpenFallback(primary));
+      if (context.isEmpty()) {
+        var currentPrimaryUri = primaryWorkspaceUri.get();
+        var currentPrimary = currentPrimaryUri == null ? null : contexts.get(currentPrimaryUri);
+        if (Objects.equals(primaryUri, currentPrimaryUri) && Equivalence.identity().equivalent(primary, currentPrimary)) {
+          return;
+        }
+        continue;
+      }
+
+      var target = context.get();
+      if (Boolean.TRUE.equals(target.callBackgroundWork(() -> open.test(target), () -> false))) {
+        return;
+      }
+    }
+  }
+
+  private Optional<ServerContext> findOpenFallback(@Nullable ServerContext primary) {
+    if (primary == null) {
+      return Optional.empty();
+    }
+    if (!primary.isBackgroundWorkStopped()) {
+      return Optional.of(primary);
+    }
+
+    // Между остановкой прежнего главного и сменой маршрута замена уже зарегистрирована.
+    return contexts.entrySet().stream()
+      .filter(entry -> !DEFAULT_WORKSPACE_URI.equals(entry.getKey()))
+      .map(Map.Entry::getValue)
+      .filter(context -> !context.isBackgroundWorkStopped())
       .findFirst()
-      .map(contexts::get);
+      .or(() -> Optional.ofNullable(contexts.get(DEFAULT_WORKSPACE_URI))
+        .filter(context -> !context.isBackgroundWorkStopped()));
   }
 
   /**
@@ -412,6 +501,7 @@ public class ServerContextProvider {
    * Очистить все workspaces.
    */
   public synchronized void clear() {
+    contexts.values().forEach(ServerContext::requestBackgroundWorkStop);
     new ArrayList<>(contexts.keySet()).forEach(uri ->
       removeWorkspace(new WorkspaceFolder(uri.toString(), uri.toString()))
     );
@@ -426,7 +516,8 @@ public class ServerContextProvider {
    */
   @EventListener
   public void onDocumentAdded(ServerContextDocumentAddedEvent event) {
-    documentIndex.put(event.getUri(), event.getSource());
+    var source = event.getSource();
+    documentIndex.compute(event.getUri(), (uri, owner) -> source.isBackgroundWorkStopped() ? owner : source);
   }
 
   /**
@@ -435,7 +526,7 @@ public class ServerContextProvider {
    */
   @EventListener
   public void onDocumentRemoved(ServerContextDocumentRemovedEvent event) {
-    documentIndex.remove(event.getUri());
+    documentIndex.remove(event.getUri(), event.getSource());
   }
 
   /**
