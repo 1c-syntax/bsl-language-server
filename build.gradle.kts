@@ -175,7 +175,7 @@ dependencies {
 
     // test utils
     testImplementation("com.github.hazendaz.jmockit:jmockit:2.3.0")
-    testImplementation("org.awaitility:awaitility:4.3.0")
+    testImplementation("org.awaitility:awaitility:4.4.0")
 
     // архитектурные тесты (проверка конвенций именования/аннотаций/зависимостей)
     testImplementation("com.tngtech.archunit:archunit-junit6:1.5.1")
