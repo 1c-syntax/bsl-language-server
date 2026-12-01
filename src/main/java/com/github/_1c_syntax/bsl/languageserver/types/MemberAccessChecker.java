@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
@@ -107,7 +108,10 @@ public class MemberAccessChecker {
     var globals = new GlobalMemberTargets(document, contextResolver, globalScopeProvider);
     var problems = new MemberAccessProblems(document, contextResolver);
     var analysis = new MemberAccessAnalysis(document, checks, contexts, contextResolver, typeService, globals, problems);
-    collector.accesses().forEach(analysis::checkAccess);
+    try (var localTargets = checks.contains(MemberAccessCheckKind.AVAILABILITY)
+      ? ReferenceIndex.openDiagnosticTargetLookups(document) : null) {
+      collector.accesses().forEach(analysis::checkAccess);
+    }
     return problems.results();
   }
 

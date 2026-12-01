@@ -25,6 +25,8 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticM
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService.TypedMember;
 import com.github._1c_syntax.bsl.languageserver.types.model.AccessMode;
@@ -34,8 +36,10 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.eclipse.lsp4j.Diagnostic;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -87,6 +91,13 @@ import java.util.Optional;
 public class AssignToReadOnlyPropertyDiagnostic extends AbstractVisitorDiagnostic {
 
   private final TypeService typeService;
+
+  @Override
+  public List<Diagnostic> getDiagnostics(DocumentContext documentContext) {
+    try (var localTargets = ReferenceIndex.openDiagnosticTargetLookups(documentContext)) {
+      return super.getDiagnostics(documentContext);
+    }
+  }
 
   @Override
   public @Nullable ParseTree visitAssignment(BSLParser.AssignmentContext ctx) {

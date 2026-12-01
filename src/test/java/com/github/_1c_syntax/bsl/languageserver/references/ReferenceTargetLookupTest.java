@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.references;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ConstructorSymbol;
@@ -37,17 +38,23 @@ import com.github._1c_syntax.bsl.languageserver.references.model.SymbolOccurrenc
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.GenericInterner;
 import com.github._1c_syntax.utils.StringInterner;
+import org.antlr.v4.runtime.CommonToken;
+import org.antlr.v4.runtime.tree.TerminalNodeImpl;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.SymbolKind;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -80,6 +87,120 @@ class ReferenceTargetLookupTest {
     var from = mock(ModuleSymbol.class);
     when(from.getOwner()).thenReturn(document);
     when(tree.getSymbolAtPosition(any())).thenReturn(from);
+  }
+
+  @Test
+  void diagnosticTargetScopeRestoresTheOuterDocumentAfterFailure() {
+    when(document.getFileType()).thenReturn(FileType.BSL);
+    when(foreign.getFileType()).thenReturn(FileType.OS);
+    assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isFalse();
+
+    try (var outer = ReferenceIndex.openDiagnosticTargetLookups(document)) {
+      assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isTrue();
+      assertThatThrownBy(this::failInsideNestedDiagnosticScope)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("diagnostic failure");
+      assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isTrue();
+    }
+
+    assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isFalse();
+  }
+
+  private void failInsideNestedDiagnosticScope() {
+    try (var nested = ReferenceIndex.openDiagnosticTargetLookups(foreign)) {
+      assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(document)).isFalse();
+      assertThat(ReferenceIndex.diagnosticTargetLookupsEnabled(foreign)).isFalse();
+      throw new IllegalStateException("diagnostic failure");
+    }
+  }
+
+  @Test
+  void localTerminalBindingTracksOccurrencesTreeAndMetadataOwner() throws Exception {
+    var live = new LocationRepository();
+    var lookup = new ReferenceIndex(provider, mock(StringInterner.class), new GenericInterner<>(),
+      live, mock(SymbolOccurrenceRepository.class), self);
+    when(document.getUri()).thenReturn(uri);
+    when(server.getDocument("CommonModule.Test", ModuleType.CommonModule)).thenReturn(Optional.of(document));
+    var first = mock(MethodSymbol.class);
+    var second = mock(MethodSymbol.class);
+    var rebuilt = mock(MethodSymbol.class);
+    var external = mock(MethodSymbol.class);
+    when(first.getOwner()).thenReturn(document);
+    when(second.getOwner()).thenReturn(document);
+    when(rebuilt.getOwner()).thenReturn(document);
+    when(external.getOwner()).thenReturn(foreign);
+    when(external.isExport()).thenReturn(true);
+    when(tree.getMethodSymbol("First")).thenReturn(Optional.of(first));
+    when(tree.getMethodSymbol("Second")).thenReturn(Optional.of(second));
+    when(foreignTree.getMethodSymbol("Second")).thenReturn(Optional.of(external));
+    var token = new CommonToken(1, "call");
+    token.setLine(4);
+    token.setCharPositionInLine(2);
+    var terminal = new TerminalNodeImpl(token);
+
+    try (var scope = lookup.openLocalTargets(document)) {
+      assertThat(lookup.getTargetSymbol(uri, terminal)).isEmpty();
+      live.replaceOccurrences(uri, List.of(methodOccurrence("First")));
+      assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(first);
+      clearInvocations(document, tree);
+      assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(first);
+      verify(tree, never()).getMethodSymbol("First");
+      verify(document).getSymbolTree();
+      verify(document, never()).tryGetSymbolTree();
+      assertThat(lookup.openLocalTargets(document)).isNull();
+
+      token.setCharPositionInLine(9);
+      assertThat(lookup.getTargetSymbol(uri, terminal)).isEmpty();
+      token.setCharPositionInLine(2);
+      assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(first);
+
+      var checkingTree = new CountDownLatch(1);
+      var published = new CountDownLatch(1);
+      when(document.getSymbolTree()).thenAnswer(ignored -> {
+        checkingTree.countDown();
+        assertThat(published.await(5, SECONDS)).isTrue();
+        return tree;
+      });
+
+      try (var publisher = Executors.newSingleThreadExecutor()) {
+        var replacement = publisher.submit(() -> {
+          assertThat(checkingTree.await(5, SECONDS)).isTrue();
+          live.replaceOccurrences(uri, List.of(methodOccurrence("Second")));
+          published.countDown();
+          return null;
+        });
+
+        assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(second);
+        replacement.get(5, SECONDS);
+      }
+      var nextTree = mock(SymbolTree.class);
+      when(nextTree.getMethodSymbol("Second")).thenReturn(Optional.of(rebuilt));
+      when(document.getSymbolTree()).thenReturn(nextTree);
+      assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(rebuilt);
+
+      when(server.getDocument("CommonModule.Test", ModuleType.CommonModule)).thenReturn(Optional.of(foreign));
+      assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(external);
+      when(foreign.tryGetSymbolTree()).thenReturn(Optional.empty());
+      assertThatThrownBy(() -> lookup.getTargetSymbol(uri, terminal))
+        .isInstanceOf(ReferenceTargetUnavailableException.class);
+      var updatedForeignTree = mock(SymbolTree.class);
+      var updatedExternal = mock(MethodSymbol.class);
+      when(updatedExternal.getOwner()).thenReturn(foreign);
+      when(updatedExternal.isExport()).thenReturn(true);
+      when(updatedForeignTree.getMethodSymbol("Second")).thenReturn(Optional.of(updatedExternal));
+      when(foreign.tryGetSymbolTree()).thenReturn(Optional.of(updatedForeignTree));
+      assertThat(lookup.getTargetSymbol(uri, terminal)).containsSame(updatedExternal);
+      verify(foreign, never()).getSymbolTree();
+      verify(foreign, never()).getSymbolTreeNoLock();
+      live.delete(uri);
+      assertThat(lookup.getTargetSymbol(uri, terminal)).isEmpty();
+    }
+  }
+
+  private SymbolOccurrence methodOccurrence(String name) {
+    var target = Symbol.builder().mdoRef("CommonModule.Test").moduleType(ModuleType.CommonModule)
+      .scopeName("").symbolKind(SymbolKind.Method).symbolName(name).build();
+    return SymbolOccurrence.of(OccurrenceType.REFERENCE, target, uri, 3, 2, 3, 8);
   }
 
   @Test

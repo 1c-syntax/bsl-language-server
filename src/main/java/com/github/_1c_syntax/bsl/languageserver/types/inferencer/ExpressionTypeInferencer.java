@@ -247,7 +247,7 @@ public class ExpressionTypeInferencer {
       // declaredTypes получает только символ; значения параметров не зависят от режима запроса.
       ctx.flowSession.contextFreeDeclarations = true;
     }
-    try {
+    try (var localTargets = openLocalTargetsForDiagnostics(documentContext)) {
       if (workspacePopulated && executionContext == null && ast != null) {
         var cached = inferredExpressionTypeIndex.get(documentContext.getUri(), ast);
         if (cached != null) {
@@ -266,6 +266,11 @@ public class ExpressionTypeInferencer {
       LOGGER.error("Вывод типа выражения сорвался: {}", documentContext.getUri(), e);
       return TypeSet.EMPTY;
     }
+  }
+
+  private ReferenceIndex.@Nullable LocalTargetScope openLocalTargetsForDiagnostics(DocumentContext documentContext) {
+    return workspacePopulated && ReferenceIndex.diagnosticTargetLookupsEnabled(documentContext)
+      ? referenceIndex.openLocalTargets(documentContext) : null;
   }
 
   /** Только свежие внешние запросы; внутренний вывод не читает эти корневые результаты. */

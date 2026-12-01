@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.references.model;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import org.eclipse.lsp4j.Position;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -68,6 +69,34 @@ public class LocationRepository {
    * множествами на больших проектах доминировала в потреблении памяти индексом ссылок).
    */
   private final Map<URI, SymbolOccurrence[]> locations = new ConcurrentHashMap<>();
+
+  /** Снимок ненулевого набора вхождений, не открывающий массив для изменения. */
+  public static final class OccurrenceSnapshot {
+    private final URI uri;
+    private final SymbolOccurrence[] occurrences;
+
+    private OccurrenceSnapshot(URI uri, SymbolOccurrence[] occurrences) {
+      this.uri = uri;
+      this.occurrences = occurrences;
+    }
+  }
+
+  /**
+   * Зафиксировать опубликованный массив одного документа для проверки отложенного чтения.
+   * Отсутствие массива не даёт снимка: пустой индекс может исчезнуть и снова появиться.
+   *
+   * @param uri URI документа.
+   * @return текущий снимок либо {@code null} до публикации вхождений.
+   */
+  public @Nullable OccurrenceSnapshot occurrenceSnapshot(URI uri) {
+    var values = locations.get(uri);
+    return values == null ? null : new OccurrenceSnapshot(uri, values);
+  }
+
+  /** Проверить, что документ всё ещё использует этот неизменяемый массив. */
+  public boolean isCurrent(OccurrenceSnapshot snapshot) {
+    return locations.get(snapshot.uri) == snapshot.occurrences;
+  }
 
   /**
    * Получить все обращения к символам в указанном URI.

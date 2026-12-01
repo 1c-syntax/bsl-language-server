@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.references;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
@@ -29,28 +30,34 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.ModuleSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SymbolTree;
 import com.github._1c_syntax.bsl.languageserver.references.model.LocationRepository;
+import com.github._1c_syntax.bsl.languageserver.references.model.LocationRepository.OccurrenceSnapshot;
 import com.github._1c_syntax.bsl.languageserver.references.model.OccurrenceType;
 import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
 import com.github._1c_syntax.bsl.languageserver.references.model.Symbol;
 import com.github._1c_syntax.bsl.languageserver.references.model.SymbolOccurrence;
 import com.github._1c_syntax.bsl.languageserver.references.model.SymbolOccurrenceRepository;
+import com.github._1c_syntax.bsl.languageserver.utils.Positions;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.GenericInterner;
 import com.github._1c_syntax.utils.StringInterner;
 import lombok.RequiredArgsConstructor;
+import org.antlr.v4.runtime.tree.TerminalNode;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.SymbolKind;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -74,6 +81,7 @@ public class ReferenceIndex {
    * охватывающего метода либо пусто).
    */
   public static final String SELF_MEMBER_SCOPE = "$self";
+  private static final ThreadLocal<DocumentContext> DIAGNOSTIC_DOCUMENT = new ThreadLocal<>();
 
   private final ServerContextProvider serverContextProvider;
   private final StringInterner stringInterner;
@@ -81,6 +89,59 @@ public class ReferenceIndex {
   private final LocationRepository locationRepository;
   private final SymbolOccurrenceRepository symbolOccurrenceRepository;
   private final SelfMemberResolver selfMemberResolver;
+  private final ThreadLocal<LocalTargets> localTargets = new ThreadLocal<>();
+
+  /** Время жизни локальных привязок одного запроса вывода типов. */
+  public interface LocalTargetScope extends AutoCloseable {
+    @Override
+    void close();
+  }
+
+  /**
+   * Указать документ текущей диагностики, для которой вывод типов может переиспользовать привязки.
+   *
+   * @param document документ диагностики.
+   * @return область, восстанавливающая предыдущий документ после проверки.
+   */
+  public static LocalTargetScope openDiagnosticTargetLookups(DocumentContext document) {
+    var previous = DIAGNOSTIC_DOCUMENT.get();
+    DIAGNOSTIC_DOCUMENT.set(document);
+    return () -> {
+      if (previous == null) {
+        DIAGNOSTIC_DOCUMENT.remove();
+      } else {
+        DIAGNOSTIC_DOCUMENT.set(previous);
+      }
+    };
+  }
+
+  /**
+   * @param document владелец запроса вывода типов.
+   * @return разрешено ли переиспользование привязок для документа в текущей диагностике.
+   */
+  public static boolean diagnosticTargetLookupsEnabled(DocumentContext document) {
+    return DIAGNOSTIC_DOCUMENT.get() == document && document.getFileType() == FileType.BSL;
+  }
+
+  /**
+   * Переиспользовать привязки терминалов одного документа до конца запроса.
+   * Вложенный запрос сохраняет область открывшего её вызова.
+   *
+   * @param document документ, для которого начат запрос.
+   * @return область, которую нужно закрыть, либо {@code null} для вложенного запроса.
+   */
+  public @Nullable LocalTargetScope openLocalTargets(DocumentContext document) {
+    if (localTargets.get() != null) {
+      return null;
+    }
+    var targets = new LocalTargets(document);
+    localTargets.set(targets);
+    return () -> {
+      if (localTargets.get() == targets) {
+        localTargets.remove();
+      }
+    };
+  }
 
   /**
    * Получить ссылки на символ.
@@ -137,11 +198,94 @@ public class ReferenceIndex {
    */
   public Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> getTargetSymbol(
     URI uri, Position position) {
-    return locationRepository.findByPosition(uri, position).flatMap(this::targetSymbolOf);
+    return locationRepository.findByPosition(uri, position).flatMap(occurrence -> targetSymbolOf(occurrence, null));
+  }
+
+  /**
+   * Поиск цели для известного терминала с теми же правилами, что у позиционного поиска.
+   *
+   * @param uri URI документа.
+   * @param terminal терминал обращения.
+   * @return доступный символ, если он найден в индексе.
+   * @throws ReferenceTargetUnavailableException если блокировка дерева другого документа занята.
+   */
+  public Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> getTargetSymbol(
+    URI uri, @Nullable TerminalNode terminal) {
+    var cache = localTargets.get();
+    if (cache == null || terminal == null || !uri.equals(cache.document.getUri())) {
+      return getTargetSymbol(uri, Positions.create(terminal));
+    }
+
+    var token = terminal.getSymbol();
+    var line = token.getLine();
+    var column = token.getCharPositionInLine();
+    var snapshot = cache.snapshot;
+    var binding = cache.bindings.get(terminal);
+    if (snapshot != null && binding != null && binding.line() == line
+      && binding.column() == column && isCurrent(uri, cache.document, snapshot, binding)) {
+      return Optional.of(binding.target());
+    }
+    var current = currentOccurrenceSnapshot(uri, cache);
+    if (current == null) {
+      return getTargetSymbol(uri, Positions.create(terminal));
+    }
+
+    cache.bindings.remove(terminal);
+    return locationRepository.findByPosition(uri, Positions.create(line - 1, column)).flatMap(occurrence ->
+      targetSymbolOf(occurrence, (ResolvedTarget resolved) -> {
+        if (occurrence.uri().equals(uri) && resolved.target().getOwner() == cache.document
+          && cache.bindings.size() < LocalTargets.MAX_TERMINALS && locationRepository.isCurrent(current)) {
+          cache.bindings.put(terminal, new LocalBinding(resolved.entity(), resolved.tree(), resolved.target(),
+            line, column));
+        }
+      }));
+  }
+
+  private @Nullable OccurrenceSnapshot currentOccurrenceSnapshot(URI uri, LocalTargets cache) {
+    var snapshot = cache.snapshot;
+    if (snapshot == null || !locationRepository.isCurrent(snapshot)) {
+      snapshot = locationRepository.occurrenceSnapshot(uri);
+      cache.reset(snapshot);
+    }
+    return snapshot;
+  }
+
+  private boolean isCurrent(URI uri, DocumentContext owner, OccurrenceSnapshot snapshot, LocalBinding binding) {
+    var server = serverContextProvider.getServerContext(uri).orElse(null);
+    return server != null && server.getDocumentNoLock(uri) == owner
+      && sourceDocument(server, binding.entity()).orElse(null) == owner
+      && owner.getSymbolTree() == binding.tree()
+      && locationRepository.isCurrent(snapshot);
+  }
+
+  private static final class LocalTargets {
+    private static final int MAX_TERMINALS = 4096;
+    private final DocumentContext document;
+    // Привязка принадлежит конкретному узлу AST. Карта сравнивает ключи по идентичности.
+    @SuppressWarnings("java:S6411")
+    private final IdentityHashMap<TerminalNode, LocalBinding> bindings = new IdentityHashMap<>(0);
+    private @Nullable OccurrenceSnapshot snapshot;
+
+    // Область запроса создаётся вручную в openLocalTargets, без внедрения зависимостей Spring.
+    @SuppressWarnings("java:S6832")
+    private LocalTargets(DocumentContext document) {
+      this.document = document;
+    }
+
+    private void reset(@Nullable OccurrenceSnapshot current) {
+      bindings.clear();
+      snapshot = current;
+    }
+  }
+
+  private record LocalBinding(Symbol entity, SymbolTree tree, SourceDefinedSymbol target, int line, int column) {
+  }
+
+  private record ResolvedTarget(Symbol entity, SymbolTree tree, SourceDefinedSymbol target) {
   }
 
   private Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> targetSymbolOf(
-    SymbolOccurrence occurrence) {
+    SymbolOccurrence occurrence, @Nullable Consumer<ResolvedTarget> remember) {
     var server = serverContextProvider.getServerContext(occurrence.uri()).orElse(null);
     if (server == null) {
       return Optional.empty();
@@ -154,11 +298,27 @@ public class ReferenceIndex {
       return selfMemberResolver.resolveSelfMember(fromOwner, occurrence.symbol().symbolKind(),
         occurrence.symbol().symbolName());
     }
-    return getSourceDefinedSymbol(server, occurrence.symbol(),
-      document -> document == fromOwner ? document.getSymbolTree()
-        : document.tryGetSymbolTree().orElseThrow(ReferenceTargetUnavailableException::new))
-      .filter(target -> ReferenceAccessibility.isAccessible(fromOwner, target))
-      .map(target -> target);
+    return availableSourceTarget(server, fromOwner, occurrence.symbol(), remember);
+  }
+
+  private static Optional<com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol> availableSourceTarget(
+    ServerContext server, DocumentContext fromOwner, Symbol entity, @Nullable Consumer<ResolvedTarget> remember) {
+    var targetOwner = sourceDocument(server, entity).orElse(null);
+    if (targetOwner == null) {
+      return Optional.empty();
+    }
+    var ownTarget = targetOwner == fromOwner;
+    var tree = ownTarget ? targetOwner.getSymbolTree()
+      : targetOwner.tryGetSymbolTree().orElseThrow(ReferenceTargetUnavailableException::new);
+    var target = getSourceDefinedSymbol(tree, entity).orElse(null);
+    if (target == null || !ReferenceAccessibility.isAccessible(fromOwner, target)) {
+      return Optional.empty();
+    }
+    if (remember != null && ownTarget && target.getOwner() == fromOwner
+      && (entity.symbolKind() == SymbolKind.Method || entity.symbolKind() == SymbolKind.Variable)) {
+      remember.accept(new ResolvedTarget(entity, tree, target));
+    }
+    return Optional.of(target);
   }
 
   /**
@@ -519,29 +679,26 @@ public class ReferenceIndex {
 
   private static Optional<SourceDefinedSymbol> getSourceDefinedSymbol(ServerContext serverContext, Symbol symbolEntity,
                                                                       Function<DocumentContext, SymbolTree> treeReader) {
-    var mdoRef = symbolEntity.mdoRef();
-    var moduleType = symbolEntity.moduleType();
-    var symbolName = symbolEntity.symbolName();
+    return sourceDocument(serverContext, symbolEntity).map(treeReader)
+      .flatMap(tree -> getSourceDefinedSymbol(tree, symbolEntity));
+  }
 
-    var tree = serverContext.getDocument(mdoRef, moduleType).map(treeReader);
+  private static Optional<DocumentContext> sourceDocument(ServerContext serverContext, Symbol entity) {
+    return serverContext.getDocument(entity.mdoRef(), entity.moduleType());
+  }
 
-    if (symbolEntity.symbolKind() == SymbolKind.Variable) {
-      return tree
-        .flatMap(symbolTree -> symbolTree.getMethodSymbol(symbolEntity.scopeName())
-          // Из метода видны не все переменные модуля: созданная присваиванием в теле модуля
-          // живёт в нём одном.
-          .map(method -> symbolTree.getVariableSymbol(symbolName, method)
-            .or(() -> symbolTree.getModuleVariableVisibleFromMethods(symbolName)))
-          .orElseGet(() -> symbolTree.getVariableSymbol(symbolName, symbolTree.getModule())));
+  private static Optional<SourceDefinedSymbol> getSourceDefinedSymbol(SymbolTree tree, Symbol entity) {
+    var name = entity.symbolName();
+    if (entity.symbolKind() == SymbolKind.Variable) {
+      return tree.getMethodSymbol(entity.scopeName())
+        // Из метода видны не все переменные модуля: созданная присваиванием в теле модуля живёт в нём одном.
+        .map(method -> tree.getVariableSymbol(name, method).or(() -> tree.getModuleVariableVisibleFromMethods(name)))
+        .orElseGet(() -> tree.getVariableSymbol(name, tree.getModule())).map(target -> target);
     }
-
-    if (symbolEntity.symbolKind() == SymbolKind.Module) {
-      return tree
-        .map(SymbolTree::getModule);
+    if (entity.symbolKind() == SymbolKind.Module) {
+      return Optional.of(tree.getModule());
     }
-
-    return tree
-      .flatMap(symbolTree -> symbolTree.getMethodSymbol(symbolName));
+    return tree.getMethodSymbol(name).map(target -> target);
   }
 
   private static Optional<SourceDefinedSymbol> getFromSymbol(ServerContext serverContext,
