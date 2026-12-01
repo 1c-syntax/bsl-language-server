@@ -386,6 +386,7 @@ public class ExpressionTypeInferencer {
       }
       return result;
     } catch (ReferenceTargetUnavailableException e) {
+      LOGGER.trace("Indexed reference target temporarily unavailable while inferring {}", uri, e);
       ctx.noteMissingData();
       markContextSensitive(ctx);
       return TypeSet.EMPTY;
