@@ -289,10 +289,17 @@ public class SymbolTypeIndex {
   public record ReturnTypeInputs(MethodSymbol method, TypeSet declared, TypeSet inferred) {
     /**
      * @param other источники, прочитанные другим обращением.
-     * @return совпадают ли оба неизменяемых опубликованных значения по ссылкам.
+     * @return совпадают ли источники по ссылкам или по значению для одиночных типов без уточнений.
      */
     public boolean sameSources(ReturnTypeInputs other) {
-      return declared == other.declared && inferred == other.inferred;
+      return sameSource(declared, other.declared) && sameSource(inferred, other.inferred);
+    }
+
+    private static boolean sameSource(TypeSet source, TypeSet other) {
+      // У одиночного типа без уточнений равенство покрывает все исходные данные.
+      // Для других наборов важны также порядок типов и сами ленивые источники.
+      return source == other
+        || (source.size() <= 1 && !source.hasDecorations() && source.equals(other));
     }
 
     /** @return точный тип из этих источников по правилам объединения индекса. */

@@ -38,6 +38,7 @@ import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextH
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ComputedReturnTypes;
 import com.github._1c_syntax.bsl.languageserver.types.index.SymbolTypeIndex.ReturnTypeInputs;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.ExpressionTypeInferencer;
+import com.github._1c_syntax.bsl.languageserver.types.model.LazyTypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
@@ -216,19 +217,39 @@ class MethodReturnTypeIndexerTest {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void completesOnlyWhenAnInputOutsideTheCandidatesStillHasTheObservedType(boolean changed) {
+    var type = changed ? NUMBER : STRING;
+    var republished = TypeSet.of(type.refs());
+    assertThat(republished).isEqualTo(type).isNotSameAs(type);
+    assertCompletionAfterRepublishing(STRING, republished, !changed);
+  }
+
+  @Test
+  void equalLazyKeysWithDifferentResolversKeepTheConsumerProvisional() {
+    var array = new TypeRef(TypeKind.PLATFORM, "Массив");
+    var key = new Object();
+    var original = TypeSet.of(array).withLazyElement(array, new LazyTypeSet(key, () -> STRING));
+    var republished = TypeSet.of(array).withLazyElement(array, new LazyTypeSet(key, () -> NUMBER));
+    assertThat(original).isEqualTo(republished);
+    assertThat(original.getElementTypes(array)).isEqualTo(STRING);
+    assertThat(republished.getElementTypes(array)).isEqualTo(NUMBER);
+
+    assertCompletionAfterRepublishing(original, republished, false);
+  }
+
+  private void assertCompletionAfterRepublishing(TypeSet original, TypeSet republished, boolean complete) {
     var component = List.of(source.getUri(), consumer.getUri());
-    indexer.computeIfAbsent(sourceMethod, () -> new ComputedReturnTypes(STRING, Set.of(), true, null));
+    indexer.computeIfAbsent(sourceMethod, () -> new ComputedReturnTypes(original, Set.of(), true, null));
     var observed = symbolTypeIndex.returnTypeInputs(sourceMethod);
     indexer.computeIfAbsent(consumerMethod, () -> new ComputedReturnTypes(observed.types(),
       Set.of(sourceMethod), true, List.of(observed)));
 
     Map<?, ?> snapshot = ReflectionTestUtils.invokeMethod(indexer, "componentCandidates", component);
     assertThat(snapshot).hasSize(1);
-    indexer.computeIfAbsent(sourceMethod, () -> new ComputedReturnTypes(changed ? NUMBER : STRING, Set.of(), false));
+    indexer.computeIfAbsent(sourceMethod, () -> new ComputedReturnTypes(republished, Set.of(), false));
     ReflectionTestUtils.invokeMethod(indexer, "finalizeComponent", component, snapshot);
 
     assertThat(indexer.isIndexed(sourceMethod)).isTrue();
-    assertThat(indexer.isIndexed(consumerMethod)).isEqualTo(!changed);
+    assertThat(indexer.isIndexed(consumerMethod)).isEqualTo(complete);
   }
 
   @ParameterizedTest
