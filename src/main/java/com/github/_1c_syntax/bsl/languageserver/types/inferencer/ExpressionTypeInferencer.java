@@ -1644,7 +1644,9 @@ public class ExpressionTypeInferencer {
       ctx.inheritMissingInputs(refining);
       ctx.failed |= refining.failed;
       ctx.depthCut |= refining.depthCut;
-      if (refined.isEmpty() || refined.equals(current)) {
+      // recursiveKnot использует типы и уточнения приближения. Изменение только признака полноты
+      // не меняет вход следующего прохода, а наружу нужно вернуть результат уточнения.
+      if (refined.isEmpty() || refined.equals(current.withUnknownAlternative(refined.hasUnknownAlternative()))) {
         return refined.isEmpty() ? current : refined;
       }
       current = refined;

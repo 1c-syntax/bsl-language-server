@@ -184,6 +184,51 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
   }
 
   @Test
+  void checksOnlyProvenFieldTypesAfterRootNarrowing() {
+    var diagnostics = analyze("""
+      Процедура Проверка(Флаг, НеизвестныйТип, Путь)
+        Полный = Новый Структура("Поле", Новый HTMLWriter);
+        Частичный = ?(Флаг, Полный, НеизвестныйТип);
+        Если ТипЗнч(Частичный) = Тип("Структура") Тогда
+          Частичный.Поле.ОткрытьФайл(Путь);
+        КонецЕсли;
+        Если ТипЗнч(Полный) = Тип("Структура") Тогда
+          Полный.Поле.ОткрытьФайл(Путь);
+        КонецЕсли;
+      КонецПроцедуры
+      """);
+
+    assertRanges(diagnostics, Ranges.create(1, 35, 51), Ranges.create(7, 16, 27));
+  }
+
+  @Test
+  void checksOnlyProvenTypesOfFunctionReturns() {
+    var diagnostics = analyze("""
+      Функция СоздатьЗапись(Флаг, Значение)
+        Если Флаг Тогда
+          Возврат Новый HTMLWriter;
+        Иначе
+          Возврат Значение;
+        КонецЕсли;
+      КонецФункции
+      Функция СоздатьИлиПрервать(Флаг)
+        Если Флаг Тогда
+          Возврат Новый HTMLWriter;
+        Иначе
+          ВызватьИсключение "Нет писателя";
+        КонецЕсли;
+      КонецФункции
+
+      Процедура Проверка(Флаг, Значение, Путь)
+        СоздатьЗапись(Флаг, Значение).ОткрытьФайл(Путь);
+        СоздатьИлиПрервать(Флаг).ОткрытьФайл(Путь);
+      КонецПроцедуры
+      """);
+
+    assertRanges(diagnostics, Ranges.create(2, 12, 28), Ranges.create(9, 12, 28), Ranges.create(17, 27, 38));
+  }
+
+  @Test
   void needsTheMethodInPlatformMetadata() {
     var writer = typeRegistry.resolve("HTMLWriter").orElseThrow();
     typeRegistry.registerMemberSuppression(writer, List.of("ОткрытьФайл", "OpenFile"), FileType.BSL);

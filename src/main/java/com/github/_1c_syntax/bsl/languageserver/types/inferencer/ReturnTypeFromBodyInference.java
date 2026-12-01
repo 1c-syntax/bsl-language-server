@@ -132,14 +132,17 @@ public class ReturnTypeFromBodyInference {
       .map(indexedGraph::compiledFlow).orElse(null);
     var graph = indexedGraph.graph();
     var exitPoint = graph.getExitPoint();
-    var result = TypeSet.EMPTY;
+    TypeSet result = null;
     for (var edge : graph.incomingEdgesOf(exitPoint)) {
       if (compiled != null && !compiled.edges().contains(edge)) {
         continue;
       }
-      result = result.union(typesOfExit(graph.getEdgeSource(edge), expressionTypes));
+      var exitTypes = typesOfExit(graph.getEdgeSource(edge), expressionTypes);
+      if (exitTypes != null) {
+        result = result == null ? exitTypes : result.unionAlternatives(exitTypes);
+      }
     }
-    return result;
+    return result == null ? TypeSet.EMPTY : result;
   }
 
   /**
@@ -148,9 +151,9 @@ public class ReturnTypeFromBodyInference {
    * @param vertex          вершина, из которой ведёт ребро в вершину выхода.
    * @param expressionTypes расчёт типов выражения.
    * @return типы выражения возврата; {@code Неопределено} у достижимого конца тела;
-   *     {@link TypeSet#EMPTY} у выхода по исключению.
+   *     {@code null} у выхода по исключению.
    */
-  private static TypeSet typesOfExit(CfgVertex vertex, ExpressionTypes expressionTypes) {
+  private static @Nullable TypeSet typesOfExit(CfgVertex vertex, ExpressionTypes expressionTypes) {
     var last = lastStatementOf(vertex);
     if (last instanceof BSLParser.ReturnStatementContext returnStatement) {
       var expression = returnStatement.expression();
@@ -162,7 +165,7 @@ public class ReturnTypeFromBodyInference {
       return tree == null ? TypeSet.EMPTY : expressionTypes.of(tree);
     }
     if (last instanceof BSLParser.RaiseStatementContext) {
-      return TypeSet.EMPTY;
+      return null;
     }
     return TypeSet.of(UNDEFINED);
   }
