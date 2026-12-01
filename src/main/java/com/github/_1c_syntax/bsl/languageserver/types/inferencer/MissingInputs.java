@@ -81,38 +81,7 @@ final class MissingInputs {
     }
   }
 
-  static void inheritSnapshot(InferenceContext context, @Nullable List<ReturnTypeInputs> missing,
-                              boolean incompleteCell) {
-    if (missing == null || !missing.isEmpty() || incompleteCell) {
-      context.missingInputs().inherit(missing, incompleteCell);
-    }
-  }
-
-  /** Снимок недостающих входов сохраняет причину неполноты при повторном чтении результата. */
-  static @Nullable List<ReturnTypeInputs> snapshot(InferenceContext context) {
-    if (context.flowSession.cellsIncomplete()) {
-      return null;
-    }
-
-    var missing = context.existingMissingInputs();
-    if (missing == null) {
-      return List.of();
-    }
-
-    var methods = missing.methods;
+  @Nullable List<ReturnTypeInputs> snapshot() {
     return methods == null ? null : List.copyOf(methods.values());
-  }
-
-  /** Только перечисленные возвращаемые значения мешают завершению; null сохраняет прочую неполноту. */
-  static @Nullable List<ReturnTypeInputs> incompleteMethodReturns(InferenceContext context) {
-    if (!context.sawMissing() && !context.failed) {
-      return List.of();
-    }
-    if (context.hasIncompleteCellInput() || context.failed || context.depthCut || context.bodyInFlowCut) {
-      return null;
-    }
-
-    var methods = snapshot(context);
-    return methods == null || methods.isEmpty() ? null : methods;
   }
 }

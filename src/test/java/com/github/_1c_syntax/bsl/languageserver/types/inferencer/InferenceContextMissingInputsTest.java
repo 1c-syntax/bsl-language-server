@@ -48,11 +48,11 @@ class InferenceContextMissingInputsTest {
     parent.inheritMissingInputs(child);
 
     assertThat(parent.sawMissing()).isTrue();
-    assertThat(MissingInputs.incompleteMethodReturns(parent))
+    assertThat(ExpressionTypeInferencer.incompleteMethodReturns(parent))
       .extracting(ReturnTypeInputs::method).containsExactlyInAnyOrder(first, second);
     child.noteMissingData();
     parent.inheritMissingInputs(child);
-    assertThat(MissingInputs.incompleteMethodReturns(parent)).isNull();
+    assertThat(ExpressionTypeInferencer.incompleteMethodReturns(parent)).isNull();
   }
 
   @Test
@@ -67,7 +67,7 @@ class InferenceContextMissingInputsTest {
     parent.inheritMissingInputs(child);
 
     assertThat(parent.sawMissing()).isTrue();
-    assertThat(MissingInputs.incompleteMethodReturns(parent)).isNull();
+    assertThat(ExpressionTypeInferencer.incompleteMethodReturns(parent)).isNull();
   }
 
   @ParameterizedTest
@@ -82,7 +82,7 @@ class InferenceContextMissingInputsTest {
       default -> throw new IllegalArgumentException(reason);
     }
 
-    assertThat(MissingInputs.incompleteMethodReturns(inference)).isNull();
+    assertThat(ExpressionTypeInferencer.incompleteMethodReturns(inference)).isNull();
   }
 
   @Test
@@ -94,8 +94,8 @@ class InferenceContextMissingInputsTest {
     var fresh = inference.forRefinement();
 
     assertThat(fresh.sawMissing()).isFalse();
-    assertThat(MissingInputs.incompleteMethodReturns(fresh)).isEmpty();
-    assertThat(MissingInputs.incompleteMethodReturns(inference)).isNull();
+    assertThat(ExpressionTypeInferencer.incompleteMethodReturns(fresh)).isEmpty();
+    assertThat(ExpressionTypeInferencer.incompleteMethodReturns(inference)).isNull();
   }
 
   private static ReturnTypeInputs emptyInput(MethodSymbol method) {
