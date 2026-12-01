@@ -95,10 +95,10 @@ final class MemberAccessContexts {
       && platformContexts.computeIfAbsent(available, contextResolver::platformContexts).contains(context);
   }
 
-  /** И член, и его владелец явно доступны; неизвестных данных для этого недостаточно. */
+  /** Член и владелец явно доступны. Для локального поля достаточно явно доступного владельца. */
   boolean platformAvailable(TypedMember member, ExecutionContext context) {
     var owner = member.owner();
-    return owner != null && platformMemberAvailable(member, context)
+    return owner != null && (member.localField() || platformMemberAvailable(member, context))
       && typeContexts.computeIfAbsent(owner, value -> contextResolver.typeContexts(documentContext, value))
         .map(contexts -> contexts.contains(context)).orElse(false);
   }

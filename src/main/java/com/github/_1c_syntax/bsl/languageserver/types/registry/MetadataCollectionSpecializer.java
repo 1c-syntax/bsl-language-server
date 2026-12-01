@@ -528,6 +528,10 @@ public class MetadataCollectionSpecializer {
     }
     MemberSource source = () ->
       buildGroupCollectionMembers(typeRegistry, baseRef, elementTypeRef, capturedMdos);
+    typeRegistry.indexGeneratedMemberNames(baseRef, () -> capturedMdos.stream()
+      .map(MD::getName)
+      .filter(name -> !name.isBlank())
+      .map(BilingualString::of));
     typeRegistry.registerMemberSource(specRef, source, FileType.BSL);
     return specRef;
   }
@@ -792,6 +796,7 @@ public class MetadataCollectionSpecializer {
     var capturedBase = baseRef;
     var capturedElement = elementRef;
     var capturedChildren = children;
+    typeRegistry.indexGeneratedMemberNames(baseRef, () -> capturedChildren.stream().map(ChildName::name));
     typeRegistry.registerMemberSource(perCollRef,
       () -> buildPerOwnerCollectionMembers(typeRegistry, capturedBase, capturedElement,
         capturedChildren, ownerSuffix),

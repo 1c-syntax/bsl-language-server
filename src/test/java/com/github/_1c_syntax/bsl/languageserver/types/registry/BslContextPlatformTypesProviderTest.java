@@ -139,7 +139,8 @@ class BslContextPlatformTypesProviderTest {
         .methods(List.of()).events(List.of()).constructors(List.of()).build();
       var provider = reversed ? providerOf(group, managed, ordinary, form) : providerOf(form, ordinary, managed, group);
 
-      var types = new BslContextPlatformTypesProvider(holderOf(provider)).getTypes();
+      var pack = new BslContextPlatformTypesProvider(holderOf(provider));
+      var types = pack.getTypes();
 
       assertThat(types).extracting(TypePackProvider.TypeDecl::qualifiedName)
         .containsExactlyInAnyOrder("Controls", "FormItems", "ГруппаФормы", "Форма");
@@ -156,6 +157,30 @@ class BslContextPlatformTypesProviderTest {
         .findFirst().orElseThrow();
       assertThat(formType.members()).singleElement().satisfies(member ->
         assertThat(member.returnTypes().refs()).extracting(ref -> ref.qualifiedName()).containsExactly("Controls"));
+
+      var registry = new TypeRegistry(List.of(pack), mock(MemberMetadataIndex.class), new DefinedTypesIndex());
+      registry.bootstrap();
+
+      assertThat(registry.resolveDocumentedHomonyms("элементыформы")).hasValueSatisfying(homonyms ->
+        assertThat(homonyms.refs()).extracting(TypeRef::qualifiedName).containsExactly("Controls", "FormItems"));
+      assertThat(registry.resolveDocumentedHomonyms("Controls")).isEmpty();
+      assertThat(registry.resolveSet("Controls").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly("Controls");
+      assertThat(registry.resolveDocumentedHomonyms("FormItems")).isEmpty();
+      assertThat(registry.resolveSet("FormItems").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly("FormItems");
+      assertThat(registry.resolveSet("ЭлементыФормы").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly(reversed ? "Controls" : "FormItems");
+
+      var configurationType = registry.registerConfigurationType("СправочникСсылка.Значение");
+      registry.registerConfigurationTypeAlias("ЭлементыФормы", configurationType);
+      assertThat(registry.resolveDocumentedHomonyms("ЭлементыФормы")).isEmpty();
+      assertThat(registry.resolveSet("ЭлементыФормы").refs()).containsExactly(configurationType);
+
+      registry.registerDefinedType("ЭлементыФормы", List.of("Controls"));
+      assertThat(registry.resolveDocumentedHomonyms("ЭлементыФормы")).isEmpty();
+      assertThat(registry.resolveSet("ЭлементыФормы").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly("Controls");
     }
   }
 

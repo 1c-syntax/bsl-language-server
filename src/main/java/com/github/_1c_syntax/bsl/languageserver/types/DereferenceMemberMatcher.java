@@ -214,7 +214,7 @@ public class DereferenceMemberMatcher {
       var fieldTypes = !field.types().isEmpty() ? field.types() : TypeSet.of(TypeRef.UNKNOWN);
       sink.add(new TypedMember(owner,
         MemberDescriptor.property(entry.getKey(), fieldTypes, field.description()),
-        ctx.range(), ctx.argCount(), ctx.argTypes()));
+        ctx.range(), ctx.argCount(), ctx.argTypes(), true));
     }
   }
 

@@ -199,7 +199,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     private final Map<VariableSymbol, TypeSet> cells = new IdentityHashMap<>(0);
 
     /** Переменные, ячейки которых в этом выводе типов уже посчитаны. */
-    private final Set<VariableSymbol> cellsDone = Collections.newSetFromMap(new IdentityHashMap<>(0));
+    private @Nullable Set<VariableSymbol> cellsDone;
 
     /** Ячейки с неполными входами, оставленные предыдущими проходами этой сессии. */
     private @Nullable Set<VariableSymbol> incompleteCellInputs;
@@ -247,6 +247,17 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       cellRead.run();
     }
 
+    private Set<VariableSymbol> completedCells() {
+      return cellsDone == null ? Collections.emptySet() : cellsDone;
+    }
+
+    private boolean markCellDone(VariableSymbol variable) {
+      if (cellsDone == null) {
+        cellsDone = Collections.newSetFromMap(new IdentityHashMap<>(0));
+      }
+      return cellsDone.add(variable);
+    }
+
     private boolean hasIncompleteCellInputs(VariableSymbol variable) {
       return incompleteCellInputs != null && incompleteCellInputs.contains(variable);
     }
@@ -277,7 +288,8 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         return false;
       }
       prepare.accept(pending);
-      if (pending.removeIf(variable -> settled.containsKey(variable) && cellsDone.remove(variable))) {
+      var done = cellsDone;
+      if (done != null && pending.removeIf(variable -> settled.containsKey(variable) && done.remove(variable))) {
         cellsChanged.run();
       }
       return pending.isEmpty();
@@ -731,7 +743,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     if (inputs.session().cellsComputing) {
       var read = variablesOf(documentContext, body, layoutOf(documentContext, body), inputs).readModuleVariables();
       shared.removeIf(variable -> variable.getKind() == VariableKind.MODULE
-        && !inputs.session().cellsDone.contains(variable) && !read.contains(variable));
+        && !inputs.session().completedCells().contains(variable) && !read.contains(variable));
     }
     ensureCellsFor(documentContext, shared, inputs, null);
   }
@@ -753,7 +765,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     var settled = cellsOf(documentContext, inputs.executionContext());
     var pending = new ArrayList<VariableSymbol>(shared.size());
     for (var variable : shared) {
-      if (!settled.containsKey(variable) && session.cellsDone.add(variable)) {
+      if (!settled.containsKey(variable) && session.markCellDone(variable)) {
         pending.add(variable);
       }
     }
@@ -1188,7 +1200,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     ensureCells(documentContext, body, inputs);
     var variables = variablesOf(documentContext, body, layout, inputs);
     if (inputs.session().cellsComputing) {
-      variables = variables.forCells(inputs.session().cellsDone);
+      variables = variables.forCells(inputs.session().completedCells());
     }
     return computeFacts(documentContext, body, layout, inputs, variables);
   }
