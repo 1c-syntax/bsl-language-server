@@ -27,6 +27,7 @@ import com.github._1c_syntax.bsl.languageserver.types.TypeService.TypedMember;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -74,6 +75,43 @@ class MemberAccessUnavailableMetadataHbkTest extends AbstractDiagnosticTest<Memb
     assertThat(managed).isNotEqualTo(registry.resolve("Controls").orElseThrow());
     assertThat(targets).extracting(TypedMember::owner).containsExactly(managed);
     assertThat(getDiagnostics(document)).as("targets=%s", owners).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"ЭлементыФормы, false", "FormItems, false", "Controls, true"})
+  void availabilityOfDocumentedFormFieldUsesItsOwner(String type, boolean unavailable) {
+    initServerContext(ROOT);
+    var access = "  Результат = Значение.Список;";
+    var document = TestUtils.getDocumentContext(
+      ROOT.resolve("Documents/Документ1/Forms/ФормаДокумента/Ext/Form/Module.bsl").toUri(),
+      """
+        // Параметры:
+        //   Значение - %s - где:
+        //     * Список - ТаблицаФормы - .
+        &НаКлиенте
+        Процедура Проверка(Значение)
+        %s
+        КонецПроцедуры
+        """.formatted(type, access), context);
+    enableThinClient();
+
+    var member = "Список";
+    var start = access.indexOf(member);
+    var targets = types.membersAt(document, new Position(5, start));
+    var expectedOwners = type.equals("ЭлементыФормы")
+      ? new String[]{"Controls", "FormItems"}
+      : new String[]{type};
+    assertThat(targets).allMatch(TypedMember::localField)
+      .extracting(target -> target.owner().qualifiedName()).containsExactlyInAnyOrder(expectedOwners);
+    if (unavailable) {
+      assertThat(getDiagnostics(document)).singleElement().satisfies(problem -> {
+        assertThat(problem.getRange()).isEqualTo(new Range(new Position(5, start),
+          new Position(5, start + member.length())));
+        assertThat(problem.getMessage().getLeft()).contains("\"" + member + "\"");
+      });
+    } else {
+      assertThat(getDiagnostics(document)).isEmpty();
+    }
   }
 
   @ParameterizedTest

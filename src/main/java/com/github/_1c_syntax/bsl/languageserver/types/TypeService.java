@@ -1229,14 +1229,21 @@ public class TypeService implements SelfMemberClassifier {
    *                    для type-aware подбора перегрузки сигнатуры
    *                    ({@link com.github._1c_syntax.bsl.languageserver.types.util.SignatureSelection#pickIndexByTypes}).
    *                    Пустой список для не-вызова или если типы не удалось проинферить.
+   * @param localField  поле, известное из структуры типов получателя
    */
   public record TypedMember(
     @Nullable TypeRef owner,
     MemberDescriptor descriptor,
     Range range,
     int callArgCount,
-    List<TypeSet> argTypes
+    List<TypeSet> argTypes,
+    boolean localField
   ) {
+    public TypedMember(@Nullable TypeRef owner, MemberDescriptor descriptor, Range range, int callArgCount,
+                       List<TypeSet> argTypes) {
+      this(owner, descriptor, range, callArgCount, argTypes, false);
+    }
+
     public TypedMember(@Nullable TypeRef owner, MemberDescriptor descriptor, Range range, int callArgCount) {
       this(owner, descriptor, range, callArgCount, List.of());
     }
