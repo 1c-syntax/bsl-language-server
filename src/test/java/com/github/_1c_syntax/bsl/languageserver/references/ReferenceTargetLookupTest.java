@@ -75,7 +75,6 @@ class ReferenceTargetLookupTest {
     when(provider.getServerContext(uri)).thenReturn(Optional.of(server));
     when(server.getDocumentNoLock(uri)).thenReturn(document);
     when(document.getSymbolTree()).thenReturn(tree);
-    when(document.tryGetSymbolTree()).thenReturn(Optional.of(tree));
     when(foreign.getSymbolTree()).thenReturn(foreignTree);
     when(foreign.tryGetSymbolTree()).thenReturn(Optional.of(foreignTree));
     var from = mock(ModuleSymbol.class);
@@ -135,6 +134,15 @@ class ReferenceTargetLookupTest {
       lock.unlock();
     }
     assertThat(target.tryGetSymbolTree()).containsSame(target.getSymbolTree());
+  }
+
+  @Test
+  void localTargetReadsTheTreeUnderItsLock() {
+    var target = method(false, false);
+
+    assertThat(index.getTargetSymbol(uri, position)).containsSame(target);
+    verify(document).getSymbolTree();
+    verify(document, never()).tryGetSymbolTree();
   }
 
   @Test
