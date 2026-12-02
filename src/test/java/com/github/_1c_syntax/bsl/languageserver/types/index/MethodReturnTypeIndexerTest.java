@@ -962,6 +962,30 @@ class MethodReturnTypeIndexerTest {
     verify(inferencer, never()).computeReturnTypes(ring.methods()[0]);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void recomputeOnlyMethodsOfTheCurrentDocumentInAMixedBatch(boolean readable) {
+    var replacement = document(source.getUri().toString());
+    var currentMethod = method(replacement, true);
+    indexer.computeIfAbsent(sourceMethod, () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(), true));
+    indexer.clear(source.getUri());
+    indexer.computeIfAbsent(currentMethod, () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(), true));
+    returns(sourceMethod, STRING);
+    returns(currentMethod, NUMBER);
+
+    var serverContext = serverContextOf(replacement);
+    if (!readable) {
+      trackLoading(serverContext, replacement);
+    }
+    clearInvocations(inferencer);
+
+    indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
+
+    verify(inferencer, never()).computeReturnTypes(sourceMethod);
+    verify(inferencer).computeReturnTypes(currentMethod);
+    assertThat(symbolTypeIndex.getReturnTypes(currentMethod)).isEqualTo(NUMBER);
+  }
+
   @Test
   void cycleTooLargeToHoldReparsesOnlyDocumentsThatMayChange() {
     // given: девять документов по кругу — больше, чем проход держит разобранными разом, —

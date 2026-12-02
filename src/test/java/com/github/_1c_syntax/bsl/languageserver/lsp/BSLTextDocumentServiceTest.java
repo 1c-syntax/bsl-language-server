@@ -29,6 +29,7 @@ import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClosedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentRemovedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.jsonrpc.DiagnosticParams;
 import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
@@ -125,6 +126,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -419,6 +421,67 @@ class BSLTextDocumentServiceTest {
       .havingCause()
       .isInstanceOfSatisfying(ResponseErrorException.class, e ->
         assertThat(e.getResponseError().getCode()).isEqualTo(ResponseErrorCode.ContentModified.getValue()));
+  }
+
+  @Test
+  void requestWaitingForChangeFailsAsContentModifiedIfDocumentIsReplaced() throws IOException {
+    var item = getTextDocumentItem();
+    textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+    var uri = Absolute.uri(item.getUri());
+    var original = serverContextProvider.getDocument(uri).orElseThrow();
+    var context = original.getServerContext();
+    var lock = (ReentrantReadWriteLock) context.getDocumentLock(uri);
+    CompletableFuture<?> request;
+
+    lock.writeLock().lock();
+    try {
+      var change = new DidChangeTextDocumentParams();
+      change.setTextDocument(new VersionedTextDocumentIdentifier(item.getUri(), item.getVersion() + 1));
+      change.setContentChanges(List.of(new TextDocumentContentChangeEvent("// discarded change\n")));
+      textDocumentService.didChange(change);
+      await().atMost(Duration.ofSeconds(10)).until(lock::hasQueuedThreads);
+
+      request = textDocumentService.foldingRange(new FoldingRangeRequestParams(getTextDocumentIdentifier()));
+      WorkspaceContextHolder.run(context.getWorkspaceUri(), () -> {
+        context.closeDocument(original);
+        context.removeDocument(uri);
+      });
+      textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+      assertThat(context.getDocumentNoLock(uri)).isNotNull().isNotSameAs(original);
+    } finally {
+      lock.writeLock().unlock();
+    }
+
+    assertThat(request)
+      .failsWithin(Duration.ofSeconds(10))
+      .withThrowableOfType(ExecutionException.class)
+      .havingCause()
+      .isInstanceOfSatisfying(ResponseErrorException.class, e ->
+        assertThat(e.getResponseError().getCode()).isEqualTo(ResponseErrorCode.ContentModified.getValue()));
+  }
+
+  @Test
+  void removalFromAnotherWorkspaceKeepsTheOpenedDocumentsExecutor(@TempDir Path anotherWorkspace) throws Exception {
+    var otherContext = serverContextProvider.addWorkspace(
+      new WorkspaceFolder(anotherWorkspace.toUri().toString(), "another-workspace"));
+    otherContext.awaitPreparation();
+    var item = getTextDocumentItem();
+    textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+    var uri = Absolute.uri(item.getUri());
+    var document = serverContextProvider.getDocument(uri).orElseThrow();
+    assertThat(document.getServerContext()).isNotSameAs(otherContext);
+
+    textDocumentService.onDocumentRemoved(new ServerContextDocumentRemovedEvent(otherContext, uri));
+    var content = "// changed after removal\n";
+    var change = new DidChangeTextDocumentParams();
+    change.setTextDocument(new VersionedTextDocumentIdentifier(item.getUri(), item.getVersion() + 1));
+    change.setContentChanges(List.of(new TextDocumentContentChangeEvent(content)));
+    textDocumentService.didChange(change);
+    var request = textDocumentService.foldingRange(new FoldingRangeRequestParams(getTextDocumentIdentifier()));
+
+    assertThat(request).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(document.getVersion()).isEqualTo(item.getVersion() + 1);
+    assertThat(document.getContent()).isEqualTo(content);
   }
 
   /** Ошибка провайдера, не связанная с текстом, и на закрытом документе доходит до клиента как есть. */

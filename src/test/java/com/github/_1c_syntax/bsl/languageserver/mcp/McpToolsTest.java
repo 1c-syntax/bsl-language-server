@@ -24,7 +24,9 @@ package com.github._1c_syntax.bsl.languageserver.mcp;
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentState;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
+import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.mcp.tools.AnalyzeFileTool;
 import com.github._1c_syntax.bsl.languageserver.mcp.tools.CallHierarchyTool;
 import com.github._1c_syntax.bsl.languageserver.mcp.tools.DefinitionTool;
@@ -67,9 +69,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
@@ -160,6 +167,34 @@ class McpToolsTest {
     assertThat(result.file()).isEqualTo(FILE);
     assertThat(result.diagnostics()).isNotNull();
     assertThat(result.diagnosticsCount()).isEqualTo(result.diagnostics().size());
+  }
+
+  @Test
+  void readUsesTheReplacementDocumentAfterWaitingOnTheRemovedLock() throws Exception {
+    var uri = Absolute.uri(new File(FILE));
+    var serverContext = serverContextProvider.getServerContext(uri).orElseThrow();
+    var lock = (ReentrantReadWriteLock) serverContext.getDocumentLock(uri);
+    var reader = Executors.newSingleThreadExecutor();
+    try {
+      DocumentContext replacement;
+      Future<DocumentContext> request;
+      lock.writeLock().lock();
+      try {
+        request = reader.submit(() -> documentReader.read(FILE, document -> document));
+        await().atMost(Duration.ofSeconds(10)).until(lock::hasQueuedThreads);
+        replacement = WorkspaceContextHolder.call(serverContext.getWorkspaceUri(), () -> {
+          serverContext.removeDocument(uri);
+          return serverContext.addDocument(uri);
+        });
+        assertThat(serverContext.getDocumentLock(uri)).isNotSameAs(lock);
+      } finally {
+        lock.writeLock().unlock();
+      }
+
+      assertThat(request.get(10, TimeUnit.SECONDS)).isSameAs(replacement);
+    } finally {
+      reader.shutdownNow();
+    }
   }
 
   @Test

@@ -74,6 +74,7 @@ public final class DocumentChangeExecutor {
   private final ConcurrentSkipListMap<Integer, CopyOnWriteArrayList<CompletableFuture<Void>>> versionWaiters
     = new ConcurrentSkipListMap<>();
   private volatile boolean running = true;
+  private volatile boolean workerStopped;
   private volatile boolean documentReplaced;
   private @Nullable String pendingContent;
   private int pendingVersion = -1;
@@ -171,15 +172,20 @@ public final class DocumentChangeExecutor {
    *   как только рабочий поток применит соответствующую версию.
    * </p>
    *
-   * @return future, завершающийся после применения изменений или отменяемый при замене документа.
+   * @return future, завершающийся после применения изменений или отменяемый при замене документа
+   *     либо остановке рабочего потока до применения нужной версии.
    */
   public CompletableFuture<Void> awaitLatest() {
+    var stopped = workerStopped;
     if (documentReplaced) {
       return CompletableFuture.failedFuture(new CancellationException("Document has been replaced"));
     }
     int targetVersion = latestSubmittedVersion.get();
     if (targetVersion <= latestAppliedVersion.get()) {
       return CompletableFuture.completedFuture(null);
+    }
+    if (stopped) {
+      return CompletableFuture.failedFuture(new CancellationException("Document change executor has stopped"));
     }
     return registerWaiter(targetVersion);
   }
@@ -208,7 +214,12 @@ public final class DocumentChangeExecutor {
     } catch (Exception e) {
       LOGGER.error("Unexpected error in document executor worker: {}", e.getMessage(), e);
     } finally {
-      flushPendingChanges();
+      try {
+        flushPendingChanges();
+      } finally {
+        workerStopped = true;
+        finishPendingWaiters();
+      }
     }
 
     if (interrupted) {
@@ -233,10 +244,16 @@ public final class DocumentChangeExecutor {
       return list;
     });
 
-    if (documentReplaced) {
-      cancelWaiters();
-    } else if (version <= latestAppliedVersion.get()) {
-      completeWaitersUpTo(latestAppliedVersion.get());
+    // Состояние могло измениться до попадания future в очередь ожиданий.
+    var stopped = workerStopped;
+    var replaced = documentReplaced;
+    var applied = version <= latestAppliedVersion.get();
+    if (stopped || replaced || applied) {
+      versionWaiters.computeIfPresent(version, (key, futures) -> {
+        futures.remove(future);
+        return futures.isEmpty() ? null : futures;
+      });
+      finishWaiter(future, applied && !replaced);
     }
 
     return future;
@@ -274,7 +291,7 @@ public final class DocumentChangeExecutor {
       serverContext.runUnderDocumentWriteLock(uri, () -> {
         if (serverContext.getDocumentNoLock(uri) != documentContext) {
           documentReplaced = true;
-          cancelWaiters();
+          finishPendingWaiters();
           return;
         }
         try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
@@ -291,11 +308,22 @@ public final class DocumentChangeExecutor {
     }
   }
 
-  private void cancelWaiters() {
+  private void finishPendingWaiters() {
+    var replaced = documentReplaced;
+    var appliedVersion = latestAppliedVersion.get();
     var entry = versionWaiters.pollFirstEntry();
     while (entry != null) {
-      entry.getValue().forEach(future -> future.cancel(false));
+      var applied = !replaced && entry.getKey() <= appliedVersion;
+      entry.getValue().forEach(future -> finishWaiter(future, applied));
       entry = versionWaiters.pollFirstEntry();
+    }
+  }
+
+  private static void finishWaiter(CompletableFuture<Void> future, boolean applied) {
+    if (applied) {
+      future.complete(null);
+    } else {
+      future.cancel(false);
     }
   }
 
