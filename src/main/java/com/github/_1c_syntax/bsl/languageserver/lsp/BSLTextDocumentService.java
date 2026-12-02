@@ -1152,7 +1152,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
 
     return waitFuture.exceptionally((Throwable failure) -> {
       if (failure instanceof CancellationException) {
-        throw replacedDocumentError();
+        throw contentModifiedError("The requested document changes are no longer available");
       }
       throw new CompletionException(failure);
     }).thenCompose(ignored ->
@@ -1167,7 +1167,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
           readLock.lock();
           try {
             if (!serverContext.isCurrentDocumentLock(uri, lock) || serverContext.getDocumentNoLock(uri) != documentContext) {
-              throw replacedDocumentError();
+              throw contentModifiedError("Document has been replaced");
             }
             try (var workspaceContext = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
               return supplier.get();
@@ -1185,9 +1185,9 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     );
   }
 
-  private static ResponseErrorException replacedDocumentError() {
+  private static ResponseErrorException contentModifiedError(String message) {
     return new ResponseErrorException(new ResponseError(
-      ResponseErrorCode.ContentModified, "Document has been replaced", null));
+      ResponseErrorCode.ContentModified, message, null));
   }
 
   /**
