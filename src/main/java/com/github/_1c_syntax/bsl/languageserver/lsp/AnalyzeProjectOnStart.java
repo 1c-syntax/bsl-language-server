@@ -76,16 +76,16 @@ public class AnalyzeProjectOnStart {
           // писателях (didOpen, DocumentChangeExecutor, MCP): перестроение,
           // синхронная переиндексация ссылок по событию rebuild и очистка не должны
           // пересекаться с конкурентными читателями/писателями этого документа.
-          var lock = serverContext.getDocumentLock(documentContext.getUri());
-          lock.writeLock().lock();
-          try {
+          var uri = documentContext.getUri();
+          serverContext.runUnderDocumentWriteLock(uri, () -> {
+            if (serverContext.getDocumentNoLock(uri) != documentContext) {
+              return;
+            }
             serverContext.rebuildDocument(documentContext);
             diagnosticProvider.computeAndPublishDiagnostics(documentContext);
 
             serverContext.tryClearDocument(documentContext);
-          } finally {
-            lock.writeLock().unlock();
-          }
+          });
         })
       ).get();
 

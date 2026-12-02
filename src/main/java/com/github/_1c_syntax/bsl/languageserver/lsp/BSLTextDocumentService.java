@@ -151,7 +151,9 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -710,33 +712,33 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     var textDocumentItem = params.getTextDocument();
     var uri = Absolute.uri(textDocumentItem.getUri());
     var serverContext = getContextForDocument(textDocumentItem.getUri());
-    var lock = serverContext.getDocumentLock(uri);
-    lock.writeLock().lock();
 
-    try {
+    serverContext.runUnderDocumentWriteLock(uri, () ->
       WorkspaceContextHolder.run(serverContext.getWorkspaceUri(), () -> {
         var documentContext = serverContext.addDocument(uri);
 
         // Create single-threaded executor for this document to serialize didChange operations
-        documentExecutors.computeIfAbsent(uri, key ->
-          new DocumentChangeExecutor(
+        documentExecutors.compute(uri, (key, executor) -> {
+          if (executor != null && executor.owns(documentContext)) {
+            return executor;
+          }
+          if (executor != null) {
+            executor.shutdown();
+          }
+          return new DocumentChangeExecutor(
             documentContext,
             BSLTextDocumentService::applyTextDocumentChanges,
             this::processDocumentChange,
             "doc-" + documentContext.getUri() + "-"
-          )
-        );
+          );
+        });
 
         serverContext.openDocument(documentContext, textDocumentItem.getText(), textDocumentItem.getVersion());
 
         if (configuration.getDiagnosticsOptions().getComputeTrigger() != ComputeTrigger.NEVER) {
           validate(documentContext);
         }
-      });
-    } finally {
-      lock.writeLock().unlock();
-    }
-
+      }));
   }
 
   @Override
@@ -757,7 +759,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     try {
       // Get executor for this document
       var executor = documentExecutors.get(uri);
-      if (executor == null) {
+      if (executor == null || !executor.owns(documentContext) || !serverContext.isCurrentDocumentLock(uri, lock)) {
         // Document not opened or already closed
         LOGGER.warn("Received didChange, but document executor is not created yet. uri={}", uri);
         return;
@@ -789,8 +791,8 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     var serverContext = getContextForDocument(params.getTextDocument().getUri());
 
     // Remove and shutdown the executor for this document, waiting for all pending changes
-    var docExecutor = documentExecutors.remove(uri);
-    if (docExecutor != null) {
+    var docExecutor = documentExecutors.get(uri);
+    if (docExecutor != null && docExecutor.owns(documentContext) && documentExecutors.remove(uri, docExecutor)) {
       docExecutor.shutdown();
       try {
         // Wait for all queued changes to complete (with timeout to avoid hanging)
@@ -833,9 +835,10 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     // @EventListener-подписчики ServerContextDocumentClosedEvent корректно резолвились.
     // Текст освобождается под блокировкой записи: запросы, которые уже читают документ,
     // дорабатывают, а не теряют текст посреди вычисления.
-    var lock = serverContext.getDocumentLock(uri);
-    lock.writeLock().lock();
-    try {
+    var closed = serverContext.underDocumentWriteLock(uri, () -> {
+      if (serverContext.getDocumentNoLock(uri) != documentContext) {
+        return false;
+      }
       WorkspaceContextHolder.run(serverContext.getWorkspaceUri(), () -> {
         serverContext.closeDocument(documentContext);
         // Пока документ был открыт, удаление его файла не выгружало документ: им владел
@@ -844,11 +847,10 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
           serverContext.removeDocument(uri);
         }
       });
-    } finally {
-      lock.writeLock().unlock();
-    }
+      return true;
+    });
 
-    if (!clientSupportsPullDiagnostics) {
+    if (closed && !clientSupportsPullDiagnostics) {
       diagnosticProvider.publishEmptyDiagnosticList(documentContext);
     }
   }
@@ -989,15 +991,16 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
   }
 
   /**
-   * Останавливает executor для удалённого документа, чтобы не оставлять stale-reference
-   * на старый {@link DocumentContext} в карте {@link #documentExecutors} — иначе следующий
-   * {@code didOpen} того же URI получит из {@code computeIfAbsent} executor с прежним
-   * {@code DocumentContext}, и {@code didChange} применит изменения к чужому документу.
+   * Останавливает executor удалённого документа, сохраняя executor действующего экземпляра.
    */
   @EventListener
   public void onDocumentRemoved(ServerContextDocumentRemovedEvent event) {
-    var docExecutor = documentExecutors.remove(event.getUri());
-    if (docExecutor != null) {
+    var uri = event.getUri();
+    var serverContext = event.getSource();
+    var docExecutor = documentExecutors.get(uri);
+    if (docExecutor != null && docExecutor.belongsTo(serverContext)
+      && !docExecutor.owns(serverContext.getDocumentNoLock(uri))
+      && documentExecutors.remove(uri, docExecutor)) {
       docExecutor.shutdown();
     }
   }
@@ -1141,33 +1144,50 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
   ) {
     var executor = documentExecutors.get(documentContext.getUri());
     CompletableFuture<Void> waitFuture;
-    if (executor != null) {
+    if (executor != null && executor.owns(documentContext)) {
       waitFuture = executor.awaitLatest();
     } else {
       waitFuture = CompletableFuture.completedFuture(null);
     }
 
-    return waitFuture.thenCompose(ignored ->
+    return waitFuture.exceptionally(failure -> {
+      if (failure instanceof CancellationException) {
+        throw replacedDocumentError();
+      }
+      throw new CompletionException(failure);
+    }).thenCompose(ignored ->
       CompletableFutures.computeAsync(
         taskExecutor,
         cancelChecker -> {
           cancelChecker.checkCanceled();
-          var serverContext = getContextForDocument(documentContext.getUri().toString());
-          var lock = serverContext.getDocumentLock(documentContext.getUri());
-          lock.readLock().lock();
-          try (var workspaceContext = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
-            return supplier.get();
+          var uri = documentContext.getUri();
+          var serverContext = getContextForDocument(uri.toString());
+          var lock = serverContext.getDocumentLock(uri);
+          var readLock = lock.readLock();
+          readLock.lock();
+          try {
+            if (!serverContext.isCurrentDocumentLock(uri, lock) || serverContext.getDocumentNoLock(uri) != documentContext) {
+              throw replacedDocumentError();
+            }
+            try (var workspaceContext = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
+              return supplier.get();
+            }
           } catch (DocumentContentUnavailableException e) {
             // Посреди вычисления текст не пропадёт: didClose освобождает его под блокировкой
             // записи. Но запрос мог начаться уже после закрытия документа, а ему нужен текст.
             // Запросам, которым текст не нужен (иерархии по закрытым файлам), это не мешает.
             throw toResponseError(serverContext, documentContext, e);
           } finally {
-            lock.readLock().unlock();
+            readLock.unlock();
           }
         }
       )
     );
+  }
+
+  private static ResponseErrorException replacedDocumentError() {
+    return new ResponseErrorException(new ResponseError(
+      ResponseErrorCode.ContentModified, "Document has been replaced", null));
   }
 
   /**

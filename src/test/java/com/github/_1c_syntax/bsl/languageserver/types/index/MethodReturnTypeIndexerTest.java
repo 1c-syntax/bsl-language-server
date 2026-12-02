@@ -42,6 +42,8 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.utils.Absolute;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +64,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -80,6 +83,7 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -895,12 +899,8 @@ class MethodReturnTypeIndexerTest {
     indexer.computeIfAbsent(consumerMethod,
       () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(sourceMethod), true));
 
-    var serverContext = source.getServerContext();
-    var documents = Map.of(source.getUri(), source, consumer.getUri(), consumer);
-    when(serverContext.getDocumentLock(any())).thenReturn(new ReentrantReadWriteLock());
-    when(serverContext.getDocuments()).thenReturn(documents);
-    when(serverContext.getDocumentState(any())).thenReturn(DocumentState.WITHOUT_CONTENT);
-    when(consumer.getServerContext()).thenReturn(serverContext);
+    var serverContext = serverContextOf(source, consumer);
+    trackLoading(serverContext, source, consumer);
 
     // when
     indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
@@ -911,6 +911,55 @@ class MethodReturnTypeIndexerTest {
     verify(serverContext).rebuildDocument(consumer);
     verify(serverContext).tryClearDocument(source);
     verify(serverContext).tryClearDocument(consumer);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2})
+  void componentDoesNotRebuildRemovedDocumentOrUnlockItsReplacement(int size) throws Exception {
+    var ring = ring("replaceWhileWaiting", size);
+    var removed = ring.documents()[0];
+    var uri = removed.getUri();
+    var replacement = document(uri.toString());
+    var serverContext = serverContextOf(ring.documents());
+    when(replacement.getServerContext()).thenReturn(serverContext);
+    var documents = new ConcurrentHashMap<>(serverContext.getDocuments());
+    when(serverContext.getDocuments()).thenReturn(documents);
+    var loading = trackLoading(serverContext, removed, replacement);
+    clearInvocations(inferencer);
+
+    var removedLock = new ReentrantReadWriteLock();
+    var replacementLock = new ReentrantReadWriteLock();
+    var currentLock = new AtomicReference<>(removedLock);
+    when(serverContext.getDocumentLock(uri)).thenAnswer(invocation -> currentLock.get());
+    doAnswer(invocation -> {
+      assertThat(replacementLock.isWriteLockedByCurrentThread()).isTrue();
+      return loading.load(replacement);
+    }).when(serverContext).rebuildDocument(replacement);
+
+    var coordinator = Executors.newSingleThreadExecutor();
+    try {
+      Future<?> population;
+      removedLock.writeLock().lock();
+      try {
+        population = coordinator.submit(() ->
+          indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext)));
+        await().atMost(10, SECONDS).until(removedLock::hasQueuedThreads);
+        documents.put(uri, replacement);
+        currentLock.set(replacementLock);
+      } finally {
+        removedLock.writeLock().unlock();
+      }
+
+      population.get(10, SECONDS);
+    } finally {
+      coordinator.shutdownNow();
+    }
+
+    assertThat(removedLock.isWriteLocked()).isFalse();
+    assertThat(replacementLock.isWriteLocked()).isFalse();
+    verify(serverContext, never()).rebuildDocument(removed);
+    verify(serverContext, times(size == 1 ? 0 : 1)).rebuildDocument(replacement);
+    verify(inferencer, never()).computeReturnTypes(ring.methods()[0]);
   }
 
   @Test
@@ -1343,7 +1392,13 @@ class MethodReturnTypeIndexerTest {
     Map<URI, ReentrantReadWriteLock> locks = new ConcurrentHashMap<>();
     when(serverContext.getDocumentLock(any())).thenAnswer(invocation ->
       locks.computeIfAbsent(invocation.getArgument(0), uri -> new ReentrantReadWriteLock()));
+    when(serverContext.isCurrentDocumentLock(any(), any())).thenAnswer(invocation ->
+      serverContext.getDocumentLock(invocation.getArgument(0)) == invocation.getArgument(1));
     when(serverContext.getDocuments()).thenReturn(Map.copyOf(documents));
+    when(serverContext.getDocumentNoLock(any())).thenAnswer(invocation ->
+      serverContext.getDocuments().get(invocation.getArgument(0)));
+    when(serverContext.underDocumentWriteLock(any(), any())).thenCallRealMethod();
+    doCallRealMethod().when(serverContext).runUnderDocumentWriteLock(any(), any());
     return serverContext;
   }
 
