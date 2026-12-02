@@ -676,12 +676,11 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
   private record PendingMethod(MethodSymbol method) {
     @Override
-    @SuppressWarnings("java:S1698")
     public boolean equals(@Nullable Object other) {
       // DocumentContext.equals учитывает URI, а очередь должна различать его регистрации.
-      return other instanceof PendingMethod entry
-        && method.getOwner() == entry.method.getOwner()
-        && method.equals(entry.method);
+      return other instanceof PendingMethod(var otherMethod)
+        && method.getOwner() == otherMethod.getOwner()
+        && method.equals(otherMethod);
     }
 
     @Override
