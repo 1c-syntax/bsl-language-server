@@ -36,6 +36,7 @@ import com.github._1c_syntax.bsl.languageserver.client.ClientCapabilitiesHolder;
 import com.github._1c_syntax.bsl.languageserver.providers.CompletionProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.DefinitionProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.DiagnosticProvider;
+import com.github._1c_syntax.bsl.languageserver.providers.FoldingRangeProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.HoverProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.LinkedEditingRangeProvider;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
@@ -179,6 +180,9 @@ class BSLTextDocumentServiceTest {
   private LinkedEditingRangeProvider linkedEditingRangeProvider;
   @MockitoSpyBean
   private CompletionProvider completionProvider;
+
+  @MockitoSpyBean
+  private FoldingRangeProvider foldingRangeProvider;
 
   @BeforeEach
   void setUp() {
@@ -456,8 +460,46 @@ class BSLTextDocumentServiceTest {
       .failsWithin(Duration.ofSeconds(10))
       .withThrowableOfType(ExecutionException.class)
       .havingCause()
-      .isInstanceOfSatisfying(ResponseErrorException.class, e ->
-        assertThat(e.getResponseError().getCode()).isEqualTo(ResponseErrorCode.ContentModified.getValue()));
+      .isInstanceOfSatisfying(ResponseErrorException.class, e -> {
+        assertThat(e.getResponseError().getCode()).isEqualTo(ResponseErrorCode.ContentModified.getValue());
+        assertThat(e.getResponseError().getMessage()).isEqualTo("The requested document changes are no longer available");
+      });
+  }
+
+  @Test
+  void requestWaitingForReadLockRejectsReplacedDocument() throws IOException {
+    var item = getTextDocumentItem();
+    textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+    var uri = Absolute.uri(item.getUri());
+    var original = serverContextProvider.getDocument(uri).orElseThrow();
+    var context = original.getServerContext();
+    var lock = (ReentrantReadWriteLock) context.getDocumentLock(uri);
+    CompletableFuture<?> request;
+
+    lock.writeLock().lock();
+    try {
+      request = textDocumentService.foldingRange(new FoldingRangeRequestParams(getTextDocumentIdentifier()));
+      await().atMost(Duration.ofSeconds(10)).until(lock::hasQueuedThreads);
+
+      WorkspaceContextHolder.run(context.getWorkspaceUri(), () -> {
+        context.closeDocument(original);
+        context.removeDocument(uri);
+      });
+      textDocumentService.didOpen(new DidOpenTextDocumentParams(item));
+      assertThat(context.getDocumentNoLock(uri)).isNotNull().isNotSameAs(original);
+    } finally {
+      lock.writeLock().unlock();
+    }
+
+    assertThat(request)
+      .failsWithin(Duration.ofSeconds(10))
+      .withThrowableOfType(ExecutionException.class)
+      .havingCause()
+      .isInstanceOfSatisfying(ResponseErrorException.class, e -> {
+        assertThat(e.getResponseError().getCode()).isEqualTo(ResponseErrorCode.ContentModified.getValue());
+        assertThat(e.getResponseError().getMessage()).isEqualTo("Document has been replaced");
+      });
+    verify(foldingRangeProvider, never()).getFoldingRange(any());
   }
 
   @Test
