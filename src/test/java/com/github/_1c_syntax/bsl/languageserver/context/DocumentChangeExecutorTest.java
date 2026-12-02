@@ -27,13 +27,18 @@ import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -44,8 +49,10 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 class DocumentChangeExecutorTest {
@@ -191,5 +198,91 @@ class DocumentChangeExecutorTest {
     executor.submit(1, List.of(new TextDocumentContentChangeEvent("updated")));
     executor.awaitLatest().get(1, TimeUnit.SECONDS);
     assertThat(executor.awaitLatest().isDone()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void stoppingCancelsWaitersForFailedChanges(boolean immediately) throws Exception {
+    var changeStarted = new CountDownLatch(1);
+    var finishChange = new CompletableFuture<Void>();
+    restartExecutor((context, content, version) -> {
+      changeStarted.countDown();
+      finishChange.join();
+      throw new IllegalStateException("Change listener failed");
+    });
+
+    try {
+      executor.submit(1, List.of(new TextDocumentContentChangeEvent("change")));
+      assertThat(changeStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      var waiting = executor.awaitLatest();
+      assertThat(waiting.isDone()).isFalse();
+
+      if (immediately) {
+        executor.shutdownNow();
+      } else {
+        executor.shutdown();
+      }
+      finishChange.complete(null);
+
+      assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(waiting).isCancelled();
+      assertThat(executor.awaitLatest()).isCancelled();
+    } finally {
+      finishChange.complete(null);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void awaitLatestResolvesWhenRegistrationRacesWithWorkerExit(boolean changeApplied) throws Exception {
+    var changeStarted = new CountDownLatch(1);
+    var registerStarted = new CountDownLatch(1);
+    var finishChange = new CompletableFuture<Void>();
+    var finishRegistration = new CompletableFuture<Void>();
+    restartExecutor((context, content, version) -> {
+      changeStarted.countDown();
+      finishChange.join();
+      if (!changeApplied) {
+        throw new IllegalStateException("Change listener failed");
+      }
+    });
+
+    var waiters = spy(new ConcurrentSkipListMap<Integer, CopyOnWriteArrayList<CompletableFuture<Void>>>());
+    doAnswer(invocation -> {
+      registerStarted.countDown();
+      finishRegistration.join();
+      return invocation.callRealMethod();
+    }).when(waiters).compute(any(), any());
+    ReflectionTestUtils.setField(executor, "versionWaiters", waiters);
+
+    try {
+      executor.submit(1, List.of(new TextDocumentContentChangeEvent("change")));
+      assertThat(changeStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      var registration = CompletableFuture.supplyAsync(executor::awaitLatest);
+      assertThat(registerStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+      executor.shutdown();
+      finishChange.complete(null);
+      assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+      finishRegistration.complete(null);
+
+      var waiting = registration.get(5, TimeUnit.SECONDS);
+      if (changeApplied) {
+        assertThat(waiting.get(5, TimeUnit.SECONDS)).isNull();
+        assertThat(executor.awaitLatest().get(5, TimeUnit.SECONDS)).isNull();
+      } else {
+        assertThat(waiting).isCancelled();
+      }
+      assertThat(waiters).isEmpty();
+    } finally {
+      finishChange.complete(null);
+      finishRegistration.complete(null);
+    }
+  }
+
+  private void restartExecutor(DocumentChangeExecutor.DocumentChangeListener changeListener) throws InterruptedException {
+    executor.shutdown();
+    assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+    executor = new DocumentChangeExecutor(documentContext, DocumentChangeExecutorTest::apply, changeListener, "test");
   }
 }

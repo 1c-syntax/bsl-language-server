@@ -75,7 +75,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.Lock;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -1452,50 +1451,36 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @param work          работа над ними.
    */
   private void withDocumentsLoaded(ServerContext serverContext, List<URI> component, Runnable work) {
-    var locked = new ArrayList<Lock>(component.size());
-    var loaded = new ArrayList<DocumentContext>(component.size());
-    var documents = serverContext.getDocuments();
     // Замки берутся в порядке имён: здесь их держится сразу несколько, и без общего порядка
     // два потока на пересекающихся компонентах встали бы друг против друга.
     var ordered = component.stream().sorted(Comparator.comparing(URI::toString)).toList();
-    try {
-      for (var uri : ordered) {
-        if (!documents.containsKey(uri)) {
-          continue;
-        }
-
-        while (true) {
-          var documentLock = serverContext.getDocumentLock(uri);
-          var writeLock = documentLock.writeLock();
-          writeLock.lock();
-          if (serverContext.isCurrentDocumentLock(uri, documentLock)) {
-            locked.add(writeLock);
-            break;
-          }
-          writeLock.unlock();
-        }
-
-        var documentContext = documents.get(uri);
-        if (documentContext != null && !isReadable(documentContext)) {
-          rebuilds.recordReload(uri);
-          serverContext.rebuildDocument(documentContext);
-          loaded.add(documentContext);
-        }
-      }
-      work.run();
-    } finally {
+    withDocumentWriteLocks(serverContext, ordered, 0, () -> {
+      var loaded = new ArrayList<DocumentContext>(ordered.size());
       try {
-        for (var document : loaded) {
-          if (documents.get(document.getUri()) == document) {
-            serverContext.tryClearDocument(document);
+        for (var uri : ordered) {
+          var document = serverContext.getDocumentNoLock(uri);
+          if (document != null && !isReadable(document)) {
+            rebuilds.recordReload(uri);
+            serverContext.rebuildDocument(document);
+            loaded.add(document);
           }
         }
+        work.run();
       } finally {
-        for (var index = locked.size() - 1; index >= 0; index--) {
-          locked.get(index).unlock();
-        }
+        loaded.stream().filter(document -> serverContext.getDocumentNoLock(document.getUri()) == document)
+          .forEach(serverContext::tryClearDocument);
       }
+    });
+  }
+
+  private static void withDocumentWriteLocks(ServerContext serverContext, List<URI> ordered, int index, Runnable work) {
+    // Только малая компонента, не более MAX_DOCUMENTS_IN_MEMORY документов.
+    if (index == ordered.size()) {
+      work.run();
+      return;
     }
+    serverContext.runUnderDocumentWriteLock(ordered.get(index),
+      () -> withDocumentWriteLocks(serverContext, ordered, index + 1, work));
   }
 
   /**
@@ -1516,30 +1501,37 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если хоть у одного метода набор типов изменился.
    */
   private boolean recomputeLoading(ServerContext serverContext, List<MethodSymbol> methods) {
-    var documentContext = methods.get(0).getOwner();
-    var uri = documentContext.getUri();
+    var uri = methods.get(0).getOwner().getUri();
     var lock = serverContext.getDocumentLock(uri);
     var readLock = lock.readLock();
     readLock.lock();
     try {
-      if (!serverContext.isCurrentDocumentLock(uri, lock) || serverContext.getDocumentNoLock(uri) != documentContext) {
-        return false;
-      }
-      if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+      if (serverContext.isCurrentDocumentLock(uri, lock)) {
+        var document = serverContext.getDocumentNoLock(uri);
+        if (document == null) {
+          return false;
+        }
+        if (isReadable(document)) {
+          return recomputeEach(ownedMethods(document, methods));
+        }
       }
     } finally {
       readLock.unlock();
     }
 
     return serverContext.underDocumentWriteLock(uri, () -> {
-      if (serverContext.getDocumentNoLock(uri) != documentContext) {
+      var documentContext = serverContext.getDocumentNoLock(uri);
+      if (documentContext == null) {
+        return false;
+      }
+      var owned = ownedMethods(documentContext, methods);
+      if (owned.isEmpty()) {
         return false;
       }
       // Пока ждали блокировку, документ мог догрузить другой поток: тогда разбирать его
       // заново не надо, а освобождать — тем более, он сейчас кому-то нужен.
       if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+        return recomputeEach(owned);
       }
       rebuilds.recordReload(uri);
       // Разбор сам пересчитает экспортные методы документа по событию, а неэкспортные,
@@ -1551,10 +1543,14 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         // файла не вернёт, только повторит ошибку чтения.
         return false;
       }
-      var changed = recomputeEach(methods);
+      var changed = recomputeEach(owned);
       serverContext.tryClearDocument(documentContext);
       return changed;
     });
+  }
+
+  private static List<MethodSymbol> ownedMethods(DocumentContext document, List<MethodSymbol> methods) {
+    return methods.stream().filter(method -> method.getOwner() == document).toList();
   }
 
   /**

@@ -103,9 +103,7 @@ public class McpDocumentReader {
         // Для индексного чтения достаточно существующего документа. Диагностики открытого
         // документа работают с буфером редактора.
         if (existing != null && (!requireFreshAst || serverContext.isDocumentOpened(existing))) {
-          try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
-            return action.apply(existing);
-          }
+          return applyInWorkspace(serverContext, existing, action);
         }
       }
     } finally {
@@ -124,39 +122,46 @@ public class McpDocumentReader {
     while (true) {
       var lock = serverContext.getDocumentLock(uri);
       var writeLock = lock.writeLock();
+      var readLock = lock.readLock();
+      PreparedDocument document;
       writeLock.lock();
-      var writeHeld = true;
       try {
         if (!serverContext.isCurrentDocumentLock(uri, lock)) {
           continue;
         }
-        try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
-          var existing = serverContext.getDocumentNoLock(uri);
-          var documentContext = existing == null ? serverContext.addDocument(uri) : existing;
-          var rebuild = existing == null || (requireFreshAst && !serverContext.isDocumentOpened(existing));
-          if (rebuild) {
-            serverContext.rebuildDocument(documentContext);
-          }
-
-          var readLock = lock.readLock();
-          readLock.lock();
-          writeLock.unlock();
-          writeHeld = false;
-
-          try {
-            return action.apply(documentContext);
-          } finally {
-            readLock.unlock();
-            if (rebuild) {
-              clearDocumentQuietly(serverContext, documentContext);
-            }
-          }
-        }
+        document = prepareDocument(serverContext, uri, requireFreshAst);
+        readLock.lock();
       } finally {
-        if (writeHeld) {
-          writeLock.unlock();
+        writeLock.unlock();
+      }
+
+      try {
+        return applyInWorkspace(serverContext, document.context(), action);
+      } finally {
+        readLock.unlock();
+        if (document.rebuilt()) {
+          clearDocumentQuietly(serverContext, document.context());
         }
       }
+    }
+  }
+
+  private static PreparedDocument prepareDocument(ServerContext serverContext, URI uri, boolean requireFreshAst) {
+    try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
+      var existing = serverContext.getDocumentNoLock(uri);
+      var document = existing == null ? serverContext.addDocument(uri) : existing;
+      var rebuild = existing == null || (requireFreshAst && !serverContext.isDocumentOpened(existing));
+      if (rebuild) {
+        serverContext.rebuildDocument(document);
+      }
+      return new PreparedDocument(document, rebuild);
+    }
+  }
+
+  private static <T> T applyInWorkspace(ServerContext serverContext, DocumentContext document,
+                                        Function<DocumentContext, T> action) {
+    try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
+      return action.apply(document);
     }
   }
 
@@ -169,8 +174,11 @@ public class McpDocumentReader {
     var uri = documentContext.getUri();
     serverContext.runUnderDocumentWriteLock(uri, () -> {
       if (serverContext.getDocumentNoLock(uri) == documentContext) {
-        serverContext.tryClearDocument(documentContext);
+        WorkspaceContextHolder.run(serverContext.getWorkspaceUri(), () -> serverContext.tryClearDocument(documentContext));
       }
     });
+  }
+
+  private record PreparedDocument(DocumentContext context, boolean rebuilt) {
   }
 }

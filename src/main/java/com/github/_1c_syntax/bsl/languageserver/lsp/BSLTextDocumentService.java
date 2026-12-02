@@ -718,7 +718,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
         var documentContext = serverContext.addDocument(uri);
 
         // Create single-threaded executor for this document to serialize didChange operations
-        documentExecutors.compute(uri, (key, executor) -> {
+        documentExecutors.compute(uri, (URI key, DocumentChangeExecutor executor) -> {
           if (executor != null && executor.owns(documentContext)) {
             return executor;
           }
@@ -835,7 +835,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     // @EventListener-подписчики ServerContextDocumentClosedEvent корректно резолвились.
     // Текст освобождается под блокировкой записи: запросы, которые уже читают документ,
     // дорабатывают, а не теряют текст посреди вычисления.
-    var closed = serverContext.underDocumentWriteLock(uri, () -> {
+    boolean closed = serverContext.underDocumentWriteLock(uri, () -> {
       if (serverContext.getDocumentNoLock(uri) != documentContext) {
         return false;
       }
@@ -1150,7 +1150,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
       waitFuture = CompletableFuture.completedFuture(null);
     }
 
-    return waitFuture.exceptionally(failure -> {
+    return waitFuture.exceptionally((Throwable failure) -> {
       if (failure instanceof CancellationException) {
         throw replacedDocumentError();
       }
