@@ -490,6 +490,18 @@ public class ServerContext {
   }
 
   /**
+   * Проверяет, действует ли удерживаемая блокировка для URI документа.
+   * Удаление документа может заменить блокировку, пока поток ждёт её захвата.
+   *
+   * @param uri URI документа.
+   * @param lock блокировка, под которой выполняется проверка.
+   * @return {@code true}, если блокировка всё ещё зарегистрирована для URI.
+   */
+  public boolean isCurrentDocumentLock(URI uri, ReadWriteLock lock) {
+    return documentLocks.get(uri) == lock;
+  }
+
+  /**
    * Выполнить действие под блокировкой документа на запись — той, что действует для URI.
    * <p>
    * Удаление документа снимает его блокировку с URI. Поток, который дождался её уже после
@@ -501,13 +513,13 @@ public class ServerContext {
    * @param <T>    тип результата действия.
    * @return результат действия.
    */
-  private <T> T underDocumentWriteLock(URI uri, Supplier<T> action) {
+  public <T> T underDocumentWriteLock(URI uri, Supplier<T> action) {
     while (true) {
       var documentLock = getDocumentLock(uri);
       var writeLock = documentLock.writeLock();
       writeLock.lock();
       try {
-        if (documentLocks.get(uri) == documentLock) {
+        if (isCurrentDocumentLock(uri, documentLock)) {
           return action.get();
         }
       } finally {
@@ -523,7 +535,7 @@ public class ServerContext {
    * @param uri    URI документа.
    * @param action действие.
    */
-  private void runUnderDocumentWriteLock(URI uri, Runnable action) {
+  public void runUnderDocumentWriteLock(URI uri, Runnable action) {
     underDocumentWriteLock(uri, () -> {
       action.run();
       return null;

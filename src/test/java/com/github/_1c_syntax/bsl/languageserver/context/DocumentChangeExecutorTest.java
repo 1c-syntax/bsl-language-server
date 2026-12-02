@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,7 +42,9 @@ import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -74,6 +77,11 @@ class DocumentChangeExecutorTest {
       URI uri = invocation.getArgument(0);
       return lockMap.computeIfAbsent(uri, k -> new ReentrantReadWriteLock());
     });
+    when(serverContext.isCurrentDocumentLock(any(), any())).thenAnswer(invocation ->
+      lockMap.get(invocation.getArgument(0)) == invocation.getArgument(1));
+    when(serverContext.getDocumentNoLock(TEST_URI)).thenReturn(documentContext);
+    when(serverContext.underDocumentWriteLock(any(), any())).thenCallRealMethod();
+    doCallRealMethod().when(serverContext).runUnderDocumentWriteLock(any(), any());
 
     listenerCalls = new AtomicInteger();
     listener = (ctx, content, version) -> listenerCalls.incrementAndGet();
@@ -99,6 +107,19 @@ class DocumentChangeExecutorTest {
       result = change.getText();
     }
     return result;
+  }
+
+  @Test
+  void awaitLatestCancelsRatherThanAcceptingAChangeForAReplacedDocument() {
+    var replacement = mock(DocumentContext.class);
+    when(serverContext.getDocumentNoLock(TEST_URI)).thenReturn(replacement);
+
+    executor.submit(1, List.of(new TextDocumentContentChangeEvent("change")));
+    var waiting = executor.awaitLatest();
+
+    assertThatThrownBy(() -> waiting.get(5, TimeUnit.SECONDS)).isInstanceOf(CancellationException.class);
+    assertThat(listenerCalls.get()).isZero();
+    assertThat(executor.awaitLatest()).isCancelled();
   }
 
   @Test
