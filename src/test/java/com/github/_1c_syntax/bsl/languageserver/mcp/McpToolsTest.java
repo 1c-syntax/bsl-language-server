@@ -198,19 +198,22 @@ class McpToolsTest {
   }
 
   @Test
-  void analyzeDoesNotDeadlockWhenActionTriggersAutumnIndexBuild() {
-    // Регресс на дедлок MCP-инструмента analyze_file на .os-классах фреймворка «ОСень».
-    // Разбор держит блокировку документа на запись, пока считаются диагностики (на отдельном пуле).
-    // Вывод типа внедрённого через ОСень бина запускает ленивую сборку Autumn-индекса, а она
-    // реентрантно берёт блокировку того же документа на чтение — под чужой записью это вечный дедлок.
-    // Кросс-поточность обязательна: на потоке-владельце записи то же чтение переиспользовало бы
-    // блокировку и баг бы не проявился. Пул берём тот же, чтобы пробросить контекст рабочего пространства.
+  void analyzeCompletesAutumnTypeInferenceWithAWaitingWriter() {
+    // Вывод типа на другом потоке должен завершиться, пока MCP держит документ на чтение.
+    // Писатель уже ждёт эту блокировку, поэтому повторный блокирующий захват чтения
+    // на потоке диагностики создал бы цикл ожидания.
     var autumnDir = "src/test/resources/mcp/autumn-deadlock";
     var autumnFile = autumnDir + "/src/Приложение.os";
     workspaceBootstrap.index(Absolute.path(autumnDir));
 
     var types = assertTimeoutPreemptively(Duration.ofSeconds(60),
       () -> documentReader.analyze(autumnFile, document -> {
+        var context = document.getServerContext();
+        var uri = document.getUri();
+        var lock = (ReentrantReadWriteLock) context.getDocumentLock(uri);
+        var writer = Thread.ofVirtual().start(() -> context.runUnderDocumentWriteLock(uri, () -> { }));
+        await().atMost(Duration.ofSeconds(10)).until(() -> lock.hasQueuedThread(writer));
+
         var lines = document.getContentList();
         var line = -1;
         for (var i = 0; i < lines.length; i++) {
