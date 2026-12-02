@@ -154,7 +154,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   private volatile boolean maintenance;
 
   /** Методы, изменившиеся в ходе общего прохода и ждущие разноса по потребителям. */
-  private final Set<MethodSymbol> pending = ConcurrentHashMap.newKeySet();
+  private final Set<PendingMethod> pending = ConcurrentHashMap.newKeySet();
 
   /** Методы, тела которых уже разбирались: пустой ответ у них значит «ничего не возвращает». */
   private final Set<MethodSymbol> indexed = ConcurrentHashMap.newKeySet();
@@ -225,7 +225,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           publication.changed.awaitUninterruptibly();
         }
 
-        pending.addAll(indexed);
+        indexed.forEach(this::defer);
         indexed.clear();
         publication.provisional.clear();
       } finally {
@@ -461,7 +461,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     var startedAt = System.nanoTime();
     rebuilds.clear();
     var progressReporter = workDoneProgressHelper.createProgress(
-      documentsOf(pending),
+      documentsOf(pending.stream().map(PendingMethod::method).toList()),
       getMessage("resolveDocumentsPostfix")
     );
     progressReporter.beginProgress(getMessage("resolveReturnTypes"));
@@ -715,13 +715,14 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   private void schedulePending(MethodSymbol method, ComputedReturnTypes computed) {
-    if (!maintenance && computed.consulted().stream().anyMatch(pending::contains)) {
+    if (!maintenance && computed.consulted().stream()
+      .anyMatch(dependency -> pending.contains(new PendingMethod(dependency)))) {
       // Расчёт опирался на значение, которое само ждёт пересчёта: вызванный метод посчитан,
       // но предварительно. Когда проход доведёт его до полного, вызывающему понадобится
       // пересчёт — иначе он навсегда останется с предварительным, а каким оно вышло, решает
       // порядок наполнения. Шаг один, без обхода потребителей по цепочке: цепочку проход
       // разматывает сам, волна за волной.
-      pending.add(method);
+      defer(method);
     }
     if (!maintenance && computed.types().isEmpty()) {
       // Пустое значение функции, посчитанное при наполнении области, значит «неизвестно»
@@ -730,12 +731,12 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       // сам себя неполным не считает. Такие пересчитываются проходом, когда область
       // наполнена и все имена разрешаются одинаково. Повторно сюда они не попадают: в
       // самом проходе пустое значение уже окончательно.
-      pending.add(method);
+      defer(method);
     }
     if (computed.incomplete()) {
       // Расчёт видел метод, значение которого ещё не посчитано: так бывает, пока рабочая
       // область наполняется. Такой метод пересчитывается проходом после наполнения.
-      pending.add(method);
+      defer(method);
       if (maintenance && LOGGER.isDebugEnabled()) {
         LOGGER.debug("Отложен повторно: {} из {}; не посчитаны: {}",
           method.getName(), method.getOwner().getUri(),
@@ -781,8 +782,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    *
    * @return методы, которые надо посчитать заново.
    */
-  private Set<MethodSymbol> outdated() {
-    var outdated = new LinkedHashSet<MethodSymbol>();
+  private Set<PendingMethod> outdated() {
+    var outdated = new LinkedHashSet<PendingMethod>();
     for (var method : indexed) {
       var dependencies = dependenciesByUri.get(method.getOwner().getUri());
       if (dependencies == null) {
@@ -791,7 +792,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       var computed = computedAt.getOrDefault(method, 0L);
       for (var dependency : dependencies) {
         if (changedAt.getOrDefault(dependency, 0L) > computed) {
-          outdated.add(method);
+          outdated.add(new PendingMethod(method));
           break;
         }
       }
@@ -863,7 +864,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   private void drainPending(ServerContext serverContext, ResolveProgress progress) {
     for (var pass = 0; pass < MAX_PASSES && !pending.isEmpty(); pass++) {
-      var roots = List.copyOf(pending);
+      var scheduled = List.copyOf(pending);
+      var roots = scheduled.stream().map(PendingMethod::method).toList();
       pending.clear();
       progress.plan(documentsOf(roots));
       var changesBefore = valueChanges.get();
@@ -877,7 +879,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         // этом может оказаться метод вне волны: зависимость поменялась после его расчёта ещё
         // при наполнении, а разнос его не пересчитал — документ был отпущен, — и до первой
         // волны устаревших никто не искал.
-        roots.forEach(outdated::remove);
+        scheduled.forEach(outdated::remove);
         pending.clear();
         if (outdated.isEmpty()) {
           LOGGER.debug("Волна {}: пересчитано методов {}, ни одно значение не изменилось — проход окончен",
@@ -888,6 +890,26 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       pending.addAll(outdated);
       LOGGER.debug("Волна {}: пересчитано методов {}, снова отложено {}, из них устаревших {}",
         pass + 1, roots.size(), pending.size(), outdated.size());
+    }
+  }
+
+  private void defer(MethodSymbol method) {
+    pending.add(new PendingMethod(method));
+  }
+
+  private record PendingMethod(MethodSymbol method) {
+    @Override
+    @SuppressWarnings("java:S1698")
+    public boolean equals(@Nullable Object other) {
+      // DocumentContext.equals учитывает URI, а очередь должна различать его регистрации.
+      return other instanceof PendingMethod entry
+        && method.getOwner() == entry.method.getOwner()
+        && method.equals(entry.method);
+    }
+
+    @Override
+    public int hashCode() {
+      return method.hashCode();
     }
   }
 

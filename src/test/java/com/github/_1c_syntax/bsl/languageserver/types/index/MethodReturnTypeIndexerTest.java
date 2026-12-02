@@ -32,6 +32,7 @@ import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.RegularMethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SymbolTree;
 import com.github._1c_syntax.bsl.languageserver.client.WorkDoneProgressHelper;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
@@ -59,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -79,6 +81,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
@@ -984,6 +987,49 @@ class MethodReturnTypeIndexerTest {
     verify(inferencer, never()).computeReturnTypes(sourceMethod);
     verify(inferencer).computeReturnTypes(currentMethod);
     assertThat(symbolTypeIndex.getReturnTypes(currentMethod)).isEqualTo(NUMBER);
+  }
+
+  @Test
+  void equalDeferredMethodOfReplacementIsRecomputed() {
+    var serverContext = serverContextOf(source);
+    var uri = source.getUri();
+    var removed = new DocumentContext(uri, serverContext);
+    var replacement = new DocumentContext(uri, serverContext);
+    var removedMethod = deferredFunction(removed);
+    var replacementMethod = deferredFunction(replacement);
+    assertThat(removed).isNotSameAs(replacement);
+    assertThat(removedMethod).isEqualTo(replacementMethod).isNotSameAs(replacementMethod);
+
+    when(serverContextProvider.getServerContext(uri)).thenReturn(Optional.of(serverContext));
+    when(serverContext.getDocuments()).thenReturn(Map.of(uri, removed));
+    when(serverContext.getDocumentState(same(removed))).thenReturn(DocumentState.WITH_CONTENT);
+    indexer.computeIfAbsent(removedMethod, () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(), true));
+
+    indexer.clear(uri);
+    when(serverContext.getDocuments()).thenReturn(Map.of(uri, replacement));
+    when(serverContext.getDocumentState(same(replacement))).thenReturn(DocumentState.WITH_CONTENT);
+    indexer.computeIfAbsent(replacementMethod, () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(), true));
+    when(inferencer.computeReturnTypes(same(removedMethod)))
+      .thenReturn(new ComputedReturnTypes(STRING, Set.of(), false));
+    when(inferencer.computeReturnTypes(same(replacementMethod)))
+      .thenReturn(new ComputedReturnTypes(NUMBER, Set.of(), false));
+
+    indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
+
+    verify(inferencer, never()).computeReturnTypes(same(removedMethod));
+    verify(inferencer).computeReturnTypes(same(replacementMethod));
+    assertThat(symbolTypeIndex.getReturnTypes(replacementMethod)).isEqualTo(NUMBER);
+  }
+
+  private static MethodSymbol deferredFunction(DocumentContext owner) {
+    return RegularMethodSymbol.builder()
+      .name("Deferred")
+      .owner(owner)
+      .range(new Range(new Position(4, 0), new Position(6, 12)))
+      .subNameRange(new Range(new Position(4, 8), new Position(4, 16)))
+      .function(true)
+      .export(true)
+      .build();
   }
 
   @Test
