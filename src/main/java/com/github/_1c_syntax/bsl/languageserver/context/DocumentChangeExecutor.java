@@ -176,16 +176,15 @@ public final class DocumentChangeExecutor {
    *     либо остановке рабочего потока до применения нужной версии.
    */
   public CompletableFuture<Void> awaitLatest() {
-    var stopped = workerStopped;
     if (documentReplaced) {
       return CompletableFuture.failedFuture(new CancellationException("Document has been replaced"));
     }
     int targetVersion = latestSubmittedVersion.get();
+    if (workerStopped && targetVersion > latestAppliedVersion.get()) {
+      return CompletableFuture.failedFuture(new CancellationException("Document change executor has stopped"));
+    }
     if (targetVersion <= latestAppliedVersion.get()) {
       return CompletableFuture.completedFuture(null);
-    }
-    if (stopped) {
-      return CompletableFuture.failedFuture(new CancellationException("Document change executor has stopped"));
     }
     return registerWaiter(targetVersion);
   }
@@ -249,7 +248,7 @@ public final class DocumentChangeExecutor {
     var replaced = documentReplaced;
     var applied = version <= latestAppliedVersion.get();
     if (stopped || replaced || applied) {
-      versionWaiters.computeIfPresent(version, (key, futures) -> {
+      versionWaiters.computeIfPresent(version, (Integer key, CopyOnWriteArrayList<CompletableFuture<Void>> futures) -> {
         futures.remove(future);
         return futures.isEmpty() ? null : futures;
       });
