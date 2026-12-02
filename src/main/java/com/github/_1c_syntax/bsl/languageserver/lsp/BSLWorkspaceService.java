@@ -304,10 +304,11 @@ public class BSLWorkspaceService implements WorkspaceService {
    * @param documentContext контекст документа
    */
   private static void removeDocument(ServerContext context, URI uri, DocumentContext documentContext) {
-    if (context.isDocumentOpened(documentContext)) {
-      return;
-    }
-    context.removeDocument(uri);
+    context.runUnderDocumentWriteLock(uri, () -> {
+      if (context.getDocumentNoLock(uri) == documentContext && !context.isDocumentOpened(documentContext)) {
+        context.removeDocument(uri);
+      }
+    });
   }
 
   /**
@@ -320,19 +321,19 @@ public class BSLWorkspaceService implements WorkspaceService {
    * @param documentContext контекст документа
    */
   private static void rebuildAndClearUnderLock(ServerContext context, DocumentContext documentContext) {
-    var lock = context.getDocumentLock(documentContext.getUri());
-    lock.writeLock().lock();
-    try {
+    var uri = documentContext.getUri();
+    context.runUnderDocumentWriteLock(uri, () -> {
+      if (context.getDocumentNoLock(uri) != documentContext || context.isDocumentOpened(documentContext)) {
+        return;
+      }
       context.rebuildDocument(documentContext);
       context.tryClearDocument(documentContext);
-    } finally {
-      lock.writeLock().unlock();
-    }
+    });
   }
 
   /**
    * Перечитывает документ с диска, а если файла к этому времени уже нет — убирает документ из
-   * контекста, как при удалении файла. Удаление идёт вне лока документа: оно снимает и сам лок.
+   * контекста, как при удалении файла.
    *
    * @param context         контекст сервера
    * @param uri             URI документа

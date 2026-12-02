@@ -31,7 +31,6 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.net.URI;
-import java.util.concurrent.locks.ReadWriteLock;
 import java.util.function.Function;
 
 /**
@@ -96,52 +95,73 @@ public class McpDocumentReader {
           + McpWorkspaceFolders.registrationHint(serverContextProvider.getAllContexts().keySet())));
 
     var lock = serverContext.getDocumentLock(uri);
-    var existing = serverContext.getDocument(uri);
-
-    // Открытый в редакторе документ — читаем живой буфер; уже проиндексированный документ для
-    // read-доступа тоже читаем как есть: дерево символов и индекс ссылок переживают очистку AST.
-    // Повторный разбор нужен только для свежих диагностик (requireFreshAst).
-    if (existing != null && (serverContext.isDocumentOpened(existing) || !requireFreshAst)) {
-      lock.readLock().lock();
-      try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
-        return action.apply(existing);
-      } finally {
-        lock.readLock().unlock();
+    var readLock = lock.readLock();
+    readLock.lock();
+    try {
+      if (serverContext.isCurrentDocumentLock(uri, lock)) {
+        var existing = serverContext.getDocumentNoLock(uri);
+        // Для индексного чтения достаточно существующего документа. Диагностики открытого
+        // документа работают с буфером редактора.
+        if (existing != null && (!requireFreshAst || serverContext.isDocumentOpened(existing))) {
+          return applyInWorkspace(serverContext, existing, action);
+        }
       }
+    } finally {
+      readLock.unlock();
     }
 
-    // Нужна сборка: новый документ либо инструмент, которому требуется свежий AST.
-    return buildAndAnalyze(serverContext, lock, uri, action);
+    return buildAndAnalyze(serverContext, uri, action, requireFreshAst);
   }
 
   // AST строим и освобождаем под writeLock, но само действие выполняем под readLock: диагностики и
   // ленивые индексы (например, Autumn) реентрантно читают документы через ServerContext.getDocument
   // (readLock). Под writeLock того же документа это приводило к дедлоку, когда рабочий поток
   // диагностики читал сам анализируемый файл. Ветка read-доступа в access даёт ту же гарантию.
-  private static <T> T buildAndAnalyze(ServerContext serverContext, ReadWriteLock lock, URI uri,
-                                       Function<DocumentContext, T> action) {
-    lock.writeLock().lock();
-    var writeHeld = true;
-    try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
-      var documentContext = serverContext.addDocument(uri);
-      serverContext.rebuildDocument(documentContext);
-
-      // Понижение блокировки: берём readLock, не отпуская writeLock (без окна), затем
-      // отпускаем writeLock — свежий AST не может быть очищен другим потоком до чтения.
-      lock.readLock().lock();
-      lock.writeLock().unlock();
-      writeHeld = false;
+  private static <T> T buildAndAnalyze(ServerContext serverContext, URI uri,
+                                       Function<DocumentContext, T> action, boolean requireFreshAst) {
+    while (true) {
+      var lock = serverContext.getDocumentLock(uri);
+      var writeLock = lock.writeLock();
+      var readLock = lock.readLock();
+      PreparedDocument document;
+      writeLock.lock();
       try {
-        return action.apply(documentContext);
+        if (!serverContext.isCurrentDocumentLock(uri, lock)) {
+          continue;
+        }
+        document = prepareDocument(serverContext, uri, requireFreshAst);
+        readLock.lock();
       } finally {
-        lock.readLock().unlock();
-        clearDocumentQuietly(serverContext, lock, documentContext);
+        writeLock.unlock();
       }
-    } finally {
-      // Страховка: writeLock ещё держится, если addDocument/rebuildDocument бросили до понижения.
-      if (writeHeld) {
-        lock.writeLock().unlock();
+
+      try {
+        return applyInWorkspace(serverContext, document.context(), action);
+      } finally {
+        readLock.unlock();
+        if (document.rebuilt()) {
+          clearDocumentQuietly(serverContext, document.context());
+        }
       }
+    }
+  }
+
+  private static PreparedDocument prepareDocument(ServerContext serverContext, URI uri, boolean requireFreshAst) {
+    try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
+      var existing = serverContext.getDocumentNoLock(uri);
+      var document = existing == null ? serverContext.addDocument(uri) : existing;
+      var rebuild = existing == null || (requireFreshAst && !serverContext.isDocumentOpened(existing));
+      if (rebuild) {
+        serverContext.rebuildDocument(document);
+      }
+      return new PreparedDocument(document, rebuild);
+    }
+  }
+
+  private static <T> T applyInWorkspace(ServerContext serverContext, DocumentContext document,
+                                        Function<DocumentContext, T> action) {
+    try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
+      return action.apply(document);
     }
   }
 
@@ -150,13 +170,15 @@ public class McpDocumentReader {
   // краткое окно, но очистка — best-effort управление памятью (tryClearDocument пропускает открытые
   // в редакторе документы, live-буферы LSP не затрагиваются, глобальный индекс ссылок переживает
   // очистку), поэтому гонка безвредна.
-  private static void clearDocumentQuietly(ServerContext serverContext, ReadWriteLock lock,
-                                           DocumentContext documentContext) {
-    lock.writeLock().lock();
-    try {
-      serverContext.tryClearDocument(documentContext);
-    } finally {
-      lock.writeLock().unlock();
-    }
+  private static void clearDocumentQuietly(ServerContext serverContext, DocumentContext documentContext) {
+    var uri = documentContext.getUri();
+    serverContext.runUnderDocumentWriteLock(uri, () -> {
+      if (serverContext.getDocumentNoLock(uri) == documentContext) {
+        WorkspaceContextHolder.run(serverContext.getWorkspaceUri(), () -> serverContext.tryClearDocument(documentContext));
+      }
+    });
+  }
+
+  private record PreparedDocument(DocumentContext context, boolean rebuilt) {
   }
 }

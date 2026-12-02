@@ -26,8 +26,10 @@ import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.aop.framework.AopProxyUtils;
 
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -72,6 +74,8 @@ public final class DocumentChangeExecutor {
   private final ConcurrentSkipListMap<Integer, CopyOnWriteArrayList<CompletableFuture<Void>>> versionWaiters
     = new ConcurrentSkipListMap<>();
   private volatile boolean running = true;
+  private volatile boolean workerStopped;
+  private volatile boolean documentReplaced;
   private @Nullable String pendingContent;
   private int pendingVersion = -1;
 
@@ -113,6 +117,23 @@ public final class DocumentChangeExecutor {
   }
 
   /**
+   * @param context экземпляр документа, чьи изменения нужно обработать.
+   * @return {@code true}, если executor принадлежит этому экземпляру документа.
+   */
+  public boolean owns(@Nullable DocumentContext context) {
+    return documentContext == context;
+  }
+
+  /**
+   * @param context контекст сервера, которому принадлежит документ.
+   * @return {@code true}, если документ относится к этому контексту сервера.
+   */
+  public boolean belongsTo(ServerContext context) {
+    var owner = documentContext.getServerContext();
+    return owner == context || owner == AopProxyUtils.getSingletonTarget(context);
+  }
+
+  /**
    * Завершает работу executor'а, дожидаясь обработки уже поставленных задач.
    */
   public void shutdown() {
@@ -151,10 +172,17 @@ public final class DocumentChangeExecutor {
    *   как только рабочий поток применит соответствующую версию.
    * </p>
    *
-   * @return future, завершающийся после применения всех накопленных изменений.
+   * @return future, завершающийся после применения изменений или отменяемый при замене документа
+   *     либо остановке рабочего потока до применения нужной версии.
    */
   public CompletableFuture<Void> awaitLatest() {
+    if (documentReplaced) {
+      return CompletableFuture.failedFuture(new CancellationException("Document has been replaced"));
+    }
     int targetVersion = latestSubmittedVersion.get();
+    if (workerStopped && targetVersion > latestAppliedVersion.get()) {
+      return CompletableFuture.failedFuture(new CancellationException("Document change executor has stopped"));
+    }
     if (targetVersion <= latestAppliedVersion.get()) {
       return CompletableFuture.completedFuture(null);
     }
@@ -185,7 +213,12 @@ public final class DocumentChangeExecutor {
     } catch (Exception e) {
       LOGGER.error("Unexpected error in document executor worker: {}", e.getMessage(), e);
     } finally {
-      flushPendingChanges();
+      try {
+        flushPendingChanges();
+      } finally {
+        workerStopped = true;
+        finishPendingWaiters();
+      }
     }
 
     if (interrupted) {
@@ -210,8 +243,16 @@ public final class DocumentChangeExecutor {
       return list;
     });
 
-    if (version <= latestAppliedVersion.get()) {
-      completeWaitersUpTo(latestAppliedVersion.get());
+    // Состояние могло измениться до попадания future в очередь ожиданий.
+    var stopped = workerStopped;
+    var replaced = documentReplaced;
+    var applied = version <= latestAppliedVersion.get();
+    if (stopped || replaced || applied) {
+      versionWaiters.computeIfPresent(version, (Integer key, CopyOnWriteArrayList<CompletableFuture<Void>> futures) -> {
+        futures.remove(future);
+        return futures.isEmpty() ? null : futures;
+      });
+      finishWaiter(future, applied && !replaced);
     }
 
     return future;
@@ -242,22 +283,46 @@ public final class DocumentChangeExecutor {
       return;
     }
 
-    var lock = documentContext.getServerContext().getDocumentLock(documentContext.getUri());
-    lock.writeLock().lock();
+    var serverContext = documentContext.getServerContext();
+    var uri = documentContext.getUri();
 
     try {
-      var workspaceUri = documentContext.getServerContext().getWorkspaceUri();
-      try (var ignored = WorkspaceContextHolder.forUri(workspaceUri)) {
-        changeListener.onChange(documentContext, pendingContent, pendingVersion);
-      }
-      latestAppliedVersion.accumulateAndGet(pendingVersion, Math::max);
-      completeWaitersUpTo(latestAppliedVersion.get());
+      serverContext.runUnderDocumentWriteLock(uri, () -> {
+        if (serverContext.getDocumentNoLock(uri) != documentContext) {
+          documentReplaced = true;
+          finishPendingWaiters();
+          return;
+        }
+        try (var ignored = WorkspaceContextHolder.forUri(serverContext.getWorkspaceUri())) {
+          changeListener.onChange(documentContext, pendingContent, pendingVersion);
+        }
+        latestAppliedVersion.accumulateAndGet(pendingVersion, Math::max);
+        completeWaitersUpTo(latestAppliedVersion.get());
+      });
     } catch (Exception e) {
       LOGGER.error("Error while applying accumulated document changes: {}", e.getMessage(), e);
     } finally {
-      lock.writeLock().unlock();
       pendingContent = null;
       pendingVersion = -1;
+    }
+  }
+
+  private void finishPendingWaiters() {
+    var replaced = documentReplaced;
+    var appliedVersion = latestAppliedVersion.get();
+    var entry = versionWaiters.pollFirstEntry();
+    while (entry != null) {
+      var applied = !replaced && entry.getKey() <= appliedVersion;
+      entry.getValue().forEach(future -> finishWaiter(future, applied));
+      entry = versionWaiters.pollFirstEntry();
+    }
+  }
+
+  private static void finishWaiter(CompletableFuture<Void> future, boolean applied) {
+    if (applied) {
+      future.complete(null);
+    } else {
+      future.cancel(false);
     }
   }
 

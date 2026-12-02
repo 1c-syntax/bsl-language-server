@@ -148,7 +148,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   private volatile boolean maintenance;
 
   /** Методы, изменившиеся в ходе общего прохода и ждущие разноса по потребителям. */
-  private final Set<MethodSymbol> pending = ConcurrentHashMap.newKeySet();
+  private final Set<PendingMethod> pending = ConcurrentHashMap.newKeySet();
 
   /** Методы, тела которых уже разбирались: пустой ответ у них значит «ничего не возвращает». */
   private final Set<MethodSymbol> indexed = ConcurrentHashMap.newKeySet();
@@ -198,7 +198,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       return;
     }
     supportThickClientFileMode = enabled;
-    pending.addAll(indexed);
+    indexed.forEach(this::defer);
     indexed.clear();
     provisional.clear();
     computedAt.clear();
@@ -353,7 +353,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     var startedAt = System.nanoTime();
     rebuilds.clear();
     var progressReporter = workDoneProgressHelper.createProgress(
-      documentsOf(pending),
+      documentsOf(pending.stream().map(PendingMethod::method).toList()),
       getMessage("resolveDocumentsPostfix")
     );
     progressReporter.beginProgress(getMessage("resolveReturnTypes"));
@@ -500,13 +500,14 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   private boolean store(MethodSymbol method, ComputedReturnTypes computed, long startedAt) {
     link(method, computed.consulted());
-    if (!maintenance && computed.consulted().stream().anyMatch(pending::contains)) {
+    if (!maintenance && computed.consulted().stream()
+      .anyMatch(dependency -> pending.contains(new PendingMethod(dependency)))) {
       // Расчёт опирался на значение, которое само ждёт пересчёта: вызванный метод посчитан,
       // но предварительно. Когда проход доведёт его до полного, вызывающему понадобится
       // пересчёт — иначе он навсегда останется с предварительным, а каким оно вышло, решает
       // порядок наполнения. Шаг один, без обхода потребителей по цепочке: цепочку проход
       // разматывает сам, волна за волной.
-      pending.add(method);
+      defer(method);
     }
     if (!maintenance && computed.types().isEmpty()) {
       // Пустое значение функции, посчитанное при наполнении области, значит «неизвестно»
@@ -515,12 +516,12 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       // сам себя неполным не считает. Такие пересчитываются проходом, когда область
       // наполнена и все имена разрешаются одинаково. Повторно сюда они не попадают: в
       // самом проходе пустое значение уже окончательно.
-      pending.add(method);
+      defer(method);
     }
     if (computed.incomplete()) {
       // Расчёт видел метод, значение которого ещё не посчитано: так бывает, пока рабочая
       // область наполняется. Такой метод пересчитывается проходом после наполнения.
-      pending.add(method);
+      defer(method);
       if (maintenance && LOGGER.isDebugEnabled()) {
         LOGGER.debug("Отложен повторно: {} из {}; не посчитаны: {}",
           method.getName(), method.getOwner().getUri(),
@@ -558,8 +559,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    *
    * @return методы, которые надо посчитать заново.
    */
-  private Set<MethodSymbol> outdated() {
-    var outdated = new LinkedHashSet<MethodSymbol>();
+  private Set<PendingMethod> outdated() {
+    var outdated = new LinkedHashSet<PendingMethod>();
     for (var method : indexed) {
       var dependencies = dependenciesByUri.get(method.getOwner().getUri());
       if (dependencies == null) {
@@ -568,7 +569,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       var computed = computedAt.getOrDefault(method, 0L);
       for (var dependency : dependencies) {
         if (changedAt.getOrDefault(dependency, 0L) > computed) {
-          outdated.add(method);
+          outdated.add(new PendingMethod(method));
           break;
         }
       }
@@ -640,7 +641,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   private void drainPending(ServerContext serverContext, ResolveProgress progress) {
     for (var pass = 0; pass < MAX_PASSES && !pending.isEmpty(); pass++) {
-      var roots = List.copyOf(pending);
+      var scheduled = List.copyOf(pending);
+      var roots = scheduled.stream().map(PendingMethod::method).toList();
       pending.clear();
       progress.plan(documentsOf(roots));
       var changesBefore = valueChanges.get();
@@ -654,7 +656,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         // этом может оказаться метод вне волны: зависимость поменялась после его расчёта ещё
         // при наполнении, а разнос его не пересчитал — документ был отпущен, — и до первой
         // волны устаревших никто не искал.
-        roots.forEach(outdated::remove);
+        scheduled.forEach(outdated::remove);
         pending.clear();
         if (outdated.isEmpty()) {
           LOGGER.debug("Волна {}: пересчитано методов {}, ни одно значение не изменилось — проход окончен",
@@ -665,6 +667,25 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       pending.addAll(outdated);
       LOGGER.debug("Волна {}: пересчитано методов {}, снова отложено {}, из них устаревших {}",
         pass + 1, roots.size(), pending.size(), outdated.size());
+    }
+  }
+
+  private void defer(MethodSymbol method) {
+    pending.add(new PendingMethod(method));
+  }
+
+  private record PendingMethod(MethodSymbol method) {
+    @Override
+    public boolean equals(@Nullable Object other) {
+      // DocumentContext.equals учитывает URI, а очередь должна различать его регистрации.
+      return other instanceof PendingMethod(var otherMethod)
+        && method.getOwner() == otherMethod.getOwner()
+        && method.equals(otherMethod);
+    }
+
+    @Override
+    public int hashCode() {
+      return method.hashCode();
     }
   }
 
@@ -783,11 +804,15 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       recomputeLoading(serverContext, byDocument.get(component.get(0)));
       return;
     }
+    var documents = serverContext.getDocuments();
     withDocumentsLoaded(serverContext, component, () -> {
       for (var pass = 0; pass < MAX_PASSES; pass++) {
         var changed = false;
         for (var method : methods) {
-          changed |= recompute(method);
+          var owner = method.getOwner();
+          if (documents.get(owner.getUri()) == owner) {
+            changed |= recompute(method);
+          }
         }
         if (!changed) {
           return;
@@ -1382,19 +1407,16 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
      * @return {@code true}, если документ разобран здесь: тогда и отпускать его здесь.
      */
     private boolean loadIfReleased(DocumentContext documentContext) {
-      var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
-      lock.lock();
-      try {
-        if (isReadable(documentContext)) {
+      var uri = documentContext.getUri();
+      return serverContext.underDocumentWriteLock(uri, () -> {
+        if (serverContext.getDocumentNoLock(uri) != documentContext || isReadable(documentContext)) {
           return false;
         }
-        rebuilds.recordReload(documentContext.getUri());
+        rebuilds.recordReload(uri);
         serverContext.rebuildDocument(documentContext);
         // Файл мог не прочитаться: тогда документ не разобран, и отпускать его нечего.
         return isReadable(documentContext);
-      } finally {
-        lock.unlock();
-      }
+      });
     }
 
     /**
@@ -1407,13 +1429,12 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       if (!loaded) {
         return;
       }
-      var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
-      lock.lock();
-      try {
-        serverContext.tryClearDocument(documentContext);
-      } finally {
-        lock.unlock();
-      }
+      var uri = documentContext.getUri();
+      serverContext.runUnderDocumentWriteLock(uri, () -> {
+        if (serverContext.getDocumentNoLock(uri) == documentContext) {
+          serverContext.tryClearDocument(documentContext);
+        }
+      });
     }
   }
 
@@ -1451,32 +1472,36 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @param work          работа над ними.
    */
   private void withDocumentsLoaded(ServerContext serverContext, List<URI> component, Runnable work) {
-    var locked = new ArrayList<URI>(component.size());
-    var loaded = new ArrayList<DocumentContext>(component.size());
     // Замки берутся в порядке имён: здесь их держится сразу несколько, и без общего порядка
     // два потока на пересекающихся компонентах встали бы друг против друга.
     var ordered = component.stream().sorted(Comparator.comparing(URI::toString)).toList();
-    try {
-      for (var uri : ordered) {
-        var documentContext = serverContext.getDocuments().get(uri);
-        if (documentContext == null) {
-          continue;
+    withDocumentWriteLocks(serverContext, ordered, 0, () -> {
+      var loaded = new ArrayList<DocumentContext>(ordered.size());
+      try {
+        for (var uri : ordered) {
+          var document = serverContext.getDocumentNoLock(uri);
+          if (document != null && !isReadable(document)) {
+            rebuilds.recordReload(uri);
+            serverContext.rebuildDocument(document);
+            loaded.add(document);
+          }
         }
-        serverContext.getDocumentLock(uri).writeLock().lock();
-        locked.add(uri);
-        if (!isReadable(documentContext)) {
-          rebuilds.recordReload(uri);
-          serverContext.rebuildDocument(documentContext);
-          loaded.add(documentContext);
-        }
+        work.run();
+      } finally {
+        loaded.stream().filter(document -> serverContext.getDocumentNoLock(document.getUri()) == document)
+          .forEach(serverContext::tryClearDocument);
       }
+    });
+  }
+
+  private static void withDocumentWriteLocks(ServerContext serverContext, List<URI> ordered, int index, Runnable work) {
+    // Только малая компонента, не более MAX_DOCUMENTS_IN_MEMORY документов.
+    if (index == ordered.size()) {
       work.run();
-    } finally {
-      loaded.forEach(serverContext::tryClearDocument);
-      for (var index = locked.size() - 1; index >= 0; index--) {
-        serverContext.getDocumentLock(locked.get(index)).writeLock().unlock();
-      }
+      return;
     }
+    serverContext.runUnderDocumentWriteLock(ordered.get(index),
+      () -> withDocumentWriteLocks(serverContext, ordered, index + 1, work));
   }
 
   /**
@@ -1497,24 +1522,39 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если хоть у одного метода набор типов изменился.
    */
   private boolean recomputeLoading(ServerContext serverContext, List<MethodSymbol> methods) {
-    var documentContext = methods.get(0).getOwner();
-    var lock = serverContext.getDocumentLock(documentContext.getUri());
-    lock.readLock().lock();
+    var uri = methods.get(0).getOwner().getUri();
+    var lock = serverContext.getDocumentLock(uri);
+    var readLock = lock.readLock();
+    readLock.lock();
     try {
-      if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+      if (serverContext.isCurrentDocumentLock(uri, lock)) {
+        var document = serverContext.getDocumentNoLock(uri);
+        if (document == null) {
+          return false;
+        }
+        if (isReadable(document)) {
+          return recomputeEach(ownedMethods(document, methods));
+        }
       }
     } finally {
-      lock.readLock().unlock();
+      readLock.unlock();
     }
-    lock.writeLock().lock();
-    try {
+
+    return serverContext.underDocumentWriteLock(uri, () -> {
+      var documentContext = serverContext.getDocumentNoLock(uri);
+      if (documentContext == null) {
+        return false;
+      }
+      var owned = ownedMethods(documentContext, methods);
+      if (owned.isEmpty()) {
+        return false;
+      }
       // Пока ждали блокировку, документ мог догрузить другой поток: тогда разбирать его
       // заново не надо, а освобождать — тем более, он сейчас кому-то нужен.
       if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+        return recomputeEach(owned);
       }
-      rebuilds.recordReload(documentContext.getUri());
+      rebuilds.recordReload(uri);
       // Разбор сам пересчитает экспортные методы документа по событию, а неэкспортные,
       // до которых дошла очередь, пересчитываются явно.
       serverContext.rebuildDocument(documentContext);
@@ -1524,12 +1564,14 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         // файла не вернёт, только повторит ошибку чтения.
         return false;
       }
-      var changed = recomputeEach(methods);
+      var changed = recomputeEach(owned);
       serverContext.tryClearDocument(documentContext);
       return changed;
-    } finally {
-      lock.writeLock().unlock();
-    }
+    });
+  }
+
+  private static List<MethodSymbol> ownedMethods(DocumentContext document, List<MethodSymbol> methods) {
+    return methods.stream().filter(method -> method.getOwner() == document).toList();
   }
 
   /**
