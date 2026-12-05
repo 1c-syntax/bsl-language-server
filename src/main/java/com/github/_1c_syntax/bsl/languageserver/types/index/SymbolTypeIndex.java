@@ -41,6 +41,7 @@ import com.github._1c_syntax.bsl.languageserver.types.registry.FormByNameResolve
 import com.github._1c_syntax.bsl.languageserver.types.registry.TemplateByNameResolver;
 import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvider;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
+import com.github._1c_syntax.bsl.languageserver.utils.DescriptionTypes;
 import com.github._1c_syntax.bsl.parser.description.CollectionTypeDescription;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import com.github._1c_syntax.bsl.parser.description.ParameterDescription;
@@ -79,12 +80,6 @@ public class SymbolTypeIndex {
 
   /** Минимальное число сегментов квалифицированной ссылки ({@code Модуль.Метод}). */
   private static final int MIN_QUALIFIED_SEGMENTS = 2;
-
-  /** Коллекция строк — у дерева значений строки лежат в ней, а не в самом дереве. */
-  private static final String ROWS = "Строки";
-
-  /** Свойство таблицы формы с типом её строки. */
-  private static final String CURRENT_DATA = "ТекущиеДанные";
 
   /** Наименьшая ссылка на метаданные: вид объекта, его имя и имя подчинённого. */
   private static final int MIN_METADATA_SEGMENTS = 3;
@@ -255,6 +250,22 @@ public class SymbolTypeIndex {
    */
   public TypeSet getDeclaredReturnTypes(MethodSymbol method) {
     return declaredReturnTypes.getOrDefault(method, TypeSet.EMPTY);
+  }
+
+  /**
+   * Соединить тип из документирующего комментария с переданным результатом вывода.
+   * <p>
+   * Применяет те же правила, что {@link #getReturnTypes(MethodSymbol)}: для совпавшего
+   * типа сохраняется уточнение из комментария, а известные поля дополняются из вывода.
+   * Общий индекс и его кеш объединений не изменяются, поэтому метод подходит для результата,
+   * посчитанного только в одном контексте компиляции.
+   *
+   * @param method метод, чей документирующий комментарий нужно учесть.
+   * @param inferred отдельный результат вывода по телу, в том числе пустой.
+   * @return объединённый тип; пустой набор, если оба источника пусты.
+   */
+  public TypeSet getReturnTypes(MethodSymbol method, TypeSet inferred) {
+    return combine(getDeclaredReturnTypes(method), inferred);
   }
 
   /**
@@ -455,15 +466,44 @@ public class SymbolTypeIndex {
    */
   private boolean anyAwaitsUnparsedModule(@Nullable List<? extends TypeDescription> types, DocumentContext owner,
                                           Set<MethodSymbol> visited) {
-    return types != null && types.stream().anyMatch(type -> awaitsUnparsedModule(type, owner, visited));
+    return DescriptionTypes.linksOf(types).anyMatch(link -> linkAwaitsUnparsedModule(link, owner, visited));
   }
 
-  /** Ведёт ли в ещё не разобранный модуль ссылка одного описания типа, его элементов или полей. */
-  private boolean awaitsUnparsedModule(TypeDescription type, DocumentContext owner, Set<MethodSymbol> visited) {
-    return linkAwaitsUnparsedModule(linkOf(type), owner, visited)
-      || (type instanceof CollectionTypeDescription collection
-      && anyAwaitsUnparsedModule(collection.valueTypes(), owner, visited))
-      || anyFieldAwaitsUnparsedModule(type.fields(), owner, visited);
+  /** Может ли значение по ссылке зависеть от исходников вне документа со ссылкой. */
+  public boolean linkMayReadAnotherDocument(String link, DocumentContext owner) {
+    return linkMayReadAnotherDocument(link, owner, null);
+  }
+
+  /** Может ли значение из документации параметра зависеть от другого документа. */
+  public boolean parameterMayReadAnotherDocument(ParameterDefinition parameter, DocumentContext owner) {
+    return parameter.getDescription()
+      .map(description -> DescriptionTypes.linksOf(description.types())
+        .anyMatch(link -> linkMayReadAnotherDocument(link, owner)))
+      .orElse(false);
+  }
+
+  /** Может ли объявленный тип возврата зависеть от другого документа. */
+  public boolean returnMayReadAnotherDocument(MethodSymbol method) {
+    return returnMayReadAnotherDocument(method, null);
+  }
+
+  private boolean returnMayReadAnotherDocument(MethodSymbol method, @Nullable Set<MethodSymbol> visited) {
+    var returnedValue = method.getDescription().map(MethodDescription::getReturnedValue).orElse(List.of());
+    if (returnedValue.isEmpty()) {
+      return false;
+    }
+    Set<MethodSymbol> seen = visited == null ? new HashSet<>() : visited;
+    return seen.add(method)
+      && DescriptionTypes.linksOf(returnedValue).anyMatch(link -> linkMayReadAnotherDocument(link, method.getOwner(), seen));
+  }
+
+  private boolean linkMayReadAnotherDocument(String link, DocumentContext owner, @Nullable Set<MethodSymbol> visited) {
+    if (link.contains(".")) {
+      // Квалифицированная цепочка может читать типы других модулей и форм на любом шаге.
+      return true;
+    }
+    var local = findLocalFunction(owner, link);
+    return local != null && returnMayReadAnotherDocument(local, visited);
   }
 
   /**
@@ -514,24 +554,6 @@ public class SymbolTypeIndex {
       .map(MethodSymbol.class::cast)
       .map(function -> returnAwaitsUnparsedModule(function, visited))
       .orElse(false);
-  }
-
-  /**
-   * Ссылка {@code См.} описания типа: само описание-ссылка либо ссылка, уточняющая простой тип
-   * ({@code СтрокаТабличнойЧасти: См. …}).
-   */
-  private static @Nullable String linkOf(TypeDescription type) {
-    if (type.variant() == TypeDescription.Variant.HYPERLINK) {
-      return type.name();
-    }
-    var hyperlink = type.hyperlink();
-    return hyperlink == null ? null : hyperlink.link();
-  }
-
-  private boolean anyFieldAwaitsUnparsedModule(@Nullable List<ParameterDescription> fields, DocumentContext owner,
-                                               Set<MethodSymbol> visited) {
-    return fields != null
-      && fields.stream().anyMatch(field -> anyAwaitsUnparsedModule(field.types(), owner, visited));
   }
 
   /**
@@ -775,6 +797,15 @@ public class SymbolTypeIndex {
     }
   }
 
+  /** Сбросить результаты расчёта по телам при смене режимов, сохранив типы из описаний. */
+  public void clearInferredReturnTypes() {
+    inferredByUri.keySet().forEach(uri -> inferredByUri.computeIfPresent(uri, (key, methods) -> {
+      methods.forEach(inferredReturnTypes::remove);
+      return null;
+    }));
+    combinedReturnTypes.clear();
+  }
+
   private void indexMethodsRecursive(SourceDefinedSymbol parent, List<MethodSymbol> collected) {
     if (parent instanceof MethodSymbol method) {
       method.getDescription().ifPresent(descr -> {
@@ -868,7 +899,10 @@ public class SymbolTypeIndex {
     if (localFunction != null) {
       return resolveLocalFunctionTypes(localFunction, owner, fileType, visited);
     }
-    return typeRegistry.resolve(link, fileType).map(TypeSet::of).orElse(TypeSet.EMPTY);
+    var homonyms = documentedHomonyms(link, fileType);
+    return homonyms.isEmpty()
+      ? typeRegistry.resolve(link, fileType).map(TypeSet::of).orElse(TypeSet.EMPTY)
+      : homonyms;
   }
 
   /**
@@ -1065,17 +1099,7 @@ public class SymbolTypeIndex {
     }
     TypeSet acc = TypeSet.EMPTY;
     for (var td : descriptions) {
-      var resolved = resolveTypeDescription(td, context);
-      // У коллекций (`Соответствие из КлючИЗначение: * Ключ - ...`) поля описывают
-      // ЭЛЕМЕНТ и навешиваются внутри resolveCollection; у простых типов
-      // (`Структура: * Поле - ...`) — на сам тип.
-      if (td.variant() != TypeDescription.Variant.COLLECTION) {
-        resolved = applyFields(resolved, td, context);
-        // У коллекционной записи автор перечислил элементы сам — даже если они не
-        // разрешились, подставлять вместо них умолчание реестра нельзя.
-        resolved = attachDefaultElementTypes(resolved);
-      }
-      acc = acc.union(resolved);
+      acc = acc.union(resolveTypeDescription(td, context, null));
     }
     return acc;
   }
@@ -1123,20 +1147,49 @@ public class SymbolTypeIndex {
    *   <li>{@code SIMPLE} — простое имя резолвится через {@link TypeRegistry}.</li>
    * </ul>
    */
-  private TypeSet resolveTypeDescription(TypeDescription td, ResolutionContext context) {
+  private TypeSet resolveTypeDescription(TypeDescription td, ResolutionContext context,
+                                         @Nullable TypeDescription enclosingCollection) {
     return switch (td.variant()) {
-      case HYPERLINK ->
-        resolveSeeReference(td.name(), context.owner(), context.fileType(), context.visited());
-      case SIMPLE -> resolveSimple(td, context);
-      case COLLECTION -> resolveCollection((CollectionTypeDescription) td, context);
+      case HYPERLINK -> applyDescription(
+        resolveSeeReference(td.name(), context.owner(), context.fileType(), context.visited()),
+        td, context, enclosingCollection);
+      case SIMPLE -> resolveSimple(td, context, enclosingCollection);
+      case COLLECTION -> resolveCollection((CollectionTypeDescription) td, context, enclosingCollection);
     };
   }
 
-  private TypeSet resolveCollection(CollectionTypeDescription td, ResolutionContext context) {
-    var headRef = resolveOne(td.collectionName()).orElse(null);
-    if (headRef == null) {
+  private TypeSet applyDescription(TypeSet type, TypeDescription td, ResolutionContext context,
+                                   @Nullable TypeDescription enclosingCollection) {
+    var resolved = attachDefaultElementTypes(applyFields(type, td, context));
+    return applyEnclosingFields(resolved, context, enclosingCollection);
+  }
+
+  private TypeSet applyEnclosingFields(TypeSet type, ResolutionContext context,
+                                      @Nullable TypeDescription enclosingCollection) {
+    return enclosingCollection == null ? type : applyFields(type, enclosingCollection, context);
+  }
+
+  private TypeSet resolveCollection(CollectionTypeDescription td, ResolutionContext context,
+                                    @Nullable TypeDescription enclosingCollection) {
+    var name = td.collectionName();
+    if (name.isBlank()) {
       return TypeSet.EMPTY;
     }
+    var homonyms = documentedHomonyms(name, context.fileType());
+    if (homonyms.isEmpty()) {
+      var head = resolveOne(name).orElseThrow();
+      return applyEnclosingFields(resolveCollection(head, td, context), context, enclosingCollection);
+    }
+
+    var result = TypeSet.EMPTY;
+    for (var headRef : homonyms.refs()) {
+      var resolved = resolveCollection(headRef, td, context);
+      result = result.union(applyEnclosingFields(resolved, context, enclosingCollection));
+    }
+    return result;
+  }
+
+  private TypeSet resolveCollection(TypeRef headRef, CollectionTypeDescription td, ResolutionContext context) {
     var itemValueProperty = OpenDataObjectInference.itemValueProperty(headRef.qualifiedName());
     if (itemValueProperty != null) {
       // `СписокЗначений из T` — то же, что `СписокЗначений:` с полем `* Значение - T`: тип
@@ -1159,7 +1212,7 @@ public class SymbolTypeIndex {
       } else {
         // Поля коллекции (`* Ключ - Строка`) относятся к элементу (КлючИЗначение,
         // строке ТЗ и т.п.), поэтому навешиваем их на тип элемента, а не на голову.
-        var eager = applyFields(resolveTypes(List.of(valueType), context), td, context);
+        var eager = resolveTypeDescription(valueType, context, td);
         if (!eager.isEmpty()) {
           result = result.withElement(headRef, eager);
         }
@@ -1184,7 +1237,7 @@ public class SymbolTypeIndex {
     // У коллекции описанные звёздочками имена — это свойства её элемента, а не её самой:
     // обращений вида «Таблица.Цена» или «Соответствие.Ключ» в 1С нет. Собственные
     // свойства бывают только у структуроподобных типов — им поля и остаются.
-    var elementRef = collectionElement(headRef, context.fileType());
+    var elementRef = DocumentedCollectionTypes.fieldElement(typeRegistry, headRef, context.fileType());
     var fieldsRef = elementRef == null ? headRef : elementRef;
     var result = elementRef == null ? base : TypeSet.of(elementRef);
     for (var field : fields) {
@@ -1210,37 +1263,6 @@ public class SymbolTypeIndex {
       }
     }
     return elementRef == null ? result : base.withElement(headRef, result);
-  }
-
-  /**
-   * Элемент коллекции — строка таблицы или дерева, элемент табличной части или
-   * коллекции формы, пара «ключ и значение» соответствия.
-   *
-   * @param ref      тип, к которому относится описание полей.
-   * @param fileType язык, на котором ищется член-коллекция строк.
-   * @return тип элемента; {@code null} у типов, где описанные поля принадлежат самому
-   *     типу, и у тех, элемент которых реестру неизвестен.
-   */
-  private @Nullable TypeRef collectionElement(TypeRef ref, FileType fileType) {
-    if (!OpenDataObjectInference.isElementBearingCollection(ref.qualifiedName())) {
-      return null;
-    }
-    var direct = firstRef(typeRegistry.getDefaultElementTypes(ref));
-    if (direct != null) {
-      return direct;
-    }
-    // Дерево значений само не обходится: его строки лежат в отдельной коллекции «Строки»,
-    // и колонки описания принадлежат строке именно этой коллекции.
-    return typeRegistry.findMember(ref, MemberKind.PROPERTY, ROWS, fileType)
-      .map(MemberDescriptor::returnTypes)
-      .map(SymbolTypeIndex::firstRef)
-      .map(typeRegistry::getDefaultElementTypes)
-      .map(SymbolTypeIndex::firstRef)
-      .orElse(null);
-  }
-
-  private static @Nullable TypeRef firstRef(TypeSet types) {
-    return types.refs().stream().findFirst().orElse(null);
   }
 
   /**
@@ -1297,11 +1319,6 @@ public class SymbolTypeIndex {
   }
 
   /**
-   * Простое имя типа из описания. За именем определяемого типа стоит набор, поэтому
-   * имя сперва спрашивается у реестра как набор; всё прочее — один тип, а незнакомое
-   * имя остаётся пользовательским типом, как и было.
-   */
-  /**
    * Простой тип, возможно уточнённый ссылкой: {@code СтрокаТабличнойЧасти: См. Справочник.Товары.ЕдиницыИзмерения}.
    * <p>
    * Голова такой записи говорит, чем значение является, а ссылка указывает на коллекцию,
@@ -1309,63 +1326,42 @@ public class SymbolTypeIndex {
    * у коллекции берётся её элемент — вместе с колонками, которые у него уже есть. Ссылка на
    * тип, коллекцией не являющийся, отдаётся как есть.
    *
-   * @param td      описание типа.
-   * @param context контекст разрешения.
+   * @param td                  описание типа.
+   * @param context             контекст разрешения.
+   * @param enclosingCollection описание коллекции, поля которой принадлежат этому элементу.
    * @return тип; {@link TypeSet#EMPTY}, если не разрешился ни ссылкой, ни именем.
    */
-  private TypeSet resolveSimple(TypeDescription td, ResolutionContext context) {
+  private TypeSet resolveSimple(TypeDescription td, ResolutionContext context,
+                                @Nullable TypeDescription enclosingCollection) {
     var hyperlink = td.hyperlink();
-    if (hyperlink == null) {
-      return resolveSimple(td.name());
-    }
-    var linked = resolveSeeReference(hyperlink.link(), context.owner(), context.fileType(), context.visited());
-    if (linked.isEmpty()) {
-      return resolveSimple(td.name());
-    }
-    var element = elementOf(linked, context.fileType());
-    return element.isEmpty() ? linked : element;
-  }
-
-  /**
-   * Элемент коллекции: уточнённый по месту, иначе элемент из реестра, иначе тип
-   * свойства {@code ТекущиеДанные}.
-   * <p>
-   * Третий источник нужен таблицам формы: элементов у них не заведено, а тип строки
-   * объявлен свойством {@code ТекущиеДанные} — на него и опирается запись
-   * «строка: {@code См.} таблица формы».
-   *
-   * @param types    типы коллекции.
-   * @param fileType язык, на котором ищется член.
-   * @return типы элемента; {@link TypeSet#EMPTY}, если ни одного из источников нет.
-   */
-  private TypeSet elementOf(TypeSet types, FileType fileType) {
-    var result = TypeSet.EMPTY;
-    for (var ref : types.refs()) {
-      var attached = types.getElementTypes(ref);
-      if (!attached.isEmpty()) {
-        result = result.union(attached);
-        continue;
+    if (hyperlink != null) {
+      var linked = resolveSeeReference(hyperlink.link(), context.owner(), context.fileType(), context.visited());
+      if (!linked.isEmpty()) {
+        var element = DocumentedCollectionTypes.elementsOf(typeRegistry, linked, context.fileType());
+        return applyDescription(element.isEmpty() ? linked : element, td, context, enclosingCollection);
       }
-      var defaults = typeRegistry.getDefaultElementTypes(ref);
-      result = result.union(defaults.isEmpty() ? currentDataOf(ref, fileType) : defaults);
+    }
+
+    var name = td.name();
+    var homonyms = documentedHomonyms(name, context.fileType());
+    if (homonyms.isEmpty()) {
+      return applyDescription(resolveSimple(name), td, context, enclosingCollection);
+    }
+
+    var result = TypeSet.EMPTY;
+    for (var alternative : homonyms.refs()) {
+      result = result.union(applyDescription(TypeSet.of(alternative), td, context, enclosingCollection));
     }
     return result;
   }
 
-  /**
-   * Типы свойства {@code ТекущиеДанные} у указанного типа — строки, которую отдаёт
-   * таблица формы.
-   *
-   * @param ref      тип-владелец свойства.
-   * @param fileType язык, на котором ищется член.
-   * @return типы свойства; {@link TypeSet#EMPTY}, если такого свойства у типа нет.
-   */
-  private TypeSet currentDataOf(TypeRef ref, FileType fileType) {
-    return typeRegistry.findMember(ref, MemberKind.PROPERTY, CURRENT_DATA, fileType)
-      .map(MemberDescriptor::returnTypes)
-      .orElse(TypeSet.EMPTY);
+  private TypeSet documentedHomonyms(String name, FileType fileType) {
+    return fileType == FileType.BSL
+      ? typeRegistry.resolveDocumentedHomonyms(name.trim()).orElse(TypeSet.EMPTY)
+      : TypeSet.EMPTY;
   }
 
+  /** Простое имя, определяемый тип или незарегистрированное имя пользовательского типа. */
   private TypeSet resolveSimple(String name) {
     if (name.isBlank()) {
       return TypeSet.EMPTY;

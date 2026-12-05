@@ -23,15 +23,22 @@ package com.github._1c_syntax.bsl.languageserver.types.registry;
 
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.model.AccessMode;
+import com.github._1c_syntax.bsl.languageserver.types.model.BilingualString;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
+import com.github._1c_syntax.bsl.languageserver.types.model.PlatformMetadata;
+import com.github._1c_syntax.bsl.languageserver.types.PlatformMemberVersions;
+import com.github._1c_syntax.bsl.support.CompatibilityMode;
 import com.github._1c_syntax.utils.StringInterner;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Индекс метаданных членов для дешёвых pre-filter'ов диагностик: read-only
@@ -51,25 +58,49 @@ public class MemberMetadataIndex {
   private final Map<TypeRef, Set<String>> readOnlyByType = new ConcurrentHashMap<>();
   private final Set<String> readOnlyNames = ConcurrentHashMap.newKeySet();
   private final Set<String> versionedNames = ConcurrentHashMap.newKeySet();
+  private final Map<String, Set<String>> deprecatedVersions = new ConcurrentHashMap<>();
+  private final Map<String, Set<String>> introducedVersions = new ConcurrentHashMap<>();
+  private final Map<TypeRef, Set<PlatformMetadata>> genericRestrictions = new ConcurrentHashMap<>();
   private final StringInterner names = new StringInterner();
 
   public void index(TypeRef ref, MemberDescriptor member) {
-    var versioned = member.metadata().hasVersionInfo();
-    var readOnly = member.metadata().accessMode() == AccessMode.READ;
+    var metadata = member.metadata();
+    if (member.generic() && (metadata.hasVersionInfo() || metadata.accessMode() == AccessMode.READ)) {
+      genericRestrictions.computeIfAbsent(ref, ignored -> ConcurrentHashMap.newKeySet()).add(metadata);
+    }
+    indexName(ref, member.bilingualName(), metadata);
+  }
+
+  /**
+   * Добавить возможные имена членов до построения дескрипторов специализации.
+   * Индекс по типу заполняется только готовыми дескрипторами.
+   */
+  void indexGeneratedNames(TypeRef genericType, Supplier<Stream<BilingualString>> names) {
+    var restrictions = genericRestrictions.get(genericType);
+    if (restrictions == null) {
+      return;
+    }
+    try (var generatedNames = names.get()) {
+      generatedNames.forEach(name -> restrictions.forEach(metadata -> indexName(null, name, metadata)));
+    }
+  }
+
+  private void indexName(@Nullable TypeRef ref, BilingualString name, PlatformMetadata metadata) {
+    var versioned = metadata.hasVersionInfo();
+    var readOnly = metadata.accessMode() == AccessMode.READ;
     if (!versioned && !readOnly) {
       return;
     }
-    var readOnlyOfType = readOnly
-      ? readOnlyByType.computeIfAbsent(ref, k -> ConcurrentHashMap.newKeySet())
-      : Set.<String>of();
-    var bn = member.bilingualName();
-    indexLocale(bn.ru(), versioned, readOnly, readOnlyOfType);
-    indexLocale(bn.en(), versioned, readOnly, readOnlyOfType);
+    var readOnlyOfType = readOnly && ref != null
+      ? readOnlyByType.computeIfAbsent(ref, ignored -> ConcurrentHashMap.newKeySet())
+      : null;
+    indexLocale(name.ru(), versioned, readOnly, readOnlyOfType, metadata);
+    indexLocale(name.en(), versioned, readOnly, readOnlyOfType, metadata);
   }
 
   /** Регистрирует одно из двух написаний имени (ru/en) во всех релевантных индексах. */
   private void indexLocale(String name, boolean versioned, boolean readOnly,
-                           Set<String> readOnlyOfType) {
+                           @Nullable Set<String> readOnlyOfType, PlatformMetadata metadata) {
     if (name.isEmpty()) {
       return;
     }
@@ -77,10 +108,19 @@ public class MemberMetadataIndex {
     var lc = names.intern(name.toLowerCase(Locale.ROOT));
     if (versioned) {
       versionedNames.add(lc);
+      if (!metadata.deprecatedSinceVersion().isEmpty()) {
+        deprecatedVersions.computeIfAbsent(lc, ignored -> ConcurrentHashMap.newKeySet())
+          .add(metadata.deprecatedSinceVersion());
+      }
+      if (!metadata.sinceVersion().isEmpty()) {
+        introducedVersions.computeIfAbsent(lc, ignored -> ConcurrentHashMap.newKeySet()).add(metadata.sinceVersion());
+      }
     }
     if (readOnly) {
       readOnlyNames.add(lc);
-      readOnlyOfType.add(lc);
+      if (readOnlyOfType != null) {
+        readOnlyOfType.add(lc);
+      }
     }
   }
 
@@ -99,5 +139,17 @@ public class MemberMetadataIndex {
 
   public boolean isVersionedName(String name) {
     return versionedNames.contains(name.toLowerCase(Locale.ROOT));
+  }
+
+  /** Хотя бы один одноимённый член может быть устаревшим в целевой платформе. */
+  public boolean mayBeDeprecated(String name, CompatibilityMode target) {
+    var versions = deprecatedVersions.get(name.toLowerCase(Locale.ROOT));
+    return versions != null && versions.stream().anyMatch(version -> PlatformMemberVersions.firesDeprecated(version, target));
+  }
+
+  /** Хотя бы один одноимённый член может ещё отсутствовать в целевой платформе. */
+  public boolean mayBeUnavailable(String name, CompatibilityMode target) {
+    var versions = introducedVersions.get(name.toLowerCase(Locale.ROOT));
+    return versions != null && versions.stream().anyMatch(version -> PlatformMemberVersions.firesUnavailable(version, target));
   }
 }
