@@ -1149,29 +1149,7 @@ public class ExpressionTypeInferencer {
       ctx.dependencies.add(owner.getUri());
     }
     try {
-      // При первичном rebuild свой AST уже доступен, а ServerContext обновит состояние
-      // только после обработчиков события. Контекстный результат не должен попасть в общий индекс.
-      if (contextual) {
-        try {
-          return contextualReturnTypes(method, ctx, ctx.executionContext);
-        } catch (DocumentContentUnavailableException exception) {
-          LOGGER.debug("Document {} was released while inferring contextual return types", owner.getUri(), exception);
-          ctx.contextualReturns.noteCellRead();
-          // Документ мог закрыться после проверки состояния; известные типы остаются в индексе.
-          return symbolTypeIndex.getReturnTypes(method);
-        }
-      }
-      var mode = ctx.executionContext;
-      if (mode != null && owner.getFileType() == FileType.BSL && unloadedTargetIsExcluded(method, ctx, mode)) {
-        ctx.contextualReturns.noteCellRead();
-        return null;
-      }
-
-      // Заранее посчитаны только экспортные функции. Неэкспортную, вызванную из её же
-      // документа, считаем на месте — дерево разбора здесь доступно. Документы сравниваются
-      // по ссылке: на URI в рабочей области приходится ровно один DocumentContext, а
-      // сравнение самих URI нормализует проценты и стоит заметно дороже.
-      return neutralReferenceType(method, ctx);
+      return resolveMethodReturnType(method, ctx, owner, contextual);
     } finally {
       ctx.visited.remove(method);
     }
@@ -1194,6 +1172,33 @@ public class ExpressionTypeInferencer {
       ctx.noteMissingData();
     }
     return result;
+  }
+
+  private @Nullable TypeSet resolveMethodReturnType(MethodSymbol method, InferenceContext ctx,
+                                                     DocumentContext owner, boolean contextual) {
+    // При первичном rebuild свой AST уже доступен, а ServerContext обновит состояние
+    // только после обработчиков события. Контекстный результат не должен попасть в общий индекс.
+    if (contextual) {
+      try {
+        return contextualReturnTypes(method, ctx, ctx.executionContext);
+      } catch (DocumentContentUnavailableException exception) {
+        LOGGER.debug("Document {} was released while inferring contextual return types", owner.getUri(), exception);
+        ctx.contextualReturns.noteCellRead();
+        // Документ мог закрыться после проверки состояния; известные типы остаются в индексе.
+        return symbolTypeIndex.getReturnTypes(method);
+      }
+    }
+    var mode = ctx.executionContext;
+    if (mode != null && owner.getFileType() == FileType.BSL && unloadedTargetIsExcluded(method, ctx, mode)) {
+      ctx.contextualReturns.noteCellRead();
+      return null;
+    }
+
+    // Заранее посчитаны только экспортные функции. Неэкспортную, вызванную из её же
+    // документа, считаем на месте — дерево разбора здесь доступно. Документы сравниваются
+    // по ссылке: на URI в рабочей области приходится ровно один DocumentContext, а
+    // сравнение самих URI нормализует проценты и стоит заметно дороже.
+    return neutralReferenceType(method, ctx);
   }
 
   /** Повторный вызов с теми же входами переиспользует и неполный ответ только внутри этого запроса. */
@@ -1333,7 +1338,7 @@ public class ExpressionTypeInferencer {
     if (owner.getFileType() != FileType.BSL) {
       return false;
     }
-    var excluded = owner.<Boolean>tryReadRetainedSymbols(tree -> {
+    var excluded = owner.<Boolean>tryReadRetainedSymbols((SymbolTree tree) -> {
       if (owner.getServerContext().getDocumentNoLock(owner.getUri()) != owner
         || method.getRootParent(ModuleSymbol.class).orElse(null) != tree.getModule()) {
         return null;
