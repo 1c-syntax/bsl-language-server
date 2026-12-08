@@ -370,7 +370,7 @@ public class ExpressionTypeInferencer {
     }
     var cacheKey = cacheKeyFor(node, ctx);
     var uri = ctx.documentContext.getUri();
-    var revision = inferredExpressionTypeIndex.inputRevision();
+    var revision = cacheKey == null ? 0L : inferredExpressionTypeIndex.inputRevision();
     if (cacheKey != null) {
       var cached = inferredExpressionTypeIndex.get(uri, cacheKey);
       if (cached != null) {
