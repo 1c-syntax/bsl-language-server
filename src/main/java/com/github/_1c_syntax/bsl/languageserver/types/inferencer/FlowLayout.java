@@ -62,6 +62,8 @@ import java.util.Set;
 final class FlowLayout {
 
   private static final int MIN_BRANCH_EDGES = 2;
+  private static final CfgEdge[] NO_PREDECESSORS = new CfgEdge[0];
+  private static final int[] NO_PREDECESSOR_INDEXES = new int[0];
 
   /**
    * Оператор с границами и вершиной, которой он принадлежит.
@@ -94,6 +96,7 @@ final class FlowLayout {
     }
   }
 
+  private final ControlFlowGraph graph;
   private final List<Slot> slots;
   private final Map<ParserRuleContext, Slot> byStatement;
   private final List<CfgVertex> orderedVertices;
@@ -102,14 +105,54 @@ final class FlowLayout {
 
   /** Операторы с вызовами: считаются по первому требованию, см. {@link #hasCall}. */
   private final Lazy<Set<ParserRuleContext>> callStatements = new Lazy<>(this::findCallStatements);
+  private final Lazy<VertexTraversal> traversal = new Lazy<>(this::indexVertices);
+
+  /** Номера вершин и предшественников в порядке штатного обхода. */
+  static final class VertexTraversal {
+    private final List<CfgVertex> vertices;
+    private final CfgEdge[][] incoming;
+    private final int[][] predecessors;
+    private final int entry;
+    private final int exit;
+
+    VertexTraversal(List<CfgVertex> vertices, CfgEdge[][] incoming, int[][] predecessors, int entry, int exit) {
+      this.vertices = vertices;
+      this.incoming = incoming;
+      this.predecessors = predecessors;
+      this.entry = entry;
+      this.exit = exit;
+    }
+
+    List<CfgVertex> vertices() {
+      return vertices;
+    }
+
+    CfgEdge[][] incoming() {
+      return incoming;
+    }
+
+    int[][] predecessors() {
+      return predecessors;
+    }
+
+    int entry() {
+      return entry;
+    }
+
+    int exit() {
+      return exit;
+    }
+  }
 
   private FlowLayout(
+    ControlFlowGraph graph,
     List<Slot> slots,
     Map<ParserRuleContext, Slot> byStatement,
     List<CfgVertex> orderedVertices,
     int bodyStartLine,
     int bodyEndLine
   ) {
+    this.graph = graph;
     this.slots = slots;
     this.byStatement = byStatement;
     this.orderedVertices = orderedVertices;
@@ -169,6 +212,7 @@ final class FlowLayout {
     // Последнего токена может не быть у недоразобранного блока — тогда границей служит первый.
     var bodyStop = Objects.requireNonNullElse(body.getStop(), bodyStart);
     return new FlowLayout(
+      graph,
       List.copyOf(slots),
       byStatement,
       orderVertices(graph),
@@ -177,6 +221,32 @@ final class FlowLayout {
     );
   }
 
+  VertexTraversal traversal() {
+    return traversal.getOrCompute();
+  }
+
+  private VertexTraversal indexVertices() {
+    var count = orderedVertices.size();
+    Map<CfgVertex, Integer> indexes = new IdentityHashMap<>(count);
+    for (var i = 0; i < count; i++) {
+      indexes.put(orderedVertices.get(i), i);
+    }
+
+    var edgesByVertex = new CfgEdge[count][];
+    var predecessors = new int[count][];
+    for (var i = 0; i < count; i++) {
+      var incomingEdges = graph.incomingEdgesOf(orderedVertices.get(i));
+      var edges = incomingEdges.isEmpty() ? NO_PREDECESSORS : incomingEdges.toArray(CfgEdge[]::new);
+      var sources = edges.length == 0 ? NO_PREDECESSOR_INDEXES : new int[edges.length];
+      for (var edge = 0; edge < edges.length; edge++) {
+        sources[edge] = indexes.get(graph.getEdgeSource(edges[edge]));
+      }
+      edgesByVertex[i] = edges;
+      predecessors[i] = sources;
+    }
+    return new VertexTraversal(orderedVertices, edgesByVertex, predecessors,
+      indexes.get(graph.getEntryPoint()), indexes.getOrDefault(graph.getExitPoint(), -1));
+  }
   /**
    * Добавить оператор в раскладку.
    *

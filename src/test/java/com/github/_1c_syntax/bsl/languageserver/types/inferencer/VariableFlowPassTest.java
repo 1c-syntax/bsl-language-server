@@ -146,6 +146,23 @@ class VariableFlowPassTest {
     assertThat(allocated).isBetween(0L, variables.size() * 512L);
   }
 
+  @Test
+  void vertexTraversalIndexesVerticesAndPredecessors() {
+    var traversal = layout.traversal();
+
+    assertThat(traversal.vertices()).isNotEmpty();
+    assertThat(traversal.entry()).isGreaterThanOrEqualTo(0);
+    assertThat(traversal.exit()).isGreaterThanOrEqualTo(0);
+    assertThat(traversal.incoming()).hasNumberOfRows(traversal.vertices().size());
+    assertThat(traversal.predecessors()).hasNumberOfRows(traversal.vertices().size());
+    for (var i = 0; i < traversal.vertices().size(); i++) {
+      assertThat(traversal.predecessors()[i]).hasSize(traversal.incoming()[i].length);
+      for (var predIndex : traversal.predecessors()[i]) {
+        assertThat(predIndex).isBetween(0, traversal.vertices().size() - 1);
+      }
+    }
+  }
+
   private VariableFlowPass pass(List<VariableSymbol> variables, FlowInputs inputs) {
     var indexes = new IdentityHashMap<VariableSymbol, Integer>();
     for (var i = 0; i < variables.size(); i++) {
