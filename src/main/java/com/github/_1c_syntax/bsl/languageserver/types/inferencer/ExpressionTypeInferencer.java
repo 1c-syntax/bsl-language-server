@@ -370,9 +370,9 @@ public class ExpressionTypeInferencer {
     }
     var cacheKey = cacheKeyFor(node, ctx);
     var uri = ctx.documentContext.getUri();
-    var revision = inferredExpressionTypeIndex.inputRevision();
-    if (cacheKey != null) {
-      var cached = inferredExpressionTypeIndex.get(uri, cacheKey);
+    var neutralQuery = cacheKey == null ? null : inferredExpressionTypeIndex.neutralQuery(uri, cacheKey);
+    if (neutralQuery != null) {
+      var cached = neutralQuery.cached();
       if (cached != null) {
         return cached;
       }
@@ -380,8 +380,8 @@ public class ExpressionTypeInferencer {
     ctx.depth++;
     try {
       var result = inferWithContexts(node, ctx, useCallerContext, tryReturnedLocalProjection);
-      if (cacheKey != null && completeRoot(ctx)) {
-        inferredExpressionTypeIndex.put(uri, cacheKey, result, ctx.dependencies, revision);
+      if (neutralQuery != null && completeRoot(ctx)) {
+        inferredExpressionTypeIndex.put(neutralQuery, result, ctx.dependencies);
       }
       return result;
     } finally {
@@ -1321,6 +1321,7 @@ public class ExpressionTypeInferencer {
       return inferContextualReturnTypes(method, ctx, context);
     }
     ctx.contextualReturns.noteCellRead();
+    ctx.contextualReturns.noteUnshareableRead();
 
     var serverContext = owner.getServerContext();
     var lock = serverContext.getDocumentLock(owner.getUri()).readLock();
@@ -1384,29 +1385,184 @@ public class ExpressionTypeInferencer {
     if (!sameFlow) {
       ctx.contextualReturns.noteCellRead();
     }
-    var reusable = canUseContextualReturns(ctx);
-    var remembered = reusable ? ctx.contextualReturns.get(key) : null;
+    var guard = ctx.contextualReturns.guard(key, ctx);
+    var sharedQuery = canShareContextualReturn(method, ctx)
+      ? inferredExpressionTypeIndex.contextualMethodQuery(method.getOwner().getUri(), method, target)
+      : null;
+    var settled = reuseSettledContextualReturn(sharedQuery, key, guard, sameFlow, ctx);
+    if (settled != null) {
+      return settled;
+    }
+    // Вне расчёта ячеек достаточно обычного чтения результата по ключу.
+    var allowIndependent = sameFlow && ctx.flowSession.cellsComputing();
+    var local = reuseRequestLocalContextualReturn(key, guard, allowIndependent, ctx);
+    if (local != null) {
+      return local;
+    }
+    return computeContextualReturnTypes(method, target, ctx, guard, allowIndependent, sameFlow, sharedQuery);
+  }
+
+  private @Nullable TypeSet reuseSettledContextualReturn(
+    InferredExpressionTypeIndex.@Nullable ContextualMethodQuery sharedQuery,
+    ContextualReturnKey key,
+    ContextualReturnCache.Guard guard,
+    boolean sameFlow,
+    InferenceContext ctx
+  ) {
+    var settled = sharedQuery == null ? null : sharedQuery.cached();
+    if (settled == null || !matchesSharedContextualReturn(settled, guard, ctx)) {
+      return null;
+    }
+    if (sameFlow && settled.hadCellReads()) {
+      ctx.contextualReturns.noteCellRead();
+    }
+    if (sameFlow && settled.contextSensitive()) {
+      markContextSensitive(ctx);
+    }
+    ctx.dependencies.addAll(settled.dependencies());
+    ctx.consulted.addAll(settled.consulted());
+    ctx.flowBodiesRead.addAll(settled.flowBodiesRead());
+    ctx.contextualReturns.remember(key, settled.types(), 0L);
+    return settled.types();
+  }
+
+  private static @Nullable TypeSet reuseRequestLocalContextualReturn(
+    ContextualReturnKey key,
+    ContextualReturnCache.Guard guard,
+    boolean allowIndependent,
+    InferenceContext ctx
+  ) {
+    if (!canUseContextualReturns(ctx)) {
+      return null;
+    }
+    var remembered = ctx.contextualReturns.get(key);
     if (remembered != null) {
       return remembered;
     }
-
-    var guard = ctx.contextualReturns.guard(key, ctx);
-    // Вне расчёта ячеек достаточно обычного чтения результата по ключу.
-    var allowIndependent = sameFlow && ctx.flowSession.cellsComputing();
-    var partial = reusable ? ctx.contextualReturns.get(guard, allowIndependent) : null;
-    if (partial != null) {
-      inheritReturn(partial, ctx);
-      return partial.types();
+    var partial = ctx.contextualReturns.get(guard, allowIndependent);
+    if (partial == null) {
+      return null;
     }
-    return computeContextualReturnTypes(method, target, ctx, guard, allowIndependent);
+    inheritReturn(partial, ctx);
+    return partial.types();
   }
 
-  private TypeSet computeContextualReturnTypes(MethodSymbol method, ExecutionContext target, InferenceContext ctx,
-                                                ContextualReturnCache.Guard guard, boolean allowIndependent) {
+  private boolean canShareContextualReturn(MethodSymbol method, InferenceContext ctx) {
+    return workspacePopulated
+      && method.getOwner() == ctx.documentContext
+      && isNormalReturnPass(ctx)
+      && isShareableRequestState(ctx);
+  }
+
+  private static boolean isNormalReturnPass(InferenceContext ctx) {
+    return !ctx.failed
+      && !ctx.refining
+      && !ctx.contextualReturns.preparingCells
+      && !ctx.contextualReturns.resolvingDeferredReturns;
+  }
+
+  private static boolean isShareableRequestState(InferenceContext ctx) {
+    return ctx.inProgress.isEmpty()
+      && ctx.contextualReturns.revision() == 0
+      && hasCleanContextualFlow(ctx.flowSession);
+  }
+
+  private static boolean hasCleanContextualFlow(VariableFlowAnalyzer.FlowSession session) {
+    return !session.cellsComputing() && !session.cellsIncomplete();
+  }
+
+  private static boolean matchesSharedContextualReturn(
+    InferredExpressionTypeIndex.SettledContextualReturn entry,
+    ContextualReturnCache.Guard guard,
+    InferenceContext ctx
+  ) {
+    if (ctx.depth > entry.maxVerifiedStartDepth()) {
+      return false;
+    }
+    if (!Collections.disjoint(entry.consulted(), ctx.visited)) {
+      return false;
+    }
+    if (!guard.activeBodies().isEmpty()) {
+      if (!Collections.disjoint(entry.flowBodiesRead(), guard.activeBodies())) {
+        return false;
+      }
+      if (!Collections.disjoint(entry.consulted(), guard.activeMethods())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private record EvaluatedContextualReturn(TypeSet inferred, boolean intrinsicSensitive) { }
+
+  private TypeSet computeContextualReturnTypes(
+    MethodSymbol method,
+    ExecutionContext target,
+    InferenceContext ctx,
+    ContextualReturnCache.Guard guard,
+    boolean allowIndependent,
+    boolean sameFlow,
+    InferredExpressionTypeIndex.@Nullable ContextualMethodQuery sharedQuery
+  ) {
     var revision = ctx.contextualReturns.revision();
     var cellReads = ctx.contextualReturns.cellReads();
+    var unshareableReads = ctx.contextualReturns.unshareableReads();
     var nested = ctx.nested(method.getOwner(), target);
-    var inferred = returnTypesInContext(method, nested, target);
+    var evaluated = evaluateContextualReturnBody(method, target, nested, sameFlow, sharedQuery != null);
+    inheritNestedContextualState(ctx, nested);
+    var result = symbolTypeIndex.getReturnTypes(method, evaluated.inferred());
+    var hadCellReads = cellReads != ctx.contextualReturns.cellReads();
+    if (canRememberReturn(nested)) {
+      rememberCompletedContextualReturn(ctx, nested, guard, result, revision, allowIndependent, hadCellReads);
+      if (sharedQuery != null && unshareableReads == ctx.contextualReturns.unshareableReads()) {
+        publishSettledContextualReturn(sharedQuery, ctx, nested, guard, result, revision,
+          evaluated.intrinsicSensitive(), hadCellReads);
+      }
+      return result;
+    }
+    // Неполный вход ячейки живёт в сессии и может использоваться с той же защитой и ревизией.
+    if (!nested.hasOtherMissingInputs() && canUseContextualReturns(nested)) {
+      ctx.contextualReturns.remember(guard, returnSnapshot(result, nested), revision);
+    }
+    return result;
+  }
+
+  private EvaluatedContextualReturn evaluateContextualReturnBody(
+    MethodSymbol method,
+    ExecutionContext target,
+    InferenceContext nested,
+    boolean sameFlow,
+    boolean trackIntrinsicSensitivity
+  ) {
+    if (!trackIntrinsicSensitivity) {
+      return new EvaluatedContextualReturn(returnTypesInContext(method, nested, target), false);
+    }
+    var callerTracking = nested.flowSession.contextTracking;
+    var callerSensitive = nested.flowSession.contextSensitive;
+    if (!callerTracking) {
+      variableFlowAnalyzer.startContextTracking(nested.flowSession);
+    }
+    nested.flowSession.contextFreeDeclarations = true;
+    nested.flowSession.contextSensitive = false;
+    try {
+      var inferred = returnTypesInContext(method, nested, target);
+      return new EvaluatedContextualReturn(inferred, nested.flowSession.contextSensitive);
+    } finally {
+      var intrinsic = nested.flowSession.contextSensitive;
+      nested.flowSession.contextTracking = callerTracking;
+      nested.flowSession.contextSensitive = restoredSensitivity(sameFlow, callerTracking, callerSensitive, intrinsic);
+    }
+  }
+
+  private static boolean restoredSensitivity(boolean sameFlow, boolean callerTracking,
+                                             boolean callerSensitive, boolean intrinsic) {
+    if (!sameFlow) {
+      return callerSensitive;
+    }
+    return callerSensitive || (callerTracking && intrinsic);
+  }
+
+  private static void inheritNestedContextualState(InferenceContext ctx, InferenceContext nested) {
     ctx.inheritMissingInputs(nested);
     ctx.failed |= nested.failed;
     ctx.cycleCut |= nested.cycleCut;
@@ -1416,21 +1572,59 @@ public class ExpressionTypeInferencer {
     ctx.consulted.addAll(nested.consulted);
     ctx.cutMethods.addAll(nested.cutMethods);
     ctx.flowBodiesRead.addAll(nested.flowBodiesRead);
-    var result = symbolTypeIndex.getReturnTypes(method, inferred);
-    if (canRememberReturn(nested)) {
-      if (allowIndependent && revision == ctx.contextualReturns.revision()
-          && cellReads == ctx.contextualReturns.cellReads()) {
-        ctx.contextualReturns.rememberWithoutCellInputs(guard, returnSnapshot(result, nested));
-      } else {
-        ctx.contextualReturns.remember(guard.key(), result, revision);
-      }
-      return result;
+  }
+
+  private static void rememberCompletedContextualReturn(
+    InferenceContext ctx,
+    InferenceContext nested,
+    ContextualReturnCache.Guard guard,
+    TypeSet result,
+    long revision,
+    boolean allowIndependent,
+    boolean hadCellReads
+  ) {
+    if (allowIndependent && revision == ctx.contextualReturns.revision() && !hadCellReads) {
+      ctx.contextualReturns.rememberWithoutCellInputs(guard, returnSnapshot(result, nested));
+    } else {
+      ctx.contextualReturns.remember(guard.key(), result, revision);
     }
-    // Неполный вход ячейки живёт в сессии и может использоваться с той же защитой и ревизией.
-    if (!nested.hasOtherMissingInputs() && canUseContextualReturns(nested)) {
-      ctx.contextualReturns.remember(guard, returnSnapshot(result, nested), revision);
+  }
+
+  private void publishSettledContextualReturn(
+    InferredExpressionTypeIndex.ContextualMethodQuery sharedQuery,
+    InferenceContext ctx,
+    InferenceContext nested,
+    ContextualReturnCache.Guard guard,
+    TypeSet result,
+    long revision,
+    boolean intrinsicSensitive,
+    boolean hadCellReads
+  ) {
+    if (!canPublishSettledContextualReturn(ctx, nested, guard, revision)) {
+      return;
     }
-    return result;
+    inferredExpressionTypeIndex.put(sharedQuery, new InferredExpressionTypeIndex.SettledContextualReturn(
+      result,
+      Set.copyOf(nested.consulted),
+      Set.copyOf(nested.dependencies),
+      Set.copyOf(nested.flowBodiesRead),
+      guard.depth(),
+      intrinsicSensitive,
+      hadCellReads
+    ));
+  }
+
+  private static boolean canPublishSettledContextualReturn(
+    InferenceContext ctx,
+    InferenceContext nested,
+    ContextualReturnCache.Guard guard,
+    long revision
+  ) {
+    return hasCurrentReturnInputs(ctx)
+      && revision == 0
+      && ctx.contextualReturns.revision() == 0
+      && hasCleanContextualFlow(nested.flowSession)
+      && Collections.disjoint(nested.flowBodiesRead, guard.activeBodies());
   }
 
   /** Только завершённые результаты без текущих приближений переживают вложенный вызов. */
@@ -1938,10 +2132,11 @@ public class ExpressionTypeInferencer {
         .computeIfAbsent(target, key -> new Lazy<>(() -> propertyMethodInference.outParameterCallsOf(key)))
         .getOrCompute();
     var owner = variable.getOwner();
+    var ownerUri = owner.getUri();
     var variablesByBody = new IdentityHashMap<BSLParser.CodeBlockContext, BodyVariables>();
     return new FlowInputs(
       ctx.flowSession,
-      ctx.flowBodiesRead::add,
+      body -> ctx.flowBodiesRead.add(new InferredExpressionTypeIndex.FlowBodyKey(ownerUri, body.getStart().getTokenIndex())),
       // Тот же критерий, что у кэша выведенных типов переменных: вложенный расчёт
       // (внутри инференса другой переменной) мог быть усечён защитой от циклов,
       // и переиспользовать такой результат как самостоятельный нельзя. Уточняющий

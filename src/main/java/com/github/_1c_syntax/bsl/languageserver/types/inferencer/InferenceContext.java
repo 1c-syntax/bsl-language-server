@@ -26,9 +26,9 @@ import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionCon
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
 import com.github._1c_syntax.bsl.languageserver.types.AssignmentCommentCache;
+import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex.FlowBodyKey;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ConfigurationGeneration;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
-import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
@@ -78,8 +78,8 @@ final class InferenceContext {
   final Set<MethodSymbol> consulted = new HashSet<>();
   /** Вызовы, отсечённые защитой от повторного входа вместо чтения результата метода. */
   final Set<MethodSymbol> cutMethods = new HashSet<>();
-  /** Тела, чьи текущие окружения были проверены при вычислении. */
-  final Set<BSLParser.CodeBlockContext> flowBodiesRead = new HashSet<>();
+  /** Ключи тел, чьи текущие окружения были проверены при вычислении. */
+  final Set<FlowBodyKey> flowBodiesRead = new HashSet<>();
   /** Расчёт упёрся в уже считающийся метод и оборвал цикл. */
   boolean cycleCut;
   /**

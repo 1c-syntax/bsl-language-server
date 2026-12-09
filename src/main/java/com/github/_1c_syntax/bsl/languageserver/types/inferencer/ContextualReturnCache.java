@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
+import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex.FlowBodyKey;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ConfigurationGeneration;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
@@ -63,6 +64,7 @@ final class ContextualReturnCache {
   private final Map<BSLParser.CodeBlockContext, Optional<MethodSymbol>> bodyMethods = new HashMap<>();
   private long revision;
   private long cellReads;
+  private long unshareableReads;
   private @Nullable CellPreparationAttempts preparations;
   private @Nullable ContextualReturnCache preparationOwner;
   /** Самостоятельный расчёт ячеек. Его промежуточные результаты остаются внутри запроса. */
@@ -99,6 +101,7 @@ final class ContextualReturnCache {
     var result = values.get(key);
     if (result != null) {
       noteCellRead();
+      noteUnshareableRead();
     }
     return result;
   }
@@ -111,9 +114,18 @@ final class ContextualReturnCache {
     return cellReads;
   }
 
+  long unshareableReads() {
+    return unshareableReads;
+  }
+
   void noteCellRead() {
     // Сюда относятся и чтения готовых значений с неизвестным набором входных ячеек.
     cellReads++;
+  }
+
+  void noteUnshareableRead() {
+    // Чтения чужого AST или локального кеша без полного набора зависимостей не публикуются в общий кеш.
+    unshareableReads++;
   }
 
   Object approximationInputs(Guard guard) {
@@ -147,28 +159,28 @@ final class ContextualReturnCache {
 
   /** Защита от повторного входа и остаток глубины на входе в расчёт. */
   record Guard(ContextualReturnKey key, Set<SourceDefinedSymbol> visited,
-               Set<BSLParser.CodeBlockContext> activeBodies, Set<MethodSymbol> activeMethods,
-               Set<BSLParser.CodeBlockContext> otherBodies, int depth, boolean cellsComputing) {
+               Set<FlowBodyKey> activeBodies, Set<MethodSymbol> activeMethods,
+               Set<FlowBodyKey> otherBodies, int depth, boolean cellsComputing) {
     Guard(ContextualReturnKey key, Set<SourceDefinedSymbol> visited,
-          Set<BSLParser.CodeBlockContext> activeBodies, int depth) {
+          Set<FlowBodyKey> activeBodies, int depth) {
       this(key, visited, activeBodies, Set.of(), activeBodies, depth, false);
     }
   }
 
   /** Частичный результат сохраняет признаки отсечения и зависимости для вызывающего расчёта. */
   record Result(TypeSet types, Set<MethodSymbol> consulted, Set<URI> dependencies, Set<MethodSymbol> cutMethods,
-                Set<BSLParser.CodeBlockContext> flowBodiesRead,
+                Set<FlowBodyKey> flowBodiesRead,
                 boolean cycleCut, boolean bodyInFlowCut, boolean depthCut,
                 @Nullable Set<MethodSymbol> missingInputs, boolean incompleteCellInput) {
     Result(TypeSet types, Set<MethodSymbol> consulted, Set<URI> dependencies, Set<MethodSymbol> cutMethods,
-           Set<BSLParser.CodeBlockContext> flowBodiesRead,
+           Set<FlowBodyKey> flowBodiesRead,
            boolean cycleCut, boolean bodyInFlowCut, boolean depthCut) {
       this(types, consulted, dependencies, cutMethods, flowBodiesRead, cycleCut, bodyInFlowCut, depthCut, Set.of(),
         false);
     }
   }
 
-  private record Site(ContextualReturnKey key, Set<BSLParser.CodeBlockContext> otherBodies,
+  private record Site(ContextualReturnKey key, Set<FlowBodyKey> otherBodies,
                       boolean rootFlow, boolean cellsComputing) {
     static Site of(Guard guard) {
       return new Site(guard.key(), guard.otherBodies(), guard.visited().size() <= 1, guard.cellsComputing());
@@ -205,18 +217,22 @@ final class ContextualReturnCache {
 
   Guard guard(ContextualReturnKey key, InferenceContext context) {
     var activeBodies = context.flowSession.activeBodies();
+    var uri = context.documentContext.getUri();
+    Set<FlowBodyKey> activeBodyKeys = new HashSet<>();
     Set<MethodSymbol> activeMethods = new HashSet<>();
-    Set<BSLParser.CodeBlockContext> otherBodies = new HashSet<>();
+    Set<FlowBodyKey> otherBodies = new HashSet<>();
     for (var body : activeBodies) {
+      var bodyKey = new FlowBodyKey(uri, body.getStart().getTokenIndex());
+      activeBodyKeys.add(bodyKey);
       var method = bodyMethods.computeIfAbsent(body, ignored -> methodOf(body, context));
       if (method.isPresent()) {
         activeMethods.add(method.orElseThrow());
       } else {
-        otherBodies.add(body);
+        otherBodies.add(bodyKey);
       }
     }
-    return new Guard(key, Set.copyOf(context.visited), activeBodies, Set.copyOf(activeMethods), Set.copyOf(otherBodies),
-      context.depth, context.flowSession.cellsComputing());
+    return new Guard(key, Set.copyOf(context.visited), Set.copyOf(activeBodyKeys), Set.copyOf(activeMethods),
+      Set.copyOf(otherBodies), context.depth, context.flowSession.cellsComputing());
   }
 
   private static Optional<MethodSymbol> methodOf(BSLParser.CodeBlockContext body, InferenceContext context) {
@@ -232,6 +248,7 @@ final class ContextualReturnCache {
     var matched = matchedGuards.get(guard);
     if (matched != null) {
       noteCellRead();
+      noteUnshareableRead();
       return matched;
     }
     var site = Site.of(guard);
@@ -241,12 +258,14 @@ final class ContextualReturnCache {
         if (entry.matches(guard)) {
           matchedGuards.put(guard, entry.result());
           noteCellRead();
+          noteUnshareableRead();
           return entry.result();
         }
       }
     }
     var independent = allowIndependent && withoutCellInputs != null ? withoutCellInputs.get(guard.key()) : null;
     if (independent != null && Site.of(independent.guard()).equals(site) && independent.matches(guard)) {
+      noteUnshareableRead();
       return independent.result();
     }
     return null;
