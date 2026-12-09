@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMetadata;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticScope;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
@@ -35,9 +36,11 @@ import com.github._1c_syntax.bsl.languageserver.types.TypeService.TypedMember;
 import com.github._1c_syntax.bsl.support.CompatibilityMode;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.Range;
+import org.springframework.beans.factory.annotation.Qualifier;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 
 /**
  * Подсвечивает вызов метода, обращение к свойству платформенного типа или
@@ -67,12 +70,17 @@ public class UnavailableMemberCallDiagnostic extends AbstractDiagnostic {
 
   private final TypeService typeService;
   private final LanguageServerConfiguration configuration;
+  private final ServerContextProvider contextProvider;
+
+  @Qualifier("memberAccessHelperExecutor")
+  private final ExecutorService executor;
 
   @Override
   public void check() {
     var target = PlatformMemberVersions.targetCompatibilityMode(documentContext, configuration);
     // Оба вида мест — за один обход AST.
-    var callSites = PlatformMemberCalls.collectUnavailable(documentContext, typeService, target);
+    var callSites = PlatformMemberCalls.collectUnavailable(documentContext, typeService, target, executor,
+      contextProvider);
     checkMembers(callSites.members(), target);
     checkConstructedTypes(callSites.constructedTypes(), target);
   }

@@ -38,6 +38,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -148,6 +149,21 @@ public class ExecutorConfiguration {
   @WorkspaceScope(proxyMode = ScopedProxyMode.INTERFACES)
   public ExecutorService diagnosticComputerExecutor() {
     return createWorkspaceExecutorService("diagnostic-computer-");
+  }
+
+  // Ограниченный пул без очереди. Занятый исполнитель сразу отклоняет задачу.
+  @Bean(destroyMethod = "shutdown")
+  public ExecutorService memberAccessHelperExecutor() {
+    int defaultWorkers = Math.clamp(ForkJoinPool.getCommonPoolParallelism(), 1, 3);
+    return memberAccessHelperExecutor(defaultWorkers);
+  }
+
+  public ExecutorService memberAccessHelperExecutor(int requestedWorkers) {
+    int workers = Math.clamp(requestedWorkers, 1, 8);
+    return new ContextPropagatingExecutorService(new ThreadPoolExecutor(
+      workers, workers, 0L, TimeUnit.MILLISECONDS,
+      new SynchronousQueue<>(), new NamedThreadFactory("member-access-helper-")
+    ));
   }
 
   @Bean(destroyMethod = "shutdown")

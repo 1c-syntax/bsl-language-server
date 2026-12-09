@@ -23,24 +23,43 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMessage;
+import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.model.BilingualString;
 import com.github._1c_syntax.bsl.languageserver.types.model.PlatformMetadata;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @CleanupContextBeforeClassAndAfterClass
 class UnavailableMemberCallDiagnosticTest extends AbstractDiagnosticTest<UnavailableMemberCallDiagnostic> {
 
   @Autowired
   private TypeRegistry typeRegistry;
+
+  @Autowired
+  private TypeService typeService;
+
+  @Autowired
+  @Qualifier("memberAccessHelperExecutor")
+  private ExecutorService helperExecutor;
 
   UnavailableMemberCallDiagnosticTest() {
     super(UnavailableMemberCallDiagnostic.class);
@@ -120,6 +139,45 @@ class UnavailableMemberCallDiagnosticTest extends AbstractDiagnosticTest<Unavail
       assertThat(getDiagnostics("UnavailableMemberCallType")).isEmpty();
     } finally {
       configuration.getV8PlatformOptions().setTargetVersion(null);
+    }
+  }
+
+  @Test
+  void parallelUnavailableCallsPreserveOrderedDiagnostics() {
+    initServerContext(TestUtils.PATH_TO_METADATA);
+    var uri = Path.of(TestUtils.PATH_TO_METADATA, "CommonModules", "ОбщегоНазначения", "Ext", "Module.bsl")
+      .toAbsolutePath().toUri();
+    var fixture = getText();
+    var text = fixture + "\n" + "SplitFixturePlaceholder();\n".repeat(8_200) + fixture;
+    var document = TestUtils.getDocumentContext(uri, text, context);
+    var workspaceConfiguration = context.getLanguageServerConfiguration();
+    var options = workspaceConfiguration.getV8PlatformOptions();
+    var previousTarget = options.getTargetVersion();
+
+    try {
+      options.setTargetVersion("8.3.10");
+
+      var busyHelper = mock(ExecutorService.class);
+      when(busyHelper.submit(ArgumentMatchers.<Callable<?>>any())).thenThrow(new RejectedExecutionException());
+      var serial = new UnavailableMemberCallDiagnostic(typeService, workspaceConfiguration, serverContextProvider,
+        busyHelper);
+      serial.setInfo(diagnosticInstance.getInfo());
+
+      var observedHelper = mock(ExecutorService.class, delegatesTo(helperExecutor));
+      var parallel = new UnavailableMemberCallDiagnostic(typeService, workspaceConfiguration, serverContextProvider,
+        observedHelper);
+      parallel.setInfo(diagnosticInstance.getInfo());
+
+      var expected = serial.getDiagnostics(document);
+      var actual = parallel.getDiagnostics(document);
+
+      assertThat(expected).hasSize(2);
+      assertThat(actual).containsExactlyElementsOf(expected);
+      verify(busyHelper).submit(ArgumentMatchers.<Callable<?>>any());
+      verify(observedHelper).submit(ArgumentMatchers.<Callable<?>>any());
+    } finally {
+      options.setTargetVersion(previousTarget);
+      context.removeDocument(document.getUri());
     }
   }
 

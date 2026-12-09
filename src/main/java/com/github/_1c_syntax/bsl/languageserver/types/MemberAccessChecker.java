@@ -22,20 +22,40 @@
 package com.github._1c_syntax.bsl.languageserver.types;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
+import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvider;
-import lombok.RequiredArgsConstructor;
+import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.ParseTreeWalker;
 import org.eclipse.lsp4j.Range;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.IntFunction;
+import java.util.function.Supplier;
 
 /**
  * Проверка существования и доступности членов без формирования диагностических сообщений.
@@ -48,11 +68,34 @@ import java.util.Set;
  */
 @Component
 @WorkspaceScope
-@RequiredArgsConstructor
 public class MemberAccessChecker {
+  private static final int MIN_PARALLEL_SITES = 8_192;
+  private static final int MIN_MULTI_RANGE_SITES = 32_768;
+  private static final int MAX_RANGES = 8;
+
   private final CompilationContextResolver contextResolver;
   private final TypeService typeService;
   private final GlobalScopeProvider globalScopeProvider;
+  private final @Nullable ExecutorService helperExecutor;
+  private final @Nullable Map<URI, ServerContext> liveContexts;
+
+  public MemberAccessChecker(CompilationContextResolver contextResolver, TypeService typeService,
+                             GlobalScopeProvider globalScopeProvider) {
+    this(contextResolver, typeService, globalScopeProvider, null, null);
+  }
+
+  @Autowired
+  public MemberAccessChecker(CompilationContextResolver contextResolver, TypeService typeService,
+                             GlobalScopeProvider globalScopeProvider,
+                             @Qualifier("memberAccessHelperExecutor") @Nullable ExecutorService helperExecutor,
+                             @Nullable ServerContextProvider contextProvider) {
+    this.contextResolver = contextResolver;
+    this.typeService = typeService;
+    this.globalScopeProvider = globalScopeProvider;
+    this.helperExecutor = helperExecutor;
+    // Провайдер возвращает живое представление карты контекстов, а не их снимок.
+    liveContexts = contextProvider != null ? contextProvider.getAllContexts() : null;
+  }
 
   /**
    * Доказанная проблема обращения; допустимые и неразрешённые обращения проблем не создают.
@@ -104,11 +147,230 @@ public class MemberAccessChecker {
     var contexts = new MemberAccessContexts(document, contextResolver, typeService, globalScopeProvider);
     var collector = new MemberAccessCollector(document, enabledContexts, checks, contexts, contextResolver.supportedContexts(document));
     ParseTreeWalker.DEFAULT.walk(collector, document.getAst());
+    var accesses = collector.accesses();
+    var helper = helperExecutor;
+    var registry = liveContexts;
+    if (helper != null && registry != null && checks.equals(Set.of(MemberAccessCheckKind.AVAILABILITY))
+      && accesses.size() >= MIN_PARALLEL_SITES) {
+      var workspace = WorkspaceContextHolder.get();
+      int cut = workspace == null || !WorkspaceContextHolder.isRegistered(workspace) ? 0 : independentSplit(accesses);
+      if (workspace != null && cut != 0) {
+        var owner = new ParallelCheckOwner(registry, workspace, document.getServerContext(), document.getUri(), document);
+        if (accesses.size() >= MIN_MULTI_RANGE_SITES) {
+          var ranges = independentRanges(accesses, MAX_RANGES);
+          if (ranges.size() >= 3) {
+            return checkRangesInOrder(helper, () -> checkAccesses(document, checks, contexts, accesses, null),
+              ranges.size(), index -> {
+                owner.requireCurrent();
+                var rangeContexts = index == 0 ? contexts
+                  : new MemberAccessContexts(document, contextResolver, typeService, globalScopeProvider);
+                return checkAccesses(document, checks, rangeContexts, ranges.get(index), owner);
+              }, owner::requireCurrent);
+          }
+        }
+        return checkInOrder(helper,
+          () -> checkAccesses(document, checks, contexts, accesses, null),
+          () -> checkAccesses(document, checks, contexts, accesses.subList(0, cut), owner),
+          () -> {
+            owner.requireCurrent();
+            var siblingContexts = new MemberAccessContexts(document, contextResolver, typeService, globalScopeProvider);
+            return checkAccesses(document, checks, siblingContexts, accesses.subList(cut, accesses.size()), owner);
+          },
+          owner::requireCurrent);
+      }
+    }
+    return checkAccesses(document, checks, contexts, accesses, null);
+  }
+
+  /** Проверка принадлежности документа на границе работы, без удержания workspace или документа. */
+  record ParallelCheckOwner(Map<URI, ServerContext> registry, URI workspace, ServerContext server,
+                            URI documentUri, DocumentContext document) {
+    void requireCurrent() {
+      if (!workspace.equals(WorkspaceContextHolder.get()) || registry.get(workspace) != server
+        || server.getDocumentNoLock(documentUri) != document) {
+        throw new CancellationException("Workspace or document replaced during parallel member access checking");
+      }
+    }
+  }
+
+  private List<Problem> checkAccesses(DocumentContext document, Set<MemberAccessCheckKind> checks,
+                                      MemberAccessContexts contexts, List<MemberAccessSite> accesses,
+                                      @Nullable ParallelCheckOwner owner) {
+    if (owner != null) {
+      owner.requireCurrent();
+    }
+
     var globals = new GlobalMemberTargets(document, contextResolver, globalScopeProvider);
     var problems = new MemberAccessProblems(document, contextResolver);
     var analysis = new MemberAccessAnalysis(document, checks, contexts, contextResolver, typeService, globals, problems);
-    collector.accesses().forEach(analysis::checkAccess);
+    if (owner != null) {
+      for (var access : accesses) {
+        if (Thread.currentThread().isInterrupted()) {
+          throw new CancellationException("Parallel member access checking interrupted");
+        }
+        owner.requireCurrent();
+        analysis.checkAccess(access);
+      }
+    } else {
+      accesses.forEach(analysis::checkAccess);
+    }
     return problems.results();
+  }
+
+  /** Выбирает ближайшую к середине границу, не разрывая цепочки и вложенные обращения. */
+  static int independentSplit(List<MemberAccessSite> accesses) {
+    Map<ParseTree, Integer> lastAccess = new IdentityHashMap<>();
+    for (int i = 0; i < accesses.size(); i++) {
+      lastAccess.put(accesses.get(i).chain(), i);
+    }
+
+    int middle = accesses.size() / 2;
+    int chainEnd = 0;
+    int best = 0;
+    for (int i = 0; i < accesses.size() - 1; i++) {
+      chainEnd = Math.max(chainEnd, lastAccess.get(accesses.get(i).chain()));
+      if (i < chainEnd) {
+        continue;
+      }
+
+      int boundary = i + 1;
+      if (boundary >= middle) {
+        return best != 0 && middle - best < boundary - middle ? best : boundary;
+      }
+      best = boundary;
+    }
+    return best;
+  }
+
+  /** Сохраняет все вхождения цепочки и вложенные обращения между ними в одном участке. */
+  static List<List<MemberAccessSite>> independentRanges(List<MemberAccessSite> accesses, int limit) {
+    int target = (accesses.size() + limit - 1) / limit;
+    Map<ParseTree, Integer> lastAccess = new IdentityHashMap<>();
+    for (int i = 0; i < accesses.size(); i++) {
+      lastAccess.put(accesses.get(i).chain(), i);
+    }
+
+    var ranges = new ArrayList<List<MemberAccessSite>>(limit);
+    int start = 0;
+    int chainEnd = 0;
+    for (int i = 0; i < accesses.size(); i++) {
+      chainEnd = Math.max(chainEnd, lastAccess.get(accesses.get(i).chain()));
+      if (i >= chainEnd && i + 1 - start >= target) {
+        ranges.add(accesses.subList(start, i + 1));
+        start = i + 1;
+      }
+    }
+    if (start < accesses.size()) {
+      ranges.add(accesses.subList(start, accesses.size()));
+    }
+    return ranges;
+  }
+
+  static <T> List<T> checkRangesInOrder(ExecutorService helper, Supplier<List<T>> serial, int rangeCount,
+                                       IntFunction<List<T>> checkRange, Runnable beforeParallelReturn) {
+    // Первый участок остаётся у вызвавшего потока с контекстами, собранными при обходе AST.
+    var next = new AtomicInteger(1);
+    var findings = new AtomicReferenceArray<List<T>>(rangeCount);
+    Callable<Void> drain = () -> {
+      for (int index = next.getAndIncrement(); index < rangeCount; index = next.getAndIncrement()) {
+        findings.set(index, checkRange.apply(index));
+      }
+      return null;
+    };
+
+    var workers = new ArrayList<Future<Void>>(2);
+    try {
+      workers.add(helper.submit(drain));
+    } catch (RejectedExecutionException busy) {
+      return serial.get();
+    }
+
+    try {
+      findings.set(0, checkRange.apply(0));
+      for (int index = next.getAndIncrement(); index < rangeCount; index = next.getAndIncrement()) {
+        for (var worker : workers) {
+          if (worker.isDone()) {
+            worker.get();
+          }
+        }
+        // Дополнительного помощника можно подключить после завершения участка вызвавшего потока.
+        if (workers.size() == 1 && next.get() < rangeCount - 1) {
+          try {
+            workers.add(helper.submit(drain));
+          } catch (RejectedExecutionException busy) {
+            // Свободные участки остаются доступны работающим исполнителям.
+          }
+        }
+        findings.set(index, checkRange.apply(index));
+      }
+      for (var worker : workers) {
+        worker.get();
+      }
+
+      var ordered = new ArrayList<T>();
+      for (int index = 0; index < rangeCount; index++) {
+        ordered.addAll(findings.get(index));
+      }
+      beforeParallelReturn.run();
+      return List.copyOf(ordered);
+    } catch (InterruptedException failure) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Parallel member access checking interrupted", failure);
+    } catch (ExecutionException failure) {
+      var cause = failure.getCause();
+      if (cause instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (cause instanceof Error error) {
+        throw error;
+      }
+      throw new IllegalStateException("Parallel member access checking failed", cause);
+    } finally {
+      for (var worker : workers) {
+        if (!worker.isDone()) {
+          worker.cancel(true);
+        }
+      }
+    }
+  }
+
+  static <T> List<T> checkInOrder(ExecutorService helper, Supplier<List<T>> serial,
+                                  Supplier<List<T>> prefix, Supplier<List<T>> suffix,
+                                  @Nullable Runnable beforeParallelReturn) {
+    Future<List<T>> future;
+    try {
+      future = helper.submit(suffix::get);
+    } catch (RejectedExecutionException busy) {
+      return serial.get();
+    }
+
+    try {
+      var head = prefix.get();
+      var tail = future.get();
+      var findings = new ArrayList<T>(head.size() + tail.size());
+      findings.addAll(head);
+      findings.addAll(tail);
+      if (beforeParallelReturn != null) {
+        beforeParallelReturn.run();
+      }
+      return List.copyOf(findings);
+    } catch (InterruptedException failure) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Parallel member access checking interrupted", failure);
+    } catch (ExecutionException failure) {
+      var cause = failure.getCause();
+      if (cause instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (cause instanceof Error error) {
+        throw error;
+      }
+      throw new IllegalStateException("Parallel member access checking failed", cause);
+    } finally {
+      if (!future.isDone()) {
+        future.cancel(true);
+      }
+    }
   }
 
 }

@@ -22,22 +22,49 @@
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
+import com.github._1c_syntax.bsl.languageserver.types.MemberAccessCheckKind;
+import com.github._1c_syntax.bsl.languageserver.types.MemberAccessChecker;
+import com.github._1c_syntax.bsl.languageserver.types.TypeService;
+import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
+import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvider;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.bsl.mdo.Form;
 import com.github._1c_syntax.bsl.mdo.support.FormType;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MemberAccessUnavailableDiagnosticTest
   extends AbstractDiagnosticTest<MemberAccessUnavailableDiagnostic> {
+
+  @Autowired
+  private CompilationContextResolver contextResolver;
+  @Autowired
+  private TypeService typeService;
+  @Autowired
+  private GlobalScopeProvider globalScopeProvider;
+  @Autowired
+  @Qualifier("memberAccessHelperExecutor")
+  private ExecutorService helperExecutor;
 
   MemberAccessUnavailableDiagnosticTest() {
     super(MemberAccessUnavailableDiagnostic.class);
@@ -106,6 +133,33 @@ class MemberAccessUnavailableDiagnosticTest
     List<Diagnostic> diagnostics = getDiagnostics(documentContext);
 
     assertThat(diagnostics).isEmpty();
+  }
+
+  @Test
+  void parallelBranchPreservesOrderedAvailabilityFindings() {
+    initServerContext(TestUtils.PATH_TO_METADATA);
+    var text = getText()
+      + "\n&НаСервере\nПроцедура МногоОбращенийДляПроверки()\n"
+      + "  Клиентская();\n".repeat(8_200)
+      + "КонецПроцедуры\n";
+    var formPath = Absolute.path(TestUtils.PATH_TO_METADATA)
+      .resolve("Catalogs/Справочник1/Forms/ФормаЭлемента/Ext/Form/Module.bsl");
+    var document = TestUtils.getDocumentContext(formPath.toUri(), text, context);
+    assertThat(document.getModuleType()).isEqualTo(ModuleType.FormModule);
+    assertThat(context.getDocumentNoLock(document.getUri())).isSameAs(document);
+    var observedHelper = mock(ExecutorService.class, delegatesTo(helperExecutor));
+    var serial = new MemberAccessChecker(contextResolver, typeService, globalScopeProvider);
+    var parallel = new MemberAccessChecker(contextResolver, typeService, globalScopeProvider,
+      observedHelper, serverContextProvider);
+    var modes = EnumSet.of(ExecutionContext.SERVER, ExecutionContext.THIN_CLIENT);
+    var checks = Set.of(MemberAccessCheckKind.AVAILABILITY);
+
+    var expected = serial.check(document, modes, checks);
+    var actual = parallel.check(document, modes, checks);
+
+    assertThat(expected.size()).isGreaterThanOrEqualTo(8_200);
+    assertThat(actual).containsExactlyElementsOf(expected);
+    verify(observedHelper).submit(org.mockito.ArgumentMatchers.<Callable<List<MemberAccessChecker.Problem>>>any());
   }
 
   private static DocumentContext documentContextOf(DocumentContext documentContext, ModuleType moduleType) {

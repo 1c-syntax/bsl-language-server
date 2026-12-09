@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.Describable;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMetadata;
@@ -42,10 +43,12 @@ import com.github._1c_syntax.bsl.support.CompatibilityMode;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.SymbolKind;
+import org.springframework.beans.factory.annotation.Qualifier;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
 
 @DiagnosticMetadata(
   type = DiagnosticType.CODE_SMELL,
@@ -61,6 +64,9 @@ public class DeprecatedMethodCallDiagnostic extends AbstractDiagnostic {
   private final ReferenceIndex referenceIndex;
   private final TypeService typeService;
   private final LanguageServerConfiguration configuration;
+  private final ServerContextProvider contextProvider;
+  @Qualifier("memberAccessHelperExecutor")
+  private final ExecutorService executor;
 
   @Override
   public void check() {
@@ -70,7 +76,7 @@ public class DeprecatedMethodCallDiagnostic extends AbstractDiagnostic {
     // Сбор мест обращения к платформенному API — один раз на модуль; все три
     // проверки ниже работают по одному и тому же результату (раньше каждая
     // независимо пересобирала его, удваивая обход AST и резолв членов).
-    var callSites = PlatformMemberCalls.collectDeprecated(documentContext, typeService, target);
+    var callSites = PlatformMemberCalls.collectDeprecated(documentContext, typeService, target, executor, contextProvider);
     checkPlatformMembers(callSites.members(), target);
     checkDeletedPrefixMembers(callSites.members());
     checkConstructedTypes(callSites.constructedTypes(), target);
