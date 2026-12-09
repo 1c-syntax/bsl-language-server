@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionCon
 import com.github._1c_syntax.bsl.languageserver.context.events.ConfigurationTypesRegisteredEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClearedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.index.AbstractDocumentLifecycleClearableIndex;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
@@ -80,6 +81,8 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
 
   private final Map<URI, Map<ParseTree, TypeSet>> typesByUri = new ConcurrentHashMap<>();
   private final Map<URI, Map<ContextualKey, TypeSet>> contextualTypesByUri = new ConcurrentHashMap<>();
+  private final Map<URI, Map<ContextualMethodKey, SettledContextualReturn>> contextualMethodsByUri =
+    new ConcurrentHashMap<>();
   private volatile long contextualRevision;
 
   /** Документ → те, чьи записи на нём построены. Правка документа сбрасывает их вместе с ним. */
@@ -98,6 +101,179 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
   }
 
   private record ContextualKey(ParseTree node, @Nullable ExecutionContext context) { }
+
+  /** Ключ завершённого контекстного возвращаемого типа метода внутри документа. */
+  public record ContextualMethodKey(MethodSymbol method, ExecutionContext context)
+    implements Comparable<ContextualMethodKey> {
+
+    @Override
+    public int compareTo(ContextualMethodKey other) {
+      if (this.equals(other)) {
+        return 0;
+      }
+      var byDeclaration = new MethodDeclarationKey(method).compareTo(new MethodDeclarationKey(other.method));
+      if (byDeclaration != 0) {
+        return byDeclaration;
+      }
+      var byContext = context.compareTo(other.context);
+      if (byContext != 0) {
+        return byContext;
+      }
+      return Integer.compare(System.identityHashCode(method), System.identityHashCode(other.method));
+    }
+  }
+
+  /**
+   * Идентификатор тела потока по URI документа и индексу стартового токена без удержания узлов AST.
+   *
+   * @param uri URI документа.
+   * @param startTokenIndex индекс первого токена тела в потоке токенов документа.
+   */
+  public record FlowBodyKey(URI uri, int startTokenIndex) { }
+
+  /**
+   * Завершённый контекстный возвращаемый тип метода, свободный от циклов и неполных входов.
+   *
+   * @param types выведенный тип с учётом документирующего комментария.
+   * @param consulted методы, участвовавшие в расчёте (для проверки отсутствия циклов).
+   * @param dependencies документы, чьи данные участвовали в расчёте.
+   * @param flowBodiesRead ключи тел, чьи окружения проверялись при вычислении.
+   * @param maxVerifiedStartDepth максимальная начальная глубина, на которой расчёт не упёрся в предел.
+   * @param contextSensitive зависит ли вычисление тела метода от режима компиляции.
+   * @param hadCellReads фиксировалось ли чтение ячеек/внешних возвратов при расчёте.
+   */
+  public record SettledContextualReturn(
+    TypeSet types,
+    Set<MethodSymbol> consulted,
+    Set<URI> dependencies,
+    Set<FlowBodyKey> flowBodiesRead,
+    int maxVerifiedStartDepth,
+    boolean contextSensitive,
+    boolean hadCellReads
+  ) {
+    /**
+     * Обновить максимальную подтверждённую глубину входа без пересчёта остальных полей.
+     *
+     * @param depth подтверждённая глубина входа.
+     * @return исходный или обновлённый снимок.
+     */
+    public SettledContextualReturn withVerifiedDepth(int depth) {
+      return depth <= maxVerifiedStartDepth
+        ? this
+        : new SettledContextualReturn(types, consulted, dependencies, flowBodiesRead,
+          depth, contextSensitive, hadCellReads);
+    }
+  }
+
+  /** Снимок бакета до расчёта контекстного возвращаемого типа метода. */
+  public static final class ContextualMethodQuery {
+    private final URI uri;
+    private final ContextualMethodKey key;
+    private final Map<ContextualMethodKey, SettledContextualReturn> bucket;
+    private final long revision;
+
+    private ContextualMethodQuery(
+      URI uri,
+      ContextualMethodKey key,
+      Map<ContextualMethodKey, SettledContextualReturn> bucket,
+      long revision
+    ) {
+      this.uri = uri;
+      this.key = key;
+      this.bucket = bucket;
+      this.revision = revision;
+    }
+
+    /**
+     * Уже завершённый контекстный результат для этого метода и режима.
+     *
+     * @return снимок результата либо {@code null} при промахе.
+     */
+    public @Nullable SettledContextualReturn cached() {
+      return bucket.get(key);
+    }
+  }
+
+  /** Снимок бакета до расчёта нейтрального корневого выражения. */
+  public static final class NeutralQuery {
+    private final URI uri;
+    private final ParseTree node;
+    private final Map<ParseTree, TypeSet> bucket;
+    private final long revision;
+
+    private NeutralQuery(URI uri, ParseTree node, Map<ParseTree, TypeSet> bucket, long revision) {
+      this.uri = uri;
+      this.node = node;
+      this.bucket = bucket;
+      this.revision = revision;
+    }
+
+    /**
+     * Уже завершённый нейтральный результат для этого AST-узла.
+     *
+     * @return выведенный тип либо {@code null} при промахе.
+     */
+    public @Nullable TypeSet cached() {
+      return bucket.get(node);
+    }
+  }
+
+  /**
+   * Начать запрос контекстного возвращаемого типа метода с привязкой к текущему бакету и ревизии.
+   *
+   * @param uri URI документа-владельца метода.
+   * @param method метод.
+   * @param context режим компиляции.
+   * @return дескриптор запроса.
+   */
+  public ContextualMethodQuery contextualMethodQuery(URI uri, MethodSymbol method, ExecutionContext context) {
+    var revision = contextualRevision;
+    var bucket = contextualMethodsByUri.computeIfAbsent(uri, ignored -> new ConcurrentHashMap<>());
+    return new ContextualMethodQuery(uri, new ContextualMethodKey(method, context), bucket, revision);
+  }
+
+  /**
+   * Опубликовать завершённый контекстный возвращаемый тип метода, если входы и бакет не менялись.
+   *
+   * @param query дескриптор, полученный до расчёта.
+   * @param value завершённый снимок результата.
+   */
+  public synchronized void put(ContextualMethodQuery query, SettledContextualReturn value) {
+    if (query.revision != contextualRevision || contextualMethodsByUri.get(query.uri) != query.bucket) {
+      return;
+    }
+    rememberDependencies(query.uri, value.dependencies());
+    query.bucket.merge(query.key, value,
+      (existing, incoming) -> existing.withVerifiedDepth(incoming.maxVerifiedStartDepth()));
+  }
+
+  /**
+   * Начать запрос нейтрального типа выражения с привязкой к текущему бакету и ревизии.
+   *
+   * @param uri URI документа.
+   * @param node AST-узел выражения.
+   * @return дескриптор запроса.
+   */
+  public NeutralQuery neutralQuery(URI uri, ParseTree node) {
+    var revision = contextualRevision;
+    var bucket = typesByUri.computeIfAbsent(uri, ignored -> new ConcurrentHashMap<>());
+    return new NeutralQuery(uri, node, bucket, revision);
+  }
+
+  /**
+   * Опубликовать нейтральный тип выражения, если бакет документа и ревизия входов не менялись.
+   *
+   * @param query дескриптор, полученный до расчёта.
+   * @param types выведенный тип.
+   * @param dependencies документы, участвовавшие в расчёте.
+   */
+  public synchronized void put(NeutralQuery query, TypeSet types, Set<URI> dependencies) {
+    if (query.revision != contextualRevision || typesByUri.get(query.uri) != query.bucket) {
+      return;
+    }
+    query.bucket.put(query.node, types);
+    rememberDependencies(query.uri, dependencies);
+  }
 
   /** Снимок бакета до корневого расчёта; сброс не позволяет опубликовать старый результат. */
   public static final class ContextualQuery {
@@ -237,9 +413,10 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
    */
   @Override
   public synchronized void handleDataCleared(ServerContextDocumentClearedEvent event) {
-    contextualRevision++;
-    typesByUri.remove(event.getDocumentContext().getUri());
-    contextualTypesByUri.remove(event.getDocumentContext().getUri());
+    var uri = event.getDocumentContext().getUri();
+    typesByUri.remove(uri);
+    contextualTypesByUri.remove(uri);
+    contextualMethodsByUri.remove(uri);
   }
 
   /**
@@ -270,6 +447,7 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
     }
     typesByUri.remove(uri);
     contextualTypesByUri.remove(uri);
+    contextualMethodsByUri.remove(uri);
     var dependencies = dependenciesByDependent.remove(uri);
     if (dependencies != null) {
       for (var dependency : dependencies) {
@@ -316,6 +494,7 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
     contextualRevision++;
     typesByUri.clear();
     contextualTypesByUri.clear();
+    contextualMethodsByUri.clear();
     dependentsByDependency.clear();
     dependenciesByDependent.clear();
   }

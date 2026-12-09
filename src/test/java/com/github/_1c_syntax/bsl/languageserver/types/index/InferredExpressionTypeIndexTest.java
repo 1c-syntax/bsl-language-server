@@ -22,19 +22,30 @@
 package com.github._1c_syntax.bsl.languageserver.types.index;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.events.ConfigurationTypesRegisteredEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClearedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClosedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentRemovedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent;
+import com.github._1c_syntax.bsl.languageserver.references.model.OccurrenceType;
+import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
+import com.github._1c_syntax.bsl.languageserver.types.inferencer.ExpressionTypeInferencer;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.bsl.languageserver.utils.Trees;
+import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor;
+import com.github._1c_syntax.bsl.parser.BSLParser;
+import org.eclipse.lsp4j.Location;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +54,9 @@ class InferredExpressionTypeIndexTest extends AbstractServerContextAwareTest {
 
   @Autowired
   private InferredExpressionTypeIndex index;
+
+  @Autowired
+  private ExpressionTypeInferencer inferencer;
 
   @Autowired
   private ApplicationEventPublisher eventPublisher;
@@ -157,5 +171,157 @@ class InferredExpressionTypeIndexTest extends AbstractServerContextAwareTest {
     // then — обход круговой зависимости завершается и сбрасывает обе записи.
     assertThat(index.get(doc1.getUri(), doc1.getAst())).isNull();
     assertThat(index.get(doc2.getUri(), doc2.getAst())).isNull();
+  }
+
+  @Test
+  void dataClearedDoesNotInvalidateOtherDocumentsRevisionOrPublications() {
+    var doc1 = TestUtils.getDocumentContext(URI.create("file:///doc1.bsl"), "Функция Ф1() Возврат 1; КонецФункции");
+    var doc2 = TestUtils.getDocumentContext(URI.create("file:///doc2.bsl"), "Функция Ф2() Возврат 2; КонецФункции");
+    var types = TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Число"));
+    var method1 = doc1.getSymbolTree().getMethods().getFirst();
+    var mode = ExecutionContext.SERVER;
+
+    var revisionBefore = index.inputRevision();
+    var neutral1 = index.neutralQuery(doc1.getUri(), doc1.getAst());
+    var contextual1 = index.contextualQuery(doc1.getUri(), doc1.getAst(), mode);
+    var methodQuery1 = index.contextualMethodQuery(doc1.getUri(), method1, mode);
+    var neutral2 = index.neutralQuery(doc2.getUri(), doc2.getAst());
+
+    // Освобождение вторичных данных другого документа не двигает общую ревизию и не мешает публикации doc1.
+    eventPublisher.publishEvent(new ServerContextDocumentClearedEvent(doc2.getServerContext(), doc2));
+    assertThat(index.inputRevision()).isEqualTo(revisionBefore);
+
+    index.put(neutral1, types, Set.of());
+    index.put(contextual1, types, Set.of());
+    index.put(methodQuery1, new InferredExpressionTypeIndex.SettledContextualReturn(
+      types, Set.of(), Set.of(doc2.getUri()), Set.of(), 4, false, false));
+    // Устаревший запрос для очищенного doc2 отклоняется по идентичности бакета.
+    index.put(neutral2, types, Set.of());
+
+    assertThat(index.get(doc1.getUri(), doc1.getAst())).isEqualTo(types);
+    assertThat(index.contextualQuery(doc1.getUri(), doc1.getAst(), mode).cached()).isEqualTo(types);
+    assertThat(index.contextualMethodQuery(doc1.getUri(), method1, mode).cached()).isNotNull();
+    assertThat(index.get(doc2.getUri(), doc2.getAst())).isNull();
+
+    // Реальная правка зависимости doc2 сбрасывает кэш методов doc1.
+    eventPublisher.publishEvent(new DocumentContextContentChangedEvent(doc2));
+    assertThat(index.inputRevision()).isGreaterThan(revisionBefore);
+    assertThat(index.contextualMethodQuery(doc1.getUri(), method1, mode).cached()).isNull();
+  }
+
+  @Test
+  void inferencerReusesSettledContextualReturnAcrossUnrelatedDocumentClear() {
+    var doc1 = TestUtils.getDocumentContext(URI.create("file:///settled-doc1.bsl"), """
+      Функция ВернутьЧисло()
+          #Если Сервер Тогда
+              Возврат 42;
+          #Иначе
+              Возврат "текст";
+          #КонецЕсли
+      КонецФункции
+
+      Процедура Проверка()
+          Первый = ВернутьЧисло();
+          Второй = ВернутьЧисло();
+      КонецПроцедуры
+      """);
+    var doc2 = TestUtils.getDocumentContext(URI.create("file:///settled-doc2.bsl"), """
+      Функция Другая()
+          Возврат Истина;
+      КонецФункции
+      """);
+    eventPublisher.publishEvent(new ServerContextPopulatedEvent(doc1.getServerContext()));
+    var method1 = doc1.getSymbolTree().getMethods().getFirst();
+    var callExprs = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(doc1.getAst(), BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "ВернутьЧисло()".equals(expr.getText()))
+      .toList();
+    assertThat(callExprs).hasSize(2);
+
+    var firstExpr = ExpressionTreeBuildingVisitor.buildExpressionTree(callExprs.get(0));
+    var secondExpr = ExpressionTreeBuildingVisitor.buildExpressionTree(callExprs.get(1));
+    assertThat(firstExpr).isNotNull();
+    assertThat(secondExpr).isNotNull();
+
+    var first = inferencer.infer(firstExpr, doc1, ExecutionContext.SERVER);
+    assertThat(first).isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Число")));
+    var cachedBefore = index.contextualMethodQuery(doc1.getUri(), method1, ExecutionContext.SERVER).cached();
+    assertThat(cachedBefore).isNotNull();
+
+    eventPublisher.publishEvent(new ServerContextDocumentClearedEvent(doc2.getServerContext(), doc2));
+
+    var cachedAfterClear = index.contextualMethodQuery(doc1.getUri(), method1, ExecutionContext.SERVER).cached();
+    assertThat(cachedAfterClear).isSameAs(cachedBefore);
+    // Второй вызов — отдельный AST-узел, поэтому кеш корневых выражений промахивается и используется SettledContextualReturn.
+    assertThat(inferencer.infer(secondExpr, doc1, ExecutionContext.SERVER))
+      .isEqualTo(first);
+    assertThat(index.contextualMethodQuery(doc1.getUri(), method1, ExecutionContext.SERVER).cached())
+      .isSameAs(cachedBefore);
+
+    eventPublisher.publishEvent(new DocumentContextContentChangedEvent(doc1));
+    assertThat(index.contextualMethodQuery(doc1.getUri(), method1, ExecutionContext.SERVER).cached()).isNull();
+  }
+
+  @Test
+  void requestLocalForeignContextualReadDoesNotPublishStaleSharedReturn() {
+    var root = Path.of("src/test/resources/metadata/commonModuleCalls");
+    initServerContext(root);
+    var foreignUri = root.resolve("CommonModules/СерверныйМодульВызовСервера/Ext/Module.bsl").toUri();
+    var foreignDoc = TestUtils.getDocumentContext(foreignUri, """
+      Функция Значение() Экспорт
+          Возврат 1;
+      КонецФункции
+      """, context);
+    var callerDoc = TestUtils.getDocumentContext(root.resolve("CommonModules/СерверныйМодуль/Ext/Module.bsl").toUri(), """
+      Функция Промежуточная()
+          Возврат СерверныйМодульВызовСервера.Значение();
+      КонецФункции
+
+      Функция Потребитель()
+          Возврат Промежуточная();
+      КонецФункции
+
+      Процедура Проверка()
+          Первая = Промежуточная();
+          Вторая = Потребитель();
+      КонецПроцедуры
+      """, context);
+    eventPublisher.publishEvent(new ServerContextPopulatedEvent(context));
+
+    var consumerMethod = callerDoc.getSymbolTree().getMethods().stream()
+      .filter(method -> "Потребитель".equals(method.getName()))
+      .findFirst()
+      .orElseThrow();
+    var secondVar = callerDoc.getSymbolTree().getVariables().stream()
+      .filter(variable -> "Вторая".equals(variable.getName()))
+      .findFirst()
+      .orElseThrow();
+    var ref = Reference.of(
+      secondVar,
+      secondVar,
+      new Location(callerDoc.getUri().toString(), secondVar.getSelectionRange()),
+      OccurrenceType.DEFINITION
+    );
+
+    assertThat(inferencer.inferVariableAt(ref, ExecutionContext.SERVER))
+      .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Число")));
+    assertThat(index.contextualMethodQuery(callerDoc.getUri(), consumerMethod, ExecutionContext.SERVER).cached())
+      .isNull();
+
+    // Правка чужого модуля обновляет возвращаемый тип без устаревшей записи в общем кеше.
+    context.rebuildDocument(foreignDoc, """
+      Функция Значение() Экспорт
+          Возврат "строка";
+      КонецФункции
+      """, 2);
+    var callExpr = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(callerDoc.getAst(), BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "Потребитель()".equals(expr.getText()))
+      .findFirst()
+      .orElseThrow();
+    var expr = ExpressionTreeBuildingVisitor.buildExpressionTree(callExpr);
+    assertThat(expr).isNotNull();
+    assertThat(inferencer.infer(expr, callerDoc, ExecutionContext.SERVER))
+      .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Строка")));
   }
 }
