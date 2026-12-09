@@ -1330,6 +1330,7 @@ public class TypeRegistry {
     }
     var safeTypeBindings = Map.copyOf(typeBindings);
     var safeExpansions = deepCopyExpansions(memberExpansions);
+    indexExpandedMemberNames(genericRef, safeExpansions, fileType);
     MemberSource source = () -> {
       var materialized = expandGenericMembers(genericRef, safeTypeBindings, safeExpansions, fileType);
       // Индексируем как делает registerSpecialization: read-only/версионные
@@ -1340,6 +1341,63 @@ public class TypeRegistry {
       return materialized;
     };
     registerMemberSource(specializedRef, source, fileType);
+  }
+
+  /**
+   * Заранее индексирует имена разворачиваемых generic-членов до первой ленивой
+   * материализации {@code specializedRef}, чтобы pre-filter'ы диагностик
+   * ({@link #isReadOnlyMemberName}, {@link #mayBeUnavailableMemberName})
+   * видели их сразу после регистрации конфигурации.
+   */
+  private void indexExpandedMemberNames(TypeRef genericRef,
+                                        Map<String, List<String>> memberExpansions,
+                                        FileType fileType) {
+    var raw = getMembers(genericRef, fileType);
+    if (raw.isEmpty()) {
+      return;
+    }
+    for (var template : raw) {
+      if (!template.generic()) {
+        continue;
+      }
+      var metadata = template.metadata();
+      if (!metadata.hasVersionInfo() && metadata.accessMode() != AccessMode.READ) {
+        continue;
+      }
+      indexExpandedTemplateNames(template, memberExpansions, metadata);
+    }
+  }
+
+  private void indexExpandedTemplateNames(MemberDescriptor template,
+                                          Map<String, List<String>> memberExpansions,
+                                          PlatformMetadata metadata) {
+    var ruName = template.bilingualName().primary();
+    var ruPlaceholders = ContextNames.placeholders(ruName);
+    Placeholder ruMatch = null;
+    var ruIndex = -1;
+    for (var i = 0; i < ruPlaceholders.size(); i++) {
+      var candidate = ruPlaceholders.get(i);
+      if (memberExpansions.containsKey(candidate.name())) {
+        ruMatch = candidate;
+        ruIndex = i;
+        break;
+      }
+    }
+    if (ruMatch == null) {
+      return;
+    }
+
+    var enName = template.bilingualName().en();
+    var enPlaceholders = enName.isEmpty() ? List.<Placeholder>of() : ContextNames.placeholders(enName);
+    var enMatch = ruIndex >= 0 && ruIndex < enPlaceholders.size() ? enPlaceholders.get(ruIndex) : null;
+
+    for (var value : memberExpansions.get(ruMatch.name())) {
+      var newRu = ruName.substring(0, ruMatch.start()) + value + ruName.substring(ruMatch.end());
+      var newEn = enMatch != null && !enName.isEmpty()
+        ? enName.substring(0, enMatch.start()) + value + enName.substring(enMatch.end())
+        : enName;
+      memberMetadataIndex.indexGeneratedName(BilingualString.of(newRu, newEn), template.kind(), metadata);
+    }
   }
 
   /**
@@ -1371,7 +1429,11 @@ public class TypeRegistry {
     }
     var safeTypeBindings = Map.copyOf(typeBindings);
     var safeExpansions = deepCopyExpansions(memberExpansions);
-    return expandGenericMembers(genericRef, safeTypeBindings, safeExpansions, fileType);
+    var materialized = expandGenericMembers(genericRef, safeTypeBindings, safeExpansions, fileType);
+    for (var member : materialized) {
+      memberMetadataIndex.indexGeneratedName(member.bilingualName(), member.kind(), member.metadata());
+    }
+    return materialized;
   }
 
   /**
@@ -2081,8 +2143,20 @@ public class TypeRegistry {
     return name != null && memberMetadataIndex.mayBeDeprecated(name, target);
   }
 
+  public boolean mayBeDeprecatedMemberName(@Nullable String name,
+                                           com.github._1c_syntax.bsl.languageserver.types.model.MemberKind kind,
+                                           com.github._1c_syntax.bsl.support.CompatibilityMode target) {
+    return name != null && memberMetadataIndex.mayBeDeprecated(name, kind, target);
+  }
+
   public boolean mayBeUnavailableMemberName(@Nullable String name, com.github._1c_syntax.bsl.support.CompatibilityMode target) {
     return name != null && memberMetadataIndex.mayBeUnavailable(name, target);
+  }
+
+  public boolean mayBeUnavailableMemberName(@Nullable String name,
+                                            com.github._1c_syntax.bsl.languageserver.types.model.MemberKind kind,
+                                            com.github._1c_syntax.bsl.support.CompatibilityMode target) {
+    return name != null && memberMetadataIndex.mayBeUnavailable(name, kind, target);
   }
 
   /**

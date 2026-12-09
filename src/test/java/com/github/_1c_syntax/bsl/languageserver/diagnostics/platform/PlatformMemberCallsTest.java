@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics.platform;
 import org.junit.jupiter.api.Test;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
+import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.parser.BSLTokenizer;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import java.util.List;
@@ -68,6 +69,59 @@ class PlatformMemberCallsTest {
     resolved.clear();
     PlatformMemberCalls.collectUnavailable(document, service, target);
     assertThat(resolved).containsExactly("Будущий");
+  }
+
+  @Test
+  void globalCallsRespectVersionNamePrefilter() {
+    var document = mock(DocumentContext.class);
+    when(document.getAst()).thenReturn(new BSLTokenizer("""
+      БудущийГлобальный();
+      ЛокальнаяПроцедура();
+      """).getAst());
+    var service = mock(TypeService.class);
+    var target = new CompatibilityMode("8.3.10");
+    when(service.mayBeUnavailableMemberName("БудущийГлобальный", target)).thenReturn(true);
+    var resolved = new ArrayList<String>();
+    when(service.accessTargetsAt(same(document), any(TerminalNode.class), isNull())).thenAnswer(call -> {
+      resolved.add(((TerminalNode) call.getArgument(1)).getText());
+      return List.of();
+    });
+
+    PlatformMemberCalls.collectUnavailable(document, service, target);
+
+    assertThat(resolved).containsExactly("БудущийГлобальный");
+  }
+
+  @Test
+  void kindAwarePrefilterSeparatesMethodAndPropertyNames() {
+    var document = mock(DocumentContext.class);
+    when(document.getAst()).thenReturn(new BSLTokenizer("""
+      Объект.ТолькоМетод();
+      Х = Объект.ТолькоМетод;
+      Объект.ТолькоСвойство();
+      У = Объект.ТолькоСвойство;
+      ТолькоМетод();
+      ТолькоСвойство();
+      """).getAst());
+    var service = mock(TypeService.class);
+    var target = new CompatibilityMode("8.3.10");
+    when(service.hasKindAwareVersionIndex()).thenReturn(true);
+    when(service.mayBeUnavailableMemberName("ТолькоМетод", MemberKind.METHOD, target)).thenReturn(true);
+    when(service.mayBeUnavailableMemberName("ТолькоСвойство", MemberKind.PROPERTY, target)).thenReturn(true);
+    var resolved = new ArrayList<String>();
+    when(service.accessTargetsAt(same(document), any(TerminalNode.class), isNull())).thenAnswer(call -> {
+      var node = (TerminalNode) call.getArgument(1);
+      resolved.add(node.getText() + "@" + node.getSymbol().getLine());
+      return List.of();
+    });
+
+    PlatformMemberCalls.collectUnavailable(document, service, target);
+
+    assertThat(resolved).containsExactly(
+      "ТолькоМетод@1",
+      "ТолькоСвойство@4",
+      "ТолькоМетод@5"
+    );
   }
 
   @Test
