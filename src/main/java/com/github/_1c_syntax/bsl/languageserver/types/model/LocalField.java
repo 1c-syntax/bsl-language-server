@@ -55,8 +55,17 @@ public record LocalField(TypeSet types, String description) {
    * описание — первое непустое (детерминированно, приоритет у {@code first}).
    */
   public static LocalField merge(LocalField first, LocalField second) {
+    if (first == second) {
+      return first;
+    }
     var mergedTypes = first.types.union(second.types);
     var mergedDescription = first.description.isBlank() ? second.description : first.description;
+    if (mergedTypes == first.types && mergedDescription.equals(first.description)) {
+      return first;
+    }
+    if (mergedTypes == second.types && mergedDescription.equals(second.description)) {
+      return second;
+    }
     return new LocalField(mergedTypes, mergedDescription);
   }
 }

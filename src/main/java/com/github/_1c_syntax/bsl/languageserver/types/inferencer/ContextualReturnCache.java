@@ -21,6 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ConfigurationGeneration;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
@@ -35,8 +37,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Результаты функций в пределах одного запроса вывода и одной версии приближений.
@@ -65,6 +69,8 @@ final class ContextualReturnCache {
   private long cellReads;
   private @Nullable CellPreparationAttempts preparations;
   private @Nullable ContextualReturnCache preparationOwner;
+  /** Сессии потока в пределах одного запроса: повторный вход в тот же документ и режим переиспользует ячейки. */
+  private @Nullable Map<FlowSessionKey, VariableFlowAnalyzer.FlowSession> flowSessions;
   /** Самостоятельный расчёт ячеек. Его промежуточные результаты остаются внутри запроса. */
   boolean preparingCells;
   /** Стартовое доразрешение может подготовить ячейки после первого наполнения области. */
@@ -93,6 +99,102 @@ final class ContextualReturnCache {
       owner.preparations = new CellPreparationAttempts();
     }
     return owner.preparations;
+  }
+
+  VariableFlowAnalyzer.@Nullable FlowSession flowSession(DocumentContext document,
+                                                         @Nullable ExecutionContext context) {
+    return flowSessions == null ? null : flowSessions.get(new FlowSessionKey(document, context));
+  }
+
+  void registerFlowSession(DocumentContext document, @Nullable ExecutionContext context,
+                           VariableFlowAnalyzer.FlowSession session) {
+    if (flowSessions == null) {
+      flowSessions = new HashMap<>();
+    }
+    flowSessions.putIfAbsent(new FlowSessionKey(document, context), session);
+  }
+
+  boolean hasOtherActiveFlow(VariableFlowAnalyzer.FlowSession current) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var session : flowSessions.values()) {
+      if (session != current && session.computing()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  boolean isBodyInFlow(
+    DocumentContext owner,
+    VariableFlowAnalyzer.@Nullable FlowSession currentSession,
+    Supplier<BSLParser.@Nullable CodeBlockContext> bodySupplier
+  ) {
+    var currentComputing = currentSession != null && currentSession.computing();
+    if (!currentComputing && !hasComputingSessionFor(owner, currentSession)) {
+      return false;
+    }
+    var body = bodySupplier.get();
+    if (body == null) {
+      return false;
+    }
+    if (currentComputing && currentSession.computing(body)) {
+      return true;
+    }
+    return isComputingInRegisteredSession(owner, currentSession, body);
+  }
+
+  private boolean hasComputingSessionFor(DocumentContext owner, VariableFlowAnalyzer.@Nullable FlowSession skip) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var entry : flowSessions.entrySet()) {
+      if (entry.getKey().document == owner && entry.getValue() != skip && entry.getValue().computing()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean isComputingInRegisteredSession(
+    DocumentContext owner,
+    VariableFlowAnalyzer.@Nullable FlowSession skip,
+    BSLParser.CodeBlockContext body
+  ) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var entry : flowSessions.entrySet()) {
+      var session = entry.getValue();
+      if (entry.getKey().document == owner && session != skip && session.computing(body)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static final class FlowSessionKey {
+    private static final int HASH_FACTOR = 31;
+    private final DocumentContext document;
+    private final @Nullable ExecutionContext context;
+
+    private FlowSessionKey(DocumentContext document, @Nullable ExecutionContext context) {
+      this.document = document;
+      this.context = context;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof FlowSessionKey key
+        && document == key.document
+        && context == key.context;
+    }
+
+    @Override
+    public int hashCode() {
+      return HASH_FACTOR * System.identityHashCode(document) + Objects.hashCode(context);
+    }
   }
 
   @Nullable TypeSet get(ContextualReturnKey key) {
@@ -139,10 +241,18 @@ final class ContextualReturnCache {
 
   void invalidate() {
     revision++;
-    values.clear();
-    guarded.clear();
-    matchedGuards.clear();
-    approximationInputs.clear();
+    if (!values.isEmpty()) {
+      values.clear();
+    }
+    if (!guarded.isEmpty()) {
+      guarded.clear();
+    }
+    if (!matchedGuards.isEmpty()) {
+      matchedGuards.clear();
+    }
+    if (!approximationInputs.isEmpty()) {
+      approximationInputs.clear();
+    }
   }
 
   /** Защита от повторного входа и остаток глубины на входе в расчёт. */
@@ -204,24 +314,45 @@ final class ContextualReturnCache {
   }
 
   Guard guard(ContextualReturnKey key, InferenceContext context) {
-    var activeBodies = context.flowSession.activeBodies();
+    Set<BSLParser.CodeBlockContext> activeBodies = new HashSet<>();
     Set<MethodSymbol> activeMethods = new HashSet<>();
     Set<BSLParser.CodeBlockContext> otherBodies = new HashSet<>();
-    for (var body : activeBodies) {
-      var method = bodyMethods.computeIfAbsent(body, ignored -> methodOf(body, context));
+    collectActiveBodies(context.documentContext, context.flowSession, activeBodies, activeMethods, otherBodies);
+    if (flowSessions != null) {
+      for (var entry : flowSessions.entrySet()) {
+        var session = entry.getValue();
+        if (session != context.flowSession && session.computing()) {
+          collectActiveBodies(entry.getKey().document, session, activeBodies, activeMethods, otherBodies);
+        }
+      }
+    }
+    return new Guard(key, Set.copyOf(context.visited), Set.copyOf(activeBodies), Set.copyOf(activeMethods),
+      Set.copyOf(otherBodies), context.depth, context.flowSession.cellsComputing());
+  }
+
+  private void collectActiveBodies(
+    DocumentContext document,
+    VariableFlowAnalyzer.FlowSession session,
+    Set<BSLParser.CodeBlockContext> activeBodies,
+    Set<MethodSymbol> activeMethods,
+    Set<BSLParser.CodeBlockContext> otherBodies
+  ) {
+    for (var body : session.activeBodies()) {
+      if (!activeBodies.add(body)) {
+        continue;
+      }
+      var method = bodyMethods.computeIfAbsent(body, ignored -> methodOf(body, document));
       if (method.isPresent()) {
         activeMethods.add(method.orElseThrow());
       } else {
         otherBodies.add(body);
       }
     }
-    return new Guard(key, Set.copyOf(context.visited), activeBodies, Set.copyOf(activeMethods), Set.copyOf(otherBodies),
-      context.depth, context.flowSession.cellsComputing());
   }
 
-  private static Optional<MethodSymbol> methodOf(BSLParser.CodeBlockContext body, InferenceContext context) {
+  private static Optional<MethodSymbol> methodOf(BSLParser.CodeBlockContext body, DocumentContext document) {
     BSLParser.SubContext sub = Trees.getAncestorByRuleIndex(body, BSLParser.RULE_sub);
-    return sub == null ? Optional.empty() : context.documentContext.getSymbolTreeNoLock().getMethodSymbol(sub);
+    return sub == null ? Optional.empty() : document.getSymbolTreeNoLock().getMethodSymbol(sub);
   }
 
   @Nullable Result get(Guard guard) {

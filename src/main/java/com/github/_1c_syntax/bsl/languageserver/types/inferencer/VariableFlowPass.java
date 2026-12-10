@@ -284,9 +284,13 @@ final class VariableFlowPass {
     if (changes != null) {
       for (var change : changes) {
         var variable = change.variable();
-        var updated = change.definition()
+        var raw = change.definition()
           ? assignments.at(change, statement, beforeStatement, inputs.assigned())
           : inputs.mutations().apply(variable, change.position(), current.get(change.index()));
+        var updated = FlowDecorationCap.cap(raw);
+        if (updated != raw && inputs.session().cellsComputing()) {
+          inputs.session().markCellsIncomplete();
+        }
         var changed = current.with(change.index(), updated, bodyVariables.variables().size());
         if (changed != current) {
           changedForLeaving.set(change.index());

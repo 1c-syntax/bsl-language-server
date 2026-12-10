@@ -118,6 +118,7 @@ final class InferenceContext {
   private InferenceContext(DocumentContext documentContext, @Nullable ExecutionContext executionContext,
                            ContextualReturnCache contextualReturns, RequestCaches requestCaches) {
     this(documentContext, executionContext, contextualReturns, flowSessionFor(contextualReturns), requestCaches);
+    contextualReturns.registerFlowSession(documentContext, executionContext, flowSession);
   }
 
   private InferenceContext(DocumentContext documentContext, @Nullable ExecutionContext executionContext,
@@ -170,8 +171,8 @@ final class InferenceContext {
   }
 
   void inheritMissingInputs(InferenceContext nested) {
-    inheritMissingInputs(nested.flowSession.cellsIncomplete() ? null : nested.missingMethodInputs(),
-      nested.hasIncompleteCellInput());
+    inheritMissingInputs(nested.missingMethodInputs(),
+      nested.hasIncompleteCellInput() || nested.flowSession.cellsIncomplete());
   }
 
   void inheritMissingInputs(@Nullable Set<MethodSymbol> missing, boolean incompleteCell) {
@@ -194,7 +195,7 @@ final class InferenceContext {
   /** Снимок недостающих входов сохраняет причину неполноты при повторном чтении результата. */
   @Nullable Set<MethodSymbol> missingInputSnapshot() {
     var methods = missingMethodInputs();
-    return methods == null || flowSession.cellsIncomplete() ? null : Set.copyOf(methods);
+    return methods == null ? null : Set.copyOf(methods);
   }
 
   boolean sawMissing() {
@@ -223,7 +224,7 @@ final class InferenceContext {
 
   void noteIncompleteCells() {
     if (flowSession.cellsIncomplete()) {
-      noteMissingData();
+      noteIncompleteCellInput();
     }
   }
 
@@ -264,20 +265,34 @@ final class InferenceContext {
 
   /** Состояние одного вложенного расчёта; признаки его неполноты не наследуются от соседних вызовов. */
   InferenceContext nested(DocumentContext owner, @Nullable ExecutionContext target) {
-    var session = owner == documentContext && target == executionContext
-      ? flowSession : flowSessionFor(contextualReturns);
+    var session = nestedFlowSession(owner, target);
     var result = new InferenceContext(owner, target, contextualReturns, session, requestCaches);
-    if (session != flowSession) {
-      session.contextTracking = flowSession.contextTracking;
-      session.contextFreeDeclarations = flowSession.contextFreeDeclarations;
-      session.contextSensitive = flowSession.contextSensitive;
-      session.contextGeneration = flowSession.contextGeneration;
-    }
     result.visited.addAll(visited);
     result.inProgress.putAll(inProgress);
     result.depth = depth;
     result.refining = refining;
     result.sharedRootFlow = sharedRootFlow;
     return result;
+  }
+
+  private VariableFlowAnalyzer.FlowSession nestedFlowSession(DocumentContext owner,
+                                                             @Nullable ExecutionContext target) {
+    if (owner == documentContext && target == executionContext) {
+      return flowSession;
+    }
+    var clean = inProgress.isEmpty() && !refining;
+    var existing = contextualReturns.flowSession(owner, target);
+    if (existing != null && (existing.computing() || clean)) {
+      return existing;
+    }
+    var created = flowSessionFor(contextualReturns);
+    if (clean) {
+      contextualReturns.registerFlowSession(owner, target, created);
+    }
+    created.contextTracking = flowSession.contextTracking;
+    created.contextFreeDeclarations = flowSession.contextFreeDeclarations;
+    created.contextSensitive = flowSession.contextSensitive;
+    created.contextGeneration = flowSession.contextGeneration;
+    return created;
   }
 }
