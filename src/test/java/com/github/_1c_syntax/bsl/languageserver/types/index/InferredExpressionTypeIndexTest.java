@@ -324,4 +324,79 @@ class InferredExpressionTypeIndexTest extends AbstractServerContextAwareTest {
     assertThat(inferencer.infer(expr, callerDoc, ExecutionContext.SERVER))
       .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Строка")));
   }
+
+  @Test
+  void cachedFlowFactsHitWithoutForeignDependencyDoesNotPublishStaleSharedReturn() {
+    var root = Path.of("src/test/resources/metadata/commonModuleCalls");
+    initServerContext(root, false);
+    var foreignUri = root.resolve("CommonModules/СерверныйМодуль/Ext/Module.bsl").toUri();
+    var callerUri = root.resolve("CommonModules/КлиентСерверныйМодуль/Ext/Module.bsl").toUri();
+    var foreignDoc = TestUtils.getDocumentContext(foreignUri, """
+      Функция ПолучитьЗначение() Экспорт
+          Возврат 1;
+      КонецФункции
+      """, context);
+    var callerDoc = TestUtils.getDocumentContext(callerUri, """
+      Функция Внутренняя()
+          Результат = СерверныйМодуль.ПолучитьЗначение();
+          Возврат Результат;
+      КонецФункции
+
+      Функция Обертка()
+          Возврат Внутренняя();
+      КонецФункции
+
+      Процедура Проверка()
+          Выбор = ?(Истина, Внутренняя(), 0);
+          Итог = Обертка();
+      КонецПроцедуры
+      """, context);
+    eventPublisher.publishEvent(new ServerContextPopulatedEvent(context));
+
+    var internalMethod = callerDoc.getSymbolTree().getMethods().stream()
+      .filter(method -> "Внутренняя".equals(method.getName()))
+      .findFirst()
+      .orElseThrow();
+    var resultVar = callerDoc.getSymbolTree().getVariables().stream()
+      .filter(variable -> "Результат".equals(variable.getName()))
+      .findFirst()
+      .orElseThrow();
+    var ref = Reference.of(
+      resultVar,
+      resultVar,
+      new Location(callerDoc.getUri().toString(), resultVar.getSelectionRange()),
+      OccurrenceType.DEFINITION
+    );
+
+    // Прогреваем кеш фактов потока Внутренняя() отдельным запросом переменной.
+    assertThat(inferencer.inferVariableAt(ref, ExecutionContext.SERVER))
+      .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Число")));
+
+    var ternaryExpr = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(callerDoc.getAst(), BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> expr.getText().startsWith("?(Истина,Внутренняя()"))
+      .findFirst()
+      .orElseThrow();
+    var ternaryTree = ExpressionTreeBuildingVisitor.buildExpressionTree(ternaryExpr);
+    assertThat(ternaryTree).isNotNull();
+    assertThat(inferencer.infer(ternaryTree, callerDoc, ExecutionContext.SERVER))
+      .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Число")));
+    assertThat(index.contextualMethodQuery(callerDoc.getUri(), internalMethod, ExecutionContext.SERVER).cached())
+      .isNull();
+
+    context.rebuildDocument(foreignDoc, """
+      Функция ПолучитьЗначение() Экспорт
+          Возврат "строка";
+      КонецФункции
+      """, 2);
+    var wrapperCall = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(callerDoc.getAst(), BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "Обертка()".equals(expr.getText()))
+      .findFirst()
+      .orElseThrow();
+    var wrapperTree = ExpressionTreeBuildingVisitor.buildExpressionTree(wrapperCall);
+    assertThat(wrapperTree).isNotNull();
+    assertThat(inferencer.infer(wrapperTree, callerDoc, ExecutionContext.SERVER))
+      .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Строка")));
+  }
 }
