@@ -210,9 +210,9 @@ class AnalyzeCommandTest {
       .allSatisfy(fileInfo -> assertThat(fileInfo.getMetrics()).isNull());
   }
 
-  /** Пакетный анализ ставит общие модули впереди более крупных обычных модулей до порога 1 МБ. */
+  /** Пакетный анализ обрабатывает более крупные модули раньше мелких независимо от типа модуля. */
   @Test
-  void callPrioritizesCommonModulesBeforeLargerRegularModules() throws Exception {
+  void callProcessesLargerModulesBeforeSmallerModules() throws Exception {
     var workspace = tempDir.resolve("ordered-workspace");
     var regularModule = workspace.resolve("Catalogs/CatA/Ext/ObjectModule.bsl");
     var commonModule = workspace.resolve("CommonModules/CommonA/Ext/Module.bsl");
@@ -271,8 +271,8 @@ class AnalyzeCommandTest {
       assertThat(capturingReporter.captured())
         .extracting(fileInfo -> fileInfo.getPath().toString().replace('\\', '/'))
         .containsExactly(
-          "CommonModules/CommonA/Ext/Module.bsl",
-          "Catalogs/CatA/Ext/ObjectModule.bsl"
+          "Catalogs/CatA/Ext/ObjectModule.bsl",
+          "CommonModules/CommonA/Ext/Module.bsl"
         );
     } finally {
       ReflectionTestUtils.setField(analyzeCommand, "cliExecutor", originalExecutor);

@@ -48,6 +48,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -258,7 +259,7 @@ public class AnalyzeCommand implements Callable<Integer> {
       return;
     }
 
-    var ordered = ServerContext.orderFilesForPopulation(files);
+    var ordered = orderFilesBySizeDescending(files);
     var workerCount = Math.clamp(ForkJoinPool.getCommonPoolParallelism(), 1, ordered.size());
     var cursor = new AtomicInteger();
     var remaining = new AtomicInteger(workerCount);
@@ -298,6 +299,22 @@ public class AnalyzeCommand implements Callable<Integer> {
       futures.forEach(future -> future.cancel(true));
       throw e;
     }
+  }
+
+  private static List<File> orderFilesBySizeDescending(List<File> files) {
+    var sized = new ArrayList<SizedFile>(files.size());
+    for (var file : files) {
+      sized.add(new SizedFile(file, file.length(), file.getPath()));
+    }
+    sized.sort(Comparator.comparingLong(SizedFile::length).reversed().thenComparing(SizedFile::path));
+    var result = new ArrayList<File>(sized.size());
+    for (var entry : sized) {
+      result.add(entry.file());
+    }
+    return result;
+  }
+
+  private record SizedFile(File file, long length, String path) {
   }
 
   private FileInfo getFileInfoFromFile(Path srcDir, File file, boolean metricCalculationRequired) {
