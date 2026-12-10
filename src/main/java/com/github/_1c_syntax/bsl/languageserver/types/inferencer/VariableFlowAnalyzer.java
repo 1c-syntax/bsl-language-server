@@ -1153,6 +1153,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       && session.cellVersion == cellVersionBefore
       && session.activeEstimateReads == activeEstimateReadsBefore
       && inputs.sawMissing().getAsBoolean() == sawMissingBefore
+      && inputs.canCacheIncompleteRoot().getAsBoolean()
       && !computed.incompleteCells()) {
       session.storeLocalTargetFacts(
         body,

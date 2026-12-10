@@ -1288,7 +1288,7 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
       null,
       false,
       false,
-      () -> false,
+      () -> true,
       () -> List.copyOf(visited)
     );
 

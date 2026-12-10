@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** Окружение писателя для текущих выходов ячеек с замыканием по входным переменным. */
@@ -58,7 +59,7 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     private final Map<VariableSymbol, List<ParserRuleContext>> statementsByVariable;
     private final Map<ParserRuleContext, List<VariableSymbol>> statementCache = new ConcurrentHashMap<>();
     private final AtomicReferenceArray<List<VariableSymbol>> resolvedByIndex;
-    private volatile @Nullable List<VariableSymbol> controlReads;
+    private final AtomicReference<@Nullable List<VariableSymbol>> controlReads = new AtomicReference<>();
 
     private BodyVariableGraph(
       SymbolTree tree,
@@ -77,14 +78,17 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     }
 
     List<VariableSymbol> controlReads() {
-      var cached = controlReads;
+      var cached = controlReads.get();
       if (cached != null) {
         return cached;
       }
       var computed = collectReferencedVariables(
         tree, body, CellWriterInputs.controlReads(body, layout), visible, statementCache);
-      controlReads = computed;
-      return computed;
+      if (controlReads.compareAndSet(null, computed)) {
+        return computed;
+      }
+      var current = controlReads.get();
+      return current != null ? current : computed;
     }
 
     List<VariableSymbol> dependenciesOf(VariableSymbol variable, int index) {
