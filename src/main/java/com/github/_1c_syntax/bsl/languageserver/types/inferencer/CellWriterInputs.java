@@ -43,12 +43,61 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** Окружение писателя для текущих выходов ячеек с замыканием по входным переменным. */
 record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells) {
 
-  /** Зависимости видимых переменных тела, зависящие только от неизменного AST и раскладки. */
-  record BodyVariableGraph(List<VariableSymbol> controlReads, Map<VariableSymbol, List<VariableSymbol>> dependencies) {
+  /** Зависимости видимых переменных тела, вычисляемые лениво по неизменному AST и раскладке. */
+  static final class BodyVariableGraph {
+    private final SymbolTree tree;
+    private final BSLParser.CodeBlockContext body;
+    private final FlowLayout layout;
+    private final Set<VariableSymbol> visible;
+    private final Map<VariableSymbol, List<ParserRuleContext>> statementsByVariable;
+    private final Map<ParserRuleContext, List<VariableSymbol>> statementCache = new ConcurrentHashMap<>();
+    private final AtomicReferenceArray<List<VariableSymbol>> resolvedByIndex;
+    private volatile @Nullable List<VariableSymbol> controlReads;
+
+    private BodyVariableGraph(
+      SymbolTree tree,
+      BSLParser.CodeBlockContext body,
+      FlowLayout layout,
+      Set<VariableSymbol> visible,
+      Map<VariableSymbol, List<ParserRuleContext>> statementsByVariable,
+      int variableCount
+    ) {
+      this.tree = tree;
+      this.body = body;
+      this.layout = layout;
+      this.visible = visible;
+      this.statementsByVariable = statementsByVariable;
+      resolvedByIndex = new AtomicReferenceArray<>(variableCount);
+    }
+
+    List<VariableSymbol> controlReads() {
+      var cached = controlReads;
+      if (cached != null) {
+        return cached;
+      }
+      var computed = collectReferencedVariables(
+        tree, body, CellWriterInputs.controlReads(body, layout), visible, statementCache);
+      controlReads = computed;
+      return computed;
+    }
+
+    List<VariableSymbol> dependenciesOf(VariableSymbol variable, int index) {
+      var cached = resolvedByIndex.get(index);
+      if (cached != null) {
+        return cached;
+      }
+      var statements = statementsByVariable.get(variable);
+      var computed = statements == null || statements.isEmpty()
+        ? List.<VariableSymbol>of()
+        : collectReferencedVariables(tree, body, statements, visible, statementCache);
+      return resolvedByIndex.compareAndSet(index, null, computed) ? computed : resolvedByIndex.get(index);
+    }
   }
 
   static Facts compute(VariableFlowAnalyzer analyzer, DocumentContext document, BSLParser.CodeBlockContext body,
@@ -80,6 +129,9 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
       return analyzer.compute(document, body, layout, inputs);
     }
     var variables = analyzer.variablesOf(document, body, layout, inputs);
+    if (!variables.indexes().containsKey(target) || variables.variables().size() <= 1) {
+      return analyzer.compute(document, body, layout, inputs);
+    }
     var graph = analyzer.writerGraphOf(document, body, layout, variables, inputs);
     var selected = selectTarget(variables, graph, target, inputs);
     if (selected == null) {
@@ -130,22 +182,24 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     if (!variables.indexes().containsKey(target)) {
       return null;
     }
+    var totalVariables = variables.variables().size();
     var selected = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
     var pending = new ArrayDeque<VariableSymbol>();
     selected.add(target);
     pending.add(target);
     while (!pending.isEmpty()) {
       var variable = pending.removeFirst();
-      if (!variables.indexes().containsKey(variable)) {
+      var index = variables.indexes().get(variable);
+      if (index == null || selected.size() == totalVariables) {
         return null;
       }
-      for (var dependency : graph.dependencies().getOrDefault(variable, List.of())) {
+      for (var dependency : graph.dependenciesOf(variable, index)) {
         if (selected.add(dependency)) {
           pending.addLast(dependency);
         }
       }
     }
-    if (selected.size() == variables.variables().size()) {
+    if (selected.size() == totalVariables) {
       return null;
     }
     var projected = variables.forVariables(selected);
@@ -160,27 +214,21 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
                                       FlowVariables variables, FlowInputs inputs) {
     var visible = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
     visible.addAll(variables.visibleVariables());
-    var statementCache = new IdentityHashMap<ParserRuleContext, List<VariableSymbol>>();
-    var controlVariables = collectReferencedVariables(tree, body, controlReads(body, layout), visible, statementCache);
     var statementsByVar = dependencies(layout, variables, inputs);
-    Map<VariableSymbol, List<VariableSymbol>> depGraph = new IdentityHashMap<>(statementsByVar.size());
-    statementsByVar.forEach((variable, statements) ->
-      depGraph.put(variable, collectReferencedVariables(tree, body, statements, visible, statementCache)));
-    return new BodyVariableGraph(controlVariables, depGraph);
+    return new BodyVariableGraph(tree, body, layout, visible, statementsByVar, variables.variables().size());
   }
 
   private static @Nullable CellWriterInputs select(FlowVariables variables, BodyVariableGraph graph,
                                                    List<VariableSymbol> requested, FlowInputs inputs) {
-    var visible = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
-    visible.addAll(variables.visibleVariables());
+    var totalVariables = variables.variables().size();
     var selected = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
     var pending = new ArrayDeque<VariableSymbol>();
     for (var variable : requested) {
-      if (visible.contains(variable) && selected.add(variable)) {
+      if (graph.visible.contains(variable) && selected.add(variable)) {
         pending.add(variable);
       }
     }
-    if (pending.isEmpty()) {
+    if (pending.isEmpty() || selected.size() == totalVariables) {
       return null;
     }
 
@@ -191,16 +239,17 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     }
     while (!pending.isEmpty()) {
       var variable = pending.removeFirst();
-      if (!variables.indexes().containsKey(variable)) {
+      var index = variables.indexes().get(variable);
+      if (index == null || selected.size() == totalVariables) {
         return null;
       }
-      for (var dependency : graph.dependencies().getOrDefault(variable, List.of())) {
+      for (var dependency : graph.dependenciesOf(variable, index)) {
         if (selected.add(dependency)) {
           pending.addLast(dependency);
         }
       }
     }
-    if (selected.size() == variables.variables().size()) {
+    if (selected.size() == totalVariables) {
       return null;
     }
 
@@ -256,7 +305,14 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     var found = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
     var result = new ArrayList<VariableSymbol>();
     for (var statement : statements) {
-      var vars = statementCache.computeIfAbsent(statement, key -> referencedInStatement(tree, body, key, visible));
+      var vars = statementCache.get(statement);
+      if (vars == null) {
+        vars = referencedInStatement(tree, body, statement, visible);
+        var existing = statementCache.putIfAbsent(statement, vars);
+        if (existing != null) {
+          vars = existing;
+        }
+      }
       for (var variable : vars) {
         if (found.add(variable)) {
           result.add(variable);
