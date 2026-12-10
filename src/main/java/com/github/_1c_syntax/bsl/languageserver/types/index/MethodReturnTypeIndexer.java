@@ -599,11 +599,11 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   private List<MethodSymbol> recomputeDocumentMethodsParallel(List<MethodSymbol> methods, int parallelism) {
-    var changedFlags = new boolean[methods.size()];
-    new ParallelMethodDrain(methods, changedFlags).run(parallelism, true);
+    var before = methods.stream().map(symbolTypeIndex::getReturnTypes).toList();
+    new ParallelMethodDrain(methods).run(parallelism, true);
     var changed = new ArrayList<MethodSymbol>();
     for (var i = 0; i < methods.size(); i++) {
-      if (changedFlags[i]) {
+      if (!symbolTypeIndex.getReturnTypes(methods.get(i)).equals(before.get(i))) {
         changed.add(methods.get(i));
       }
     }
@@ -1700,7 +1700,9 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
       lock.lock();
       try {
-        serverContext.tryClearDocument(documentContext);
+        if (isReadable(documentContext)) {
+          serverContext.tryClearDocument(documentContext);
+        }
       } finally {
         lock.unlock();
       }
@@ -1831,7 +1833,9 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       } else {
         changed = recomputeEach(methods, false);
       }
-      serverContext.tryClearDocument(documentContext);
+      if (isReadable(documentContext)) {
+        serverContext.tryClearDocument(documentContext);
+      }
       return changed;
     } finally {
       if (writeLocked) {
@@ -1871,7 +1875,9 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
       lock.lock();
       try {
-        serverContext.tryClearDocument(documentContext);
+        if (isReadable(documentContext)) {
+          serverContext.tryClearDocument(documentContext);
+        }
       } finally {
         lock.unlock();
       }
@@ -1927,12 +1933,11 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   private void recomputeEachParallel(List<MethodSymbol> methods) {
-    new ParallelMethodDrain(methods, null).run(ForkJoinPool.getCommonPoolParallelism(), false);
+    new ParallelMethodDrain(methods).run(ForkJoinPool.getCommonPoolParallelism(), false);
   }
 
   private final class ParallelMethodDrain {
     private final List<MethodSymbol> methods;
-    private final boolean @Nullable [] changedFlags;
     private final AtomicInteger cursor = new AtomicInteger();
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition helpersDone = lock.newCondition();
@@ -1940,9 +1945,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     private int activeHelpers;
     private boolean closed;
 
-    private ParallelMethodDrain(List<MethodSymbol> methods, boolean @Nullable [] changedFlags) {
+    private ParallelMethodDrain(List<MethodSymbol> methods) {
       this.methods = methods;
-      this.changedFlags = changedFlags;
     }
 
     private void run(int parallelism, boolean useForkJoinStealing) {
@@ -1987,7 +1991,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       }
       try {
         drain();
-      } catch (RuntimeException | StackOverflowError | AssertionError t) {
+      } catch (RuntimeException | Error t) {
         helperFailure.compareAndSet(null, t);
       } finally {
         finishHelper();
@@ -2012,9 +2016,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           if (Thread.currentThread().isInterrupted() || helperFailure.get() != null) {
             break;
           }
-          if (recompute(methods.get(index)) && changedFlags != null) {
-            changedFlags[index] = true;
-          }
+          recompute(methods.get(index));
         }
       }
     }
