@@ -140,6 +140,9 @@ public record TypeSet(
       return other;
     }
     var sameRefs = containsAllRefs(this.refs, other.refs);
+    if (sameRefs && !other.hasDecorations()) {
+      return this;
+    }
     var mergedElements = TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, TypeSet::union);
     var mergedFields = TypeDecorations.mergedNested(this.localFields, other.localFields, LocalField::merge);
     var mergedLazyElements = TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine);

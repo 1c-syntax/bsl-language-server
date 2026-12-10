@@ -1196,6 +1196,119 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     assertThat(indexer.isIndexed(second)).isTrue();
   }
 
+  @Test
+  void flowDecorationCapSkipsAllocationWithinDepthLimitAndCapsOverflow() {
+    var structRef = new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PLATFORM, "Структура");
+    var leaf = TypeSet.of(new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PRIMITIVE, "Число"));
+    var d1 = TypeSet.of(structRef).withField(structRef, "Поле", leaf);
+    var d2 = TypeSet.of(structRef).withField(structRef, "Поле", d1);
+    var d3 = TypeSet.of(structRef).withField(structRef, "Поле", d2);
+    var d4 = TypeSet.of(structRef).withField(structRef, "Поле", d3);
+
+    assertThat(FlowDecorationCap.cap(d3)).isSameAs(d3);
+
+    var capped = FlowDecorationCap.cap(d4);
+    assertThat(capped).isNotSameAs(d4);
+    assertThat(FlowDecorationCap.cap(capped)).isSameAs(capped);
+  }
+
+  @Test
+  void nonCacheableTargetFlowReusesFactsWithinSessionForSameVisitedStack() {
+    var document = document("""
+      Функция Помощник(Флаг)
+        Результат = 1;
+        Если Флаг Тогда
+          Возврат Результат;
+        КонецЕсли;
+        Возврат Результат;
+      КонецФункции
+      """);
+    var tree = document.getSymbolTree();
+    var helper = tree.getMethodSymbol("Помощник").orElseThrow();
+    var resultVar = tree.getVariableSymbol("Результат", helper).orElseThrow();
+    var body = VariableFlowAnalyzer.bodyAt(document, helper.getSubNameRange().getStart());
+    assertThat(body).isNotNull();
+
+    var returns = new java.util.ArrayList<>(com.github._1c_syntax.bsl.languageserver.utils.Trees.findAllRuleNodes(
+      body, com.github._1c_syntax.bsl.parser.BSLParser.RULE_returnStatement));
+    assertThat(returns).hasSize(2);
+
+    var session = new VariableFlowAnalyzer.FlowSession();
+    var assignedCalls = new AtomicInteger();
+    var visited = new java.util.ArrayList<Object>(List.of("rootA", helper));
+    var numberType = TypeSet.of(
+      new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PRIMITIVE, "Число"));
+    var noNarrowing = new VariableFlowAnalyzer.GuardNarrowing() {
+      @Override
+      public TypeSet narrow(
+        com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol variable,
+        com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext condition,
+        boolean whenTrue,
+        TypeSet incoming
+      ) {
+        return incoming;
+      }
+
+      @Override
+      public java.util.Set<? extends com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol>
+        variablesOf(com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext condition) {
+        return java.util.Set.of();
+      }
+
+      @Override
+      public TypeSet narrowBefore(
+        com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol variable,
+        com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext condition,
+        org.eclipse.lsp4j.Position usePosition,
+        TypeSet incoming
+      ) {
+        return incoming;
+      }
+    };
+    var inputs = new FlowInputs(
+      session,
+      ignored -> {},
+      false,
+      ExecutionContext.SERVER,
+      ignored -> java.util.Optional.of(java.util.Set.of(ExecutionContext.SERVER)),
+      () -> false,
+      ignored -> List.of(resultVar),
+      ignored -> java.util.Set.of(),
+      ignored -> false,
+      ignored -> TypeSet.EMPTY,
+      variable -> List.of(variable.getSelectionRange().getStart()),
+      ignored -> List.of(),
+      (variable, statement, position) -> {
+        assignedCalls.incrementAndGet();
+        return numberType;
+      },
+      (variable, position, incoming) -> incoming,
+      noNarrowing,
+      () -> {},
+      null,
+      false,
+      false,
+      () -> false,
+      () -> List.copyOf(visited)
+    );
+
+    var first = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(0), resultVar, inputs);
+    var second = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(1), resultVar, inputs);
+    assertThat(first.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(second.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(assignedCalls.get()).isEqualTo(1);
+
+    visited.set(0, "rootB");
+    var third = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(1), resultVar, inputs);
+    assertThat(third.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(assignedCalls.get()).isEqualTo(2);
+
+    session.markCellsIncomplete();
+    var fourth = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(1), resultVar, inputs);
+    assertThat(fourth.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(assignedCalls.get()).isEqualTo(3);
+  }
+
   private DocumentContext document(String source) {
     var document = TestUtils.getDocumentContext(source, context);
     analyzer.clear(document.getUri());

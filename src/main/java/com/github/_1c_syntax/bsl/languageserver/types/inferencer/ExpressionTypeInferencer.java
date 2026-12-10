@@ -2045,7 +2045,8 @@ public class ExpressionTypeInferencer {
         && ctx.visited.size() <= 1
         && ctx.inProgress.isEmpty()
         && !ctx.refining,
-      () -> !ctx.failed && !ctx.depthCut && !ctx.hasOtherMissingInputs()
+      () -> !ctx.failed && !ctx.depthCut && !ctx.hasOtherMissingInputs(),
+      () -> ctx.contextualReturns.hasOtherActiveFlow(ctx.flowSession) ? null : List.copyOf(ctx.visited)
     );
   }
 

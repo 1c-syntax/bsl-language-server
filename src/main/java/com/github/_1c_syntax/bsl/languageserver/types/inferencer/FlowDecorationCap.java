@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 import com.github._1c_syntax.bsl.languageserver.types.model.LocalField;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
+import org.jspecify.annotations.Nullable;
 
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -50,10 +51,38 @@ final class FlowDecorationCap {
    * Возвращает исходный экземпляр без аллокаций, если глубина уже в пределах порога.
    */
   static TypeSet cap(TypeSet types) {
-    if (!hasDecorations(types)) {
+    if (!hasNestedDecorations(types)) {
       return types;
     }
     return cap(types, MAX_DEPTH, new DepthMemo());
+  }
+
+  /**
+   * Быстрая линейная проверка уровня 1 без рекурсии и аллокаций: если ни у одного прямого
+   * дочернего набора нет собственных декораций, глубина заведомо не превышает 1 ({@code <= MAX_DEPTH}).
+   */
+  private static boolean hasNestedDecorations(TypeSet types) {
+    if (!hasDecorations(types)) {
+      return false;
+    }
+    for (var element : types.elementTypes().values()) {
+      if (hasDecorations(element)) {
+        return true;
+      }
+    }
+    for (var fields : types.localFields().values()) {
+      for (var field : fields.values()) {
+        if (hasDecorations(field.types())) {
+          return true;
+        }
+      }
+    }
+    for (var described : types.describedTypes().values()) {
+      if (hasDecorations(described)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static TypeSet cap(TypeSet types, int remainingDepth, DepthMemo memo) {
@@ -138,11 +167,11 @@ final class FlowDecorationCap {
   }
 
   private static final class DepthMemo {
-    private final Map<TypeSet, TypeSet> d1 = new IdentityHashMap<>();
-    private final Map<TypeSet, TypeSet> d2 = new IdentityHashMap<>();
-    private final Map<TypeSet, TypeSet> d3 = new IdentityHashMap<>();
+    private @Nullable Map<TypeSet, TypeSet> d1;
+    private @Nullable Map<TypeSet, TypeSet> d2;
+    private @Nullable Map<TypeSet, TypeSet> d3;
 
-    private Map<TypeSet, TypeSet> bucket(int depth) {
+    private @Nullable Map<TypeSet, TypeSet> existingBucket(int depth) {
       return switch (depth) {
         case 1 -> d1;
         case 2 -> d2;
@@ -150,8 +179,33 @@ final class FlowDecorationCap {
       };
     }
 
+    private Map<TypeSet, TypeSet> bucket(int depth) {
+      return switch (depth) {
+        case 1 -> {
+          if (d1 == null) {
+            d1 = new IdentityHashMap<>();
+          }
+          yield d1;
+        }
+        case 2 -> {
+          if (d2 == null) {
+            d2 = new IdentityHashMap<>();
+          }
+          yield d2;
+        }
+        default -> {
+          if (d3 == null) {
+            d3 = new IdentityHashMap<>();
+          }
+          yield d3;
+        }
+      };
+    }
+
+    @Nullable
     TypeSet get(int depth, TypeSet key) {
-      return bucket(depth).get(key);
+      var bucket = existingBucket(depth);
+      return bucket == null ? null : bucket.get(key);
     }
 
     void put(int depth, TypeSet key, TypeSet value) {

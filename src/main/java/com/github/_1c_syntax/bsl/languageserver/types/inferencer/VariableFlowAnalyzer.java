@@ -220,8 +220,17 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     private final Runnable cellsChanged;
     private final Runnable cellRead;
+    private long cellVersion;
+    private long cellReads;
+    private long activeEstimateReads;
     /** Проекция локального результата живёт только в запросе и не заменяет общие facts тела. */
     private @Nullable Map<ReturnedLocalFlow.Key, @Nullable Facts> independentReturnFacts;
+    /** Сессионная мемоизация целевых facts для некэшируемых обращений при неизменных ячейках. */
+    private @Nullable Map<BSLParser.CodeBlockContext, Map<VariableSymbol, LocalTargetEntry>> localTargetFacts;
+    private long localTargetFactsVersion = -1L;
+
+    private record LocalTargetEntry(List<?> visitedKey, Facts facts, boolean readCell, boolean contextSensitive) {
+    }
 
     /** Создать сессию без внешних результатов, зависящих от её приближений. */
     public FlowSession() {
@@ -242,8 +251,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     FlowSession(Runnable cellsChanged, Runnable cellRead) {
       this.cellRead = cellRead;
       this.cellsChanged = () -> {
+        cellVersion++;
         if (independentReturnFacts != null) {
           independentReturnFacts.clear();
+        }
+        if (localTargetFacts != null) {
+          localTargetFacts.clear();
         }
         cellsChanged.run();
       };
@@ -251,6 +264,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     /** Вход мог быть прочитан через готовое окружение без вызова cellOf в текущем вычислении. */
     void noteCellInput() {
+      cellReads++;
       cellRead.run();
     }
 
@@ -262,7 +276,11 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       if (cellsDone == null) {
         cellsDone = Collections.newSetFromMap(new IdentityHashMap<>(0));
       }
-      return cellsDone.add(variable);
+      if (cellsDone.add(variable)) {
+        cellVersion++;
+        return true;
+      }
+      return false;
     }
 
     private boolean hasIncompleteCellInputs(VariableSymbol variable) {
@@ -278,6 +296,36 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     void markCellsIncomplete() {
       cellsIncomplete = true;
+      cellVersion++;
+    }
+
+    @Nullable
+    LocalTargetEntry findLocalTargetFacts(
+      BSLParser.CodeBlockContext body,
+      VariableSymbol variable,
+      List<?> visitedKey
+    ) {
+      if (localTargetFacts == null || localTargetFactsVersion != cellVersion) {
+        return null;
+      }
+      var byVariable = localTargetFacts.get(body);
+      if (byVariable == null) {
+        return null;
+      }
+      var entry = byVariable.get(variable);
+      return entry != null && entry.visitedKey().equals(visitedKey) ? entry : null;
+    }
+
+    void storeLocalTargetFacts(
+      BSLParser.CodeBlockContext body,
+      VariableSymbol variable,
+      LocalTargetEntry entry
+    ) {
+      if (localTargetFacts == null || localTargetFactsVersion != cellVersion) {
+        localTargetFacts = new IdentityHashMap<>();
+        localTargetFactsVersion = cellVersion;
+      }
+      localTargetFacts.computeIfAbsent(body, key -> new IdentityHashMap<>()).put(variable, entry);
     }
 
     private void publishCells(Map<VariableSymbol, SettledCell> settled, FlowInputs inputs,
@@ -1037,6 +1085,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     inputs.activeBodyRead().accept(body);
     var active = inputs.session().active.get(body);
     if (active != null) {
+      inputs.session().activeEstimateReads++;
       return active.estimateAt(useStatement, variable);
     }
     Facts facts;
@@ -1049,7 +1098,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         }
         facts = cached;
       } else {
-        facts = CellWriterInputs.computeTarget(this, documentContext, body, layout, variable, inputs);
+        facts = computeOrReuseLocalTarget(documentContext, body, layout, variable, inputs);
       }
     } else {
       facts = factsOf(documentContext, body, layout, inputs, sharedRoot);
@@ -1070,6 +1119,53 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     return change.definition()
       ? inputs.assigned().at(variable, useStatement, change.position())
       : inputs.mutations().apply(variable, change.position(), before);
+  }
+
+  private Facts computeOrReuseLocalTarget(
+    DocumentContext documentContext,
+    BSLParser.CodeBlockContext body,
+    FlowLayout layout,
+    VariableSymbol variable,
+    FlowInputs inputs
+  ) {
+    var session = inputs.session();
+    var memoKeySupplier = inputs.localTargetMemoKey();
+    var visitedKey = memoKeySupplier == null ? null : memoKeySupplier.get();
+    if (visitedKey != null) {
+      var hit = session.findLocalTargetFacts(body, variable, visitedKey);
+      if (hit != null) {
+        if (hit.readCell()) {
+          session.noteCellInput();
+        }
+        if (hit.contextSensitive() && session.contextTracking) {
+          session.contextSensitive = true;
+        }
+        return hit.facts();
+      }
+    }
+    var cellVersionBefore = session.cellVersion;
+    var cellReadsBefore = session.cellReads;
+    var activeEstimateReadsBefore = session.activeEstimateReads;
+    var sawMissingBefore = inputs.sawMissing().getAsBoolean();
+    var contextSensitiveBefore = session.contextSensitive;
+    var computed = CellWriterInputs.computeTarget(this, documentContext, body, layout, variable, inputs);
+    if (visitedKey != null
+      && session.cellVersion == cellVersionBefore
+      && session.activeEstimateReads == activeEstimateReadsBefore
+      && inputs.sawMissing().getAsBoolean() == sawMissingBefore
+      && !computed.incompleteCells()) {
+      session.storeLocalTargetFacts(
+        body,
+        variable,
+        new FlowSession.LocalTargetEntry(
+          visitedKey,
+          computed,
+          session.cellReads != cellReadsBefore,
+          session.contextSensitive && !contextSensitiveBefore
+        )
+      );
+    }
+    return computed;
   }
 
   /**

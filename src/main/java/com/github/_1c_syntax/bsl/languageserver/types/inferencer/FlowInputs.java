@@ -40,6 +40,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Исходные данные расчёта по телу.
@@ -83,6 +84,8 @@ import java.util.function.Predicate;
  * @param allowIncompleteRootCache разрешена ли после наполнения области мемоизация корневых ячеек/фактов,
  *                                 остановленных на цикле или пределе глубины декораций (с воспроизведением неполноты).
  * @param canCacheIncompleteRoot   допустимо ли кешировать текущий неполный корневой расчёт (без срывов и чужих пропусков).
+ * @param localTargetMemoKey       ключ рекурсии текущего контекста для сессионной мемоизации некэшируемого
+ *                                 {@link CellWriterInputs#computeTarget}; {@code null}, если активен расчёт потока.
  *     <p>
  *     Переменные и места изменений отдаются поставщиками, а не значениями: за ними стоит
  *     обход индекса ссылок и разбор документирующих комментариев. При готовом ответе в
@@ -100,7 +103,8 @@ record FlowInputs(
   Function<VariableSymbol, Collection<Position>> mutationPositions,
   AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing, Runnable noteIncompleteCellInput,
   @Nullable Consumer<List<VariableSymbol>> prepareCells, boolean preparingCells,
-  boolean allowIncompleteRootCache, BooleanSupplier canCacheIncompleteRoot
+  boolean allowIncompleteRootCache, BooleanSupplier canCacheIncompleteRoot,
+  @Nullable Supplier<@Nullable List<?>> localTargetMemoKey
 ) {
   /** Входы без отдельного списка чтений сохраняют консервативный расчёт всех видимых переменных. */
   public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
@@ -113,7 +117,7 @@ record FlowInputs(
     AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing) {
     this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables, null,
       sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned, mutations, narrowing,
-      () -> {}, null, false, false, () -> false);
+      () -> {}, null, false, false, () -> false, null);
   }
 
   public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
@@ -127,7 +131,7 @@ record FlowInputs(
     AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing, Runnable noteIncompleteCellInput) {
     this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables,
       readModuleVariables, sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned,
-      mutations, narrowing, noteIncompleteCellInput, null, false, false, () -> false);
+      mutations, narrowing, noteIncompleteCellInput, null, false, false, () -> false, null);
   }
 
   public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
@@ -142,6 +146,6 @@ record FlowInputs(
     @Nullable Consumer<List<VariableSymbol>> prepareCells, boolean preparingCells) {
     this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables,
       readModuleVariables, sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned,
-      mutations, narrowing, noteIncompleteCellInput, prepareCells, preparingCells, false, () -> false);
+      mutations, narrowing, noteIncompleteCellInput, prepareCells, preparingCells, false, () -> false, null);
   }
 }

@@ -114,6 +114,18 @@ final class ContextualReturnCache {
     flowSessions.putIfAbsent(new FlowSessionKey(document, context), session);
   }
 
+  boolean hasOtherActiveFlow(VariableFlowAnalyzer.FlowSession current) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var session : flowSessions.values()) {
+      if (session != current && session.computing()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   boolean isBodyInFlow(
     DocumentContext owner,
     VariableFlowAnalyzer.@Nullable FlowSession currentSession,
