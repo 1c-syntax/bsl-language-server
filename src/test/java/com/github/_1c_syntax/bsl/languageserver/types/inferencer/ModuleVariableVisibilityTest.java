@@ -1105,6 +1105,97 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     }
   }
 
+  @Test
+  void crossDocumentReentryDetectsActiveFlowBodyFromRegisteredSession() {
+    var docA = TestUtils.getDocumentContext(
+      java.net.URI.create("file:///cross-doc-a.bsl"),
+      """
+      Функция МетодА(Флаг) Экспорт
+        Результат = 1;
+        Если Флаг Тогда
+          Возврат Результат;
+        КонецЕсли;
+        Возврат Результат;
+      КонецФункции
+      """,
+      context
+    );
+    var docB = TestUtils.getDocumentContext(
+      java.net.URI.create("file:///cross-doc-b.bsl"),
+      """
+      Функция МетодБ() Экспорт
+        Возврат 2;
+      КонецФункции
+      """,
+      context
+    );
+    var methodA = docA.getSymbolTree().getMethodSymbol("МетодА").orElseThrow();
+    var bodyA = VariableFlowAnalyzer.bodyAt(docA, methodA.getSubNameRange().getStart());
+    assertThat(bodyA).isNotNull();
+
+    var ctxA = new InferenceContext(docA, ExecutionContext.SERVER);
+    var pass = org.mockito.Mockito.mock(VariableFlowPass.class);
+    var active = (Map<Object, Object>) ReflectionTestUtils.getField(ctxA.flowSession, "active");
+    assertThat(active).isNotNull();
+    active.put(bodyA, pass);
+    try {
+      var ctxB = ctxA.nested(docB, ExecutionContext.SERVER);
+      assertThat(ctxB.flowSession).isNotSameAs(ctxA.flowSession);
+      assertThat(ctxB.flowSession.computing()).isFalse();
+
+      Boolean inFlow = ReflectionTestUtils.invokeMethod(ExpressionTypeInferencer.class, "bodyInFlow", methodA, ctxB);
+      assertThat(inFlow).isTrue();
+
+      var guard = ctxB.contextualReturns.guard(new ContextualReturnKey(methodA, ExecutionContext.SERVER), ctxB);
+      assertThat(guard.activeBodies()).contains(bodyA);
+      assertThat(guard.activeMethods()).contains(methodA);
+    } finally {
+      active.remove(bodyA);
+    }
+  }
+
+  @Test
+  void externallyCutMutuallyRecursiveHelperDoesNotStayPendingOrPoisonIndex() {
+    var document = document("""
+      Функция Первая(Флаг = Ложь) Экспорт
+        Если Флаг Тогда
+          Возврат 1;
+        КонецЕсли;
+        Возврат Вторая(Ложь);
+      КонецФункции
+
+      Функция Вторая(Флаг = Ложь) Экспорт
+        Если Флаг Тогда
+          Возврат "ок";
+        КонецЕсли;
+        Возврат Первая(Ложь);
+      КонецФункции
+      """);
+    var tree = document.getSymbolTree();
+    var first = tree.getMethodSymbol("Первая").orElseThrow();
+    var second = tree.getMethodSymbol("Вторая").orElseThrow();
+
+    ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var firstTypes = (TypeSet) ReflectionTestUtils.invokeMethod(
+      target, "methodReturnType", first, InferenceContext.neutral(document));
+    assertThat(firstTypes.refs()).extracting(TypeRef::qualifiedName).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(indexer.isIndexed(second))
+      .as("externally cut helper must not be published as complete from caller's cut stack")
+      .isFalse();
+
+    Object indexerTarget = AopTestUtils.getUltimateTargetObject(indexer);
+    var pending = (java.util.Collection<?>) ReflectionTestUtils.getField(indexerTarget, "pending");
+    assertThat(pending).isNotNull();
+    assertThat(pending.contains(second))
+      .as("externally cut helper must not be queued into deferred pending waves")
+      .isFalse();
+
+    var secondTypes = (TypeSet) ReflectionTestUtils.invokeMethod(
+      target, "methodReturnType", second, InferenceContext.neutral(document));
+    assertThat(secondTypes.refs()).extracting(TypeRef::qualifiedName).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(indexer.isIndexed(second)).isTrue();
+  }
+
   private DocumentContext document(String source) {
     var document = TestUtils.getDocumentContext(source, context);
     analyzer.clear(document.getUri());

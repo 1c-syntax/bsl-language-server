@@ -357,6 +357,9 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     Supplier<ComputedReturnTypes> computation, boolean approximate, Object inputs, ConfigurationGeneration generation) {
     var startedAt = clock.incrementAndGet();
     var computed = computation.get();
+    if (computed.externallyCut()) {
+      return generation == configurationGeneration() ? computed : null;
+    }
     var result = store(method, computed, startedAt, provisionalResult(computed, approximate, inputs), true, generation);
     return result != StoreResult.DISCARDED && generation == configurationGeneration() ? computed : null;
   }
@@ -2051,9 +2054,11 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    *                   значит его надо повторить, когда рабочая область будет наполнена.
    * @param incompleteMethodReturns все незавершённые входы, если неполнота вызвана только возвратами
    *                                этих функций; {@code null} сохраняет прочие либо неизвестные причины.
+   * @param externallyCut           расчёт был усечён внешним стеком вызовов, активным телом либо лимитом глубины
+   *                                и не должен публиковаться в общий индекс.
    */
   public record ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete,
-                                    @Nullable Set<MethodSymbol> incompleteMethodReturns)
+                                    @Nullable Set<MethodSymbol> incompleteMethodReturns, boolean externallyCut)
     implements OnDemandReturnTypes {
     public ComputedReturnTypes {
       if (incompleteMethodReturns != null) {
@@ -2061,9 +2066,15 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       }
     }
 
+    /** Контракт без признака внешнего отсечения публикует результат в общий индекс. */
+    public ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete,
+                               @Nullable Set<MethodSymbol> incompleteMethodReturns) {
+      this(types, consulted, incomplete, incompleteMethodReturns, false);
+    }
+
     /** Прежний контракт без уточнения причины неполноты не разрешает завершать цикл по предположению. */
     public ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete) {
-      this(types, consulted, incomplete, incomplete ? null : Set.of());
+      this(types, consulted, incomplete, incomplete ? null : Set.of(), false);
     }
   }
 }

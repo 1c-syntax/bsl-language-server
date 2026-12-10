@@ -1523,13 +1523,13 @@ public class ExpressionTypeInferencer {
    * @return {@code true}, если расчёт по телу метода начат и не завершён.
    */
   private static boolean bodyInFlow(MethodSymbol method, InferenceContext ctx) {
-    // Расчёт по потоку идёт только по телам документа, для которого ведётся вывод, — чужие
-    // тела в нём не считаются. Документы сравниваются по ссылке, как и везде здесь.
-    if (method.getOwner() != ctx.documentContext || !ctx.flowSession.computing()) {
-      return false;
-    }
-    var body = VariableFlowAnalyzer.bodyAt(ctx.documentContext, method.getSubNameRange().getStart());
-    return body != null && ctx.flowSession.computing(body);
+    var owner = method.getOwner();
+    var currentSession = owner == ctx.documentContext ? ctx.flowSession : null;
+    return ctx.contextualReturns.isBodyInFlow(
+      owner,
+      currentSession,
+      () -> VariableFlowAnalyzer.bodyAt(owner, method.getSubNameRange().getStart())
+    );
   }
 
   /**
@@ -1644,7 +1644,7 @@ public class ExpressionTypeInferencer {
       }
       var externalCut = hasExternalCut(method, ctx);
       return new MethodReturnTypeIndexer.ComputedReturnTypes(types, Set.copyOf(ctx.consulted),
-        ctx.sawMissing() || ctx.failed || externalCut, externalCut ? null : ctx.incompleteMethodReturns());
+        ctx.sawMissing() || ctx.failed, ctx.incompleteMethodReturns(), externalCut);
     } catch (StackOverflowError | RuntimeException e) {
       // Пустое значение метода сохранится как окончательное, и все его вызывающие останутся
       // ни с чем. Без записи в журнал это выглядит как «у метода не выводится тип», а не

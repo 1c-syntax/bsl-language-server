@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Результаты функций в пределах одного запроса вывода и одной версии приближений.
@@ -111,6 +112,54 @@ final class ContextualReturnCache {
       flowSessions = new HashMap<>();
     }
     flowSessions.putIfAbsent(new FlowSessionKey(document, context), session);
+  }
+
+  boolean isBodyInFlow(
+    DocumentContext owner,
+    VariableFlowAnalyzer.@Nullable FlowSession currentSession,
+    Supplier<BSLParser.@Nullable CodeBlockContext> bodySupplier
+  ) {
+    var currentComputing = currentSession != null && currentSession.computing();
+    if (!currentComputing && !hasComputingSessionFor(owner, currentSession)) {
+      return false;
+    }
+    var body = bodySupplier.get();
+    if (body == null) {
+      return false;
+    }
+    if (currentComputing && currentSession.computing(body)) {
+      return true;
+    }
+    return isComputingInRegisteredSession(owner, currentSession, body);
+  }
+
+  private boolean hasComputingSessionFor(DocumentContext owner, VariableFlowAnalyzer.@Nullable FlowSession skip) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var entry : flowSessions.entrySet()) {
+      if (entry.getKey().document == owner && entry.getValue() != skip && entry.getValue().computing()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean isComputingInRegisteredSession(
+    DocumentContext owner,
+    VariableFlowAnalyzer.@Nullable FlowSession skip,
+    BSLParser.CodeBlockContext body
+  ) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var entry : flowSessions.entrySet()) {
+      var session = entry.getValue();
+      if (entry.getKey().document == owner && session != skip && session.computing(body)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static final class FlowSessionKey {
@@ -253,24 +302,45 @@ final class ContextualReturnCache {
   }
 
   Guard guard(ContextualReturnKey key, InferenceContext context) {
-    var activeBodies = context.flowSession.activeBodies();
+    Set<BSLParser.CodeBlockContext> activeBodies = new HashSet<>();
     Set<MethodSymbol> activeMethods = new HashSet<>();
     Set<BSLParser.CodeBlockContext> otherBodies = new HashSet<>();
-    for (var body : activeBodies) {
-      var method = bodyMethods.computeIfAbsent(body, ignored -> methodOf(body, context));
+    collectActiveBodies(context.documentContext, context.flowSession, activeBodies, activeMethods, otherBodies);
+    if (flowSessions != null) {
+      for (var entry : flowSessions.entrySet()) {
+        var session = entry.getValue();
+        if (session != context.flowSession && session.computing()) {
+          collectActiveBodies(entry.getKey().document, session, activeBodies, activeMethods, otherBodies);
+        }
+      }
+    }
+    return new Guard(key, Set.copyOf(context.visited), Set.copyOf(activeBodies), Set.copyOf(activeMethods),
+      Set.copyOf(otherBodies), context.depth, context.flowSession.cellsComputing());
+  }
+
+  private void collectActiveBodies(
+    DocumentContext document,
+    VariableFlowAnalyzer.FlowSession session,
+    Set<BSLParser.CodeBlockContext> activeBodies,
+    Set<MethodSymbol> activeMethods,
+    Set<BSLParser.CodeBlockContext> otherBodies
+  ) {
+    for (var body : session.activeBodies()) {
+      if (!activeBodies.add(body)) {
+        continue;
+      }
+      var method = bodyMethods.computeIfAbsent(body, ignored -> methodOf(body, document));
       if (method.isPresent()) {
         activeMethods.add(method.orElseThrow());
       } else {
         otherBodies.add(body);
       }
     }
-    return new Guard(key, Set.copyOf(context.visited), activeBodies, Set.copyOf(activeMethods), Set.copyOf(otherBodies),
-      context.depth, context.flowSession.cellsComputing());
   }
 
-  private static Optional<MethodSymbol> methodOf(BSLParser.CodeBlockContext body, InferenceContext context) {
+  private static Optional<MethodSymbol> methodOf(BSLParser.CodeBlockContext body, DocumentContext document) {
     BSLParser.SubContext sub = Trees.getAncestorByRuleIndex(body, BSLParser.RULE_sub);
-    return sub == null ? Optional.empty() : context.documentContext.getSymbolTreeNoLock().getMethodSymbol(sub);
+    return sub == null ? Optional.empty() : document.getSymbolTreeNoLock().getMethodSymbol(sub);
   }
 
   @Nullable Result get(Guard guard) {
