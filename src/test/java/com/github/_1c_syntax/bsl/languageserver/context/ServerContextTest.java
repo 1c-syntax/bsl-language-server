@@ -431,6 +431,38 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(documentContext.getContent()).contains("Процедура Тест()");
   }
 
+  @Test
+  void orderFilesForPopulationPrioritizesCommonManagerAndLargeModules(@TempDir Path tempDir) throws IOException {
+    var smallObject = tempDir.resolve("Catalogs/A/Ext/ObjectModule.bsl");
+    var commonSmall = tempDir.resolve("CommonModules/ModA/Ext/Module.bsl");
+    var managerMedium = tempDir.resolve("Catalogs/B/Ext/ManagerModule.bsl");
+    var largeObject = tempDir.resolve("Documents/Big/Ext/ObjectModule.bsl");
+
+    Files.createDirectories(smallObject.getParent());
+    Files.createDirectories(commonSmall.getParent());
+    Files.createDirectories(managerMedium.getParent());
+    Files.createDirectories(largeObject.getParent());
+
+    Files.writeString(smallObject, "Процедура М() КонецПроцедуры\n".repeat(10));
+    Files.writeString(commonSmall, "Процедура О() КонецПроцедуры\n");
+    Files.writeString(managerMedium, "Процедура С() КонецПроцедуры\n".repeat(5));
+    Files.write(largeObject, new byte[1_000_001]);
+
+    var ordered = ServerContext.orderFilesForPopulation(List.of(
+      smallObject.toFile(),
+      commonSmall.toFile(),
+      managerMedium.toFile(),
+      largeObject.toFile()
+    ));
+
+    assertThat(ordered).containsExactly(
+      largeObject.toFile(),
+      managerMedium.toFile(),
+      commonSmall.toFile(),
+      smallObject.toFile()
+    );
+  }
+
   /**
    * Добавить рабочую область с конфигурацией, не дожидаясь её подготовки: чтение метаданных
    * идёт в фоне и не закончится, пока не отпущена защёлка.

@@ -50,8 +50,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static picocli.CommandLine.Option;
 
@@ -250,16 +254,50 @@ public class AnalyzeCommand implements Callable<Integer> {
     ReportSession session,
     @Nullable ProgressBar progressBar
   ) throws ExecutionException, InterruptedException {
-    cliExecutor.submit(() ->
-      files.parallelStream()
-        .map((File file) -> {
+    if (files.isEmpty()) {
+      return;
+    }
+
+    var ordered = ServerContext.orderFilesForPopulation(files);
+    var workerCount = Math.clamp(ForkJoinPool.getCommonPoolParallelism(), 1, ordered.size());
+    var cursor = new AtomicInteger();
+    var remaining = new AtomicInteger(workerCount);
+    var outcome = new CompletableFuture<Void>();
+    Runnable worker = () -> {
+      try {
+        for (var index = cursor.getAndIncrement(); index < ordered.size(); index = cursor.getAndIncrement()) {
+          if (Thread.currentThread().isInterrupted() || outcome.isDone()) {
+            break;
+          }
+          var fileInfo = getFileInfoFromFile(workspaceDir, ordered.get(index), metricCalculationRequired);
+          session.accept(fileInfo);
           if (progressBar != null) {
             progressBar.step();
           }
-          return getFileInfoFromFile(workspaceDir, file, metricCalculationRequired);
-        })
-        .forEach(session::accept)
-    ).get();
+        }
+      } catch (Throwable e) {
+        if (e instanceof InterruptedException) {
+          Thread.currentThread().interrupt();
+        }
+        outcome.completeExceptionally(e);
+      } finally {
+        if (remaining.decrementAndGet() == 0) {
+          outcome.complete(null);
+        }
+      }
+    };
+
+    var futures = new ArrayList<Future<?>>(workerCount);
+    try {
+      for (var i = 0; i < workerCount; i++) {
+        futures.add(cliExecutor.submit(worker));
+      }
+      outcome.get();
+    } catch (ExecutionException | InterruptedException | RuntimeException e) {
+      outcome.cancel(false);
+      futures.forEach(future -> future.cancel(true));
+      throw e;
+    }
   }
 
   private FileInfo getFileInfoFromFile(Path srcDir, File file, boolean metricCalculationRequired) {
