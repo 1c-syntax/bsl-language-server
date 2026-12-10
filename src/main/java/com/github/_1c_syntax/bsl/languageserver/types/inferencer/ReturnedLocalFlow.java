@@ -96,6 +96,7 @@ final class ReturnedLocalFlow {
     var cached = analyzer.cachedFacts(document.getUri(), key.body(), inputs);
     if (cached != null || session.hasIndependentFacts(key)) {
       session.noteCellInput();
+      session.noteCachedFlowRead();
       return cached == null ? session.independentFacts(key) : cached;
     }
     var projection = plan(analyzer, document, layout, key, inputs);

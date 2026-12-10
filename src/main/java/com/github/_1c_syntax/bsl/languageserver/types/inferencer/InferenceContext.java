@@ -145,7 +145,7 @@ final class InferenceContext {
   }
 
   private static VariableFlowAnalyzer.FlowSession flowSessionFor(ContextualReturnCache cache) {
-    return new VariableFlowAnalyzer.FlowSession(cache::invalidate, cache::noteCellRead);
+    return new VariableFlowAnalyzer.FlowSession(cache::invalidate, cache::noteCellRead, cache::noteUnshareableRead);
   }
 
   /** Защита от повторного входа или лимит глубины не дали завершить вывод. */
