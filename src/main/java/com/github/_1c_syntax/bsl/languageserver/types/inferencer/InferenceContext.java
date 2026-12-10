@@ -195,7 +195,7 @@ final class InferenceContext {
   /** Снимок недостающих входов сохраняет причину неполноты при повторном чтении результата. */
   @Nullable Set<MethodSymbol> missingInputSnapshot() {
     var methods = missingMethodInputs();
-    return methods == null || flowSession.cellsIncomplete() || hasIncompleteCellInput() ? null : Set.copyOf(methods);
+    return methods == null ? null : Set.copyOf(methods);
   }
 
   boolean sawMissing() {

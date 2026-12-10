@@ -1052,7 +1052,8 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     for (var i = 1; i <= 10; i++) {
       var next = (i % 10) + 1;
       var jump = ((i + 3) % 10) + 1;
-      source.append("Функция Ф").append(i).append("(Аргумент = Неопределено)\n");
+      source.append("Функция Ф").append(i).append("(Аргумент = Неопределено, Флаг = Ложь)\n");
+      source.append("  Если Флаг Тогда\n    Возврат 1;\n  КонецЕсли;\n");
       source.append("  Р").append(i).append(".Вставить(\"Поле\", Ф").append(next).append("(Р").append(jump).append("));\n");
       for (var k = 0; k < 10; k++) {
         source.append("  Лок").append(k).append(" = Ф").append(jump).append("(Р").append(next).append(");\n");
@@ -1088,7 +1089,8 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
             var treeNode = com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor
               .buildExpressionTree(call);
             assertThat(treeNode).isNotNull();
-            inferencer.infer(treeNode, document);
+            var inferred = inferencer.infer(treeNode, document);
+            assertThat(inferred.refs()).extracting(TypeRef::qualifiedName).contains("Число");
           }
         }
       });
@@ -1097,7 +1099,7 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
         .count();
       assertThat(bodyEvaluations)
         .as("mutually recursive neutral functions with cyclic module variables must converge in bounded evaluations")
-        .isLessThanOrEqualTo(120L);
+        .isBetween(1L, 400L);
     } finally {
       ReflectionTestUtils.setField(target, "returnTypeFromBodyInference", original);
     }

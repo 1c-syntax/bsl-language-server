@@ -1150,8 +1150,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       if (sharedRoot.getAsBoolean() && !inputs.session().computing() && !inputs.sawMissing().getAsBoolean()) {
         var target = byBody;
         inputs.session().noteCellInput();
-        return rootComputations.compute(documentContext.getUri(), body, inputs.executionContext(),
+        var facts = rootComputations.compute(documentContext.getUri(), body, inputs.executionContext(),
           () -> target.get(body), () -> computeAndPublish(documentContext, body, layout, inputs, target, sharedRoot));
+        if (facts.incompleteCells()) {
+          inputs.noteIncompleteCellInput().run();
+        }
+        return facts;
       }
     }
     return computeAndPublish(documentContext, body, layout, inputs, byBody, sharedRoot);
