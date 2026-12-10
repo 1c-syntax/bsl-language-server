@@ -73,6 +73,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -559,25 +561,52 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return методы, у которых набор типов изменился.
    */
   private List<MethodSymbol> recomputeDocument(DocumentContext documentContext) {
+    var methods = new ArrayList<MethodSymbol>();
+    for (var method : documentContext.getSymbolTree().getMethods()) {
+      // Заранее считаются только экспортные функции: остальные видны лишь внутри своего
+      // документа и считаются по запросу (см. getOrCompute).
+      if (method.isFunction() && method.isExport()) {
+        methods.add(method);
+      }
+    }
+    if (methods.isEmpty()) {
+      return List.of();
+    }
+    List<MethodSymbol> changed;
+    if (!maintenance
+      && methods.size() >= PARALLEL_METHODS_THRESHOLD
+      && Thread.currentThread() instanceof ForkJoinWorkerThread workerThread
+      && workerThread.getPool().getParallelism() > 1) {
+      changed = recomputeDocumentMethodsParallel(methods, workerThread.getPool().getParallelism());
+    } else {
+      changed = recomputeDocumentMethodsSequential(methods);
+    }
+    rememberMethodsOfUri(documentContext.getUri(), methods);
+    return changed;
+  }
+
+  private List<MethodSymbol> recomputeDocumentMethodsSequential(List<MethodSymbol> methods) {
     try (var scope = MemberLookupSession.openIfAbsent()) {
       var changed = new ArrayList<MethodSymbol>();
-      var methods = new ArrayList<MethodSymbol>();
-      for (var method : documentContext.getSymbolTree().getMethods()) {
-        // Заранее считаются только экспортные функции: остальные видны лишь внутри своего
-        // документа и считаются по запросу (см. getOrCompute).
-        if (!method.isFunction() || !method.isExport()) {
-          continue;
-        }
-        methods.add(method);
+      for (var method : methods) {
         if (recompute(method)) {
           changed.add(method);
         }
       }
-      if (!methods.isEmpty()) {
-        rememberMethodsOfUri(documentContext.getUri(), methods);
-      }
       return changed;
     }
+  }
+
+  private List<MethodSymbol> recomputeDocumentMethodsParallel(List<MethodSymbol> methods, int parallelism) {
+    var changedFlags = new boolean[methods.size()];
+    runParallelMethodDrain(methods, changedFlags, parallelism, true);
+    var changed = new ArrayList<MethodSymbol>();
+    for (var i = 0; i < methods.size(); i++) {
+      if (changedFlags[i]) {
+        changed.add(methods.get(i));
+      }
+    }
+    return changed;
   }
 
   /**
@@ -1897,7 +1926,16 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   private void recomputeEachParallel(List<MethodSymbol> methods) {
-    var workerCount = Math.min(methods.size() - 1, Math.max(1, ForkJoinPool.getCommonPoolParallelism() - 1));
+    runParallelMethodDrain(methods, null, ForkJoinPool.getCommonPoolParallelism(), false);
+  }
+
+  private void runParallelMethodDrain(
+    List<MethodSymbol> methods,
+    boolean @Nullable [] changedFlags,
+    int parallelism,
+    boolean useForkJoinStealing
+  ) {
+    var workerCount = Math.min(methods.size() - 1, Math.max(1, parallelism - 1));
     var cursor = new AtomicInteger();
     var gate = new Object();
     int[] activeHelpers = {0};
@@ -1909,7 +1947,9 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           if (Thread.currentThread().isInterrupted() || helperFailure.get() != null) {
             break;
           }
-          recompute(methods.get(index));
+          if (recompute(methods.get(index)) && changedFlags != null) {
+            changedFlags[index] = true;
+          }
         }
       }
     };
@@ -1932,30 +1972,11 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         }
       }
     };
-    for (var i = 0; i < workerCount; i++) {
-      try {
-        resolveReturnTypesExecutor.execute(helperTask);
-      } catch (RejectedExecutionException busy) {
-        break;
-      }
-    }
+    var forked = submitParallelHelpers(workerCount, helperTask, useForkJoinStealing);
     try {
       drain.run();
     } finally {
-      var interrupted = false;
-      synchronized (gate) {
-        closed[0] = true;
-        while (activeHelpers[0] > 0) {
-          try {
-            gate.wait();
-          } catch (InterruptedException e) {
-            interrupted = true;
-          }
-        }
-      }
-      if (interrupted) {
-        Thread.currentThread().interrupt();
-      }
+      awaitParallelHelpers(gate, activeHelpers, closed, forked);
     }
     var failure = helperFailure.get();
     if (failure instanceof RuntimeException runtime) {
@@ -1967,6 +1988,51 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     if (failure != null) {
       throw new IllegalStateException("Error recomputing return types", failure);
     }
+  }
+
+  private List<ForkJoinTask<?>> submitParallelHelpers(
+    int workerCount,
+    Runnable helperTask,
+    boolean useForkJoinStealing
+  ) {
+    if (useForkJoinStealing) {
+      var tasks = new ArrayList<ForkJoinTask<?>>(workerCount);
+      for (var i = 0; i < workerCount; i++) {
+        tasks.add(ForkJoinTask.adapt(helperTask).fork());
+      }
+      return tasks;
+    }
+    for (var i = 0; i < workerCount; i++) {
+      try {
+        resolveReturnTypesExecutor.execute(helperTask);
+      } catch (RejectedExecutionException busy) {
+        break;
+      }
+    }
+    return List.of();
+  }
+
+  private static void awaitParallelHelpers(
+    Object gate,
+    int[] activeHelpers,
+    boolean[] closed,
+    List<ForkJoinTask<?>> forked
+  ) {
+    var interrupted = false;
+    synchronized (gate) {
+      closed[0] = true;
+      while (activeHelpers[0] > 0) {
+        try {
+          gate.wait();
+        } catch (InterruptedException e) {
+          interrupted = true;
+        }
+      }
+    }
+    if (interrupted) {
+      Thread.currentThread().interrupt();
+    }
+    forked.forEach(task -> task.cancel(false));
   }
 
   /**
