@@ -21,6 +21,9 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
+import com.github._1c_syntax.bsl.languageserver.cfg.BasicBlockVertex;
+import com.github._1c_syntax.bsl.languageserver.cfg.CfgEdge;
+import com.github._1c_syntax.bsl.languageserver.cfg.CfgEdgeType;
 import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
@@ -161,6 +164,48 @@ class VariableFlowPassTest {
         assertThat(predIndex).isBetween(0, traversal.vertices().size() - 1);
       }
     }
+  }
+
+  @Test
+  void vertexTraversalPairsEachIncomingEdgeWithItsSourceVertex() {
+    var nonEmptyGraph = new ControlFlowGraph();
+    var entry = new BasicBlockVertex();
+    var branchA = new BasicBlockVertex();
+    var branchB = new BasicBlockVertex();
+    var join = new BasicBlockVertex();
+    var exit = nonEmptyGraph.getExitPoint();
+    nonEmptyGraph.addVertex(entry);
+    nonEmptyGraph.addVertex(branchA);
+    nonEmptyGraph.addVertex(branchB);
+    nonEmptyGraph.addVertex(join);
+    nonEmptyGraph.setEntryPoint(entry);
+    nonEmptyGraph.addEdge(entry, branchA, new CfgEdge(CfgEdgeType.TRUE_BRANCH));
+    nonEmptyGraph.addEdge(entry, branchB, new CfgEdge(CfgEdgeType.FALSE_BRANCH));
+    nonEmptyGraph.addEdge(branchA, join, new CfgEdge(CfgEdgeType.DIRECT));
+    nonEmptyGraph.addEdge(branchB, join, new CfgEdge(CfgEdgeType.DIRECT));
+    nonEmptyGraph.addEdge(join, entry, new CfgEdge(CfgEdgeType.LOOP_ITERATION));
+    nonEmptyGraph.addEdge(join, exit, new CfgEdge(CfgEdgeType.DIRECT));
+
+    var traversal = emptyLayout(nonEmptyGraph).traversal();
+
+    assertThat(traversal.vertices()).hasSize(5);
+    assertThat(traversal.vertices().get(traversal.entry())).isSameAs(entry);
+    assertThat(traversal.vertices().get(traversal.exit())).isSameAs(exit);
+    assertThat(traversal.incoming()).hasNumberOfRows(traversal.vertices().size());
+    assertThat(traversal.predecessors()).hasNumberOfRows(traversal.vertices().size());
+    var totalEdges = 0;
+    for (var i = 0; i < traversal.vertices().size(); i++) {
+      var vertex = traversal.vertices().get(i);
+      var edges = traversal.incoming()[i];
+      var preds = traversal.predecessors()[i];
+      assertThat(preds).hasSize(edges.length);
+      assertThat(edges).hasSameSizeAs(nonEmptyGraph.incomingEdgesOf(vertex));
+      for (var e = 0; e < edges.length; e++) {
+        assertThat(traversal.vertices().get(preds[e])).isSameAs(nonEmptyGraph.getEdgeSource(edges[e]));
+      }
+      totalEdges += edges.length;
+    }
+    assertThat(totalEdges).isEqualTo(6);
   }
 
   private VariableFlowPass pass(List<VariableSymbol> variables, FlowInputs inputs) {
