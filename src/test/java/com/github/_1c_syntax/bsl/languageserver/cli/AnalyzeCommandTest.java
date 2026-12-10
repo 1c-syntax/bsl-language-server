@@ -39,7 +39,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -205,6 +208,107 @@ class AnalyzeCommandTest {
     assertThat(capturingReporter.captured())
       .isNotEmpty()
       .allSatisfy(fileInfo -> assertThat(fileInfo.getMetrics()).isNull());
+  }
+
+  /** Пакетный анализ обрабатывает более крупные модули раньше мелких независимо от типа модуля. */
+  @Test
+  void callProcessesLargerModulesBeforeSmallerModules() throws Exception {
+    var workspace = tempDir.resolve("ordered-workspace");
+    var regularModule = workspace.resolve("Catalogs/CatA/Ext/ObjectModule.bsl");
+    var commonModule = workspace.resolve("CommonModules/CommonA/Ext/Module.bsl");
+    Files.createDirectories(regularModule.getParent());
+    Files.createDirectories(commonModule.getParent());
+    Files.writeString(regularModule, "Процедура Обычная() КонецПроцедуры\n".repeat(20));
+    Files.writeString(commonModule, "Процедура Общая() КонецПроцедуры\n");
+
+    var capturingReporter = new CapturingReporter();
+    var originalExecutor = (ExecutorService) ReflectionTestUtils.getField(analyzeCommand, "cliExecutor");
+    ExecutorService directExecutor = new AbstractExecutorService() {
+      @Override
+      public void shutdown() {
+        // Тестовый исполнитель выполняется синхронно.
+      }
+
+      @Override
+      public List<Runnable> shutdownNow() {
+        return List.of();
+      }
+
+      @Override
+      public boolean isShutdown() {
+        return false;
+      }
+
+      @Override
+      public boolean isTerminated() {
+        return false;
+      }
+
+      @Override
+      public boolean awaitTermination(long timeout, TimeUnit unit) {
+        return true;
+      }
+
+      @Override
+      public void execute(Runnable command) {
+        command.run();
+      }
+    };
+    var emptyConfig = tempDir.resolve("empty-config.json");
+    Files.writeString(emptyConfig, "{}");
+    try {
+      ReflectionTestUtils.setField(analyzeCommand, "cliExecutor", directExecutor);
+      ReflectionTestUtils.setField(analyzeCommand, "srcDirOption", workspace.toAbsolutePath().toString());
+      ReflectionTestUtils.setField(analyzeCommand, "workspaceDirOption", workspace.toAbsolutePath().toString());
+      ReflectionTestUtils.setField(analyzeCommand, "outputDirOption", tempDir.resolve("out").toString());
+      ReflectionTestUtils.setField(analyzeCommand, "configurationOption", emptyConfig.toAbsolutePath().toString());
+      ReflectionTestUtils.setField(analyzeCommand, "silentMode", true);
+      ReflectionTestUtils.setField(aggregator, "filteredReporters", List.of(capturingReporter));
+
+      var exitCode = analyzeCommand.call();
+
+      assertThat(exitCode).isZero();
+      assertThat(capturingReporter.captured())
+        .extracting(fileInfo -> fileInfo.getPath().toString().replace('\\', '/'))
+        .containsExactly(
+          "Catalogs/CatA/Ext/ObjectModule.bsl",
+          "CommonModules/CommonA/Ext/Module.bsl"
+        );
+    } finally {
+      ReflectionTestUtils.setField(analyzeCommand, "cliExecutor", originalExecutor);
+    }
+  }
+
+  /** Сбой воркера с {@link Error} (например {@link LinkageError}) прерывает анализ без тихого коммита отчёта. */
+  @Test
+  void analyzePropagatesWorkerLinkageError() throws Exception {
+    var workspace = tempDir.resolve("error-workspace");
+    var module = workspace.resolve("CommonModules/CommonErr/Ext/Module.bsl");
+    Files.createDirectories(module.getParent());
+    Files.writeString(module, "Процедура Тест() КонецПроцедуры\n");
+
+    var serverContext = org.mockito.Mockito.mock(com.github._1c_syntax.bsl.languageserver.context.ServerContext.class);
+    org.mockito.Mockito.when(serverContext.addDocument(org.mockito.ArgumentMatchers.any()))
+      .thenThrow(new LinkageError("simulated worker linkage error"));
+    var session = org.mockito.Mockito.mock(com.github._1c_syntax.bsl.languageserver.reporters.ReportSession.class);
+    var originalContext = ReflectionTestUtils.getField(analyzeCommand, "serverContext");
+    try {
+      ReflectionTestUtils.setField(analyzeCommand, "serverContext", serverContext);
+      org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        ReflectionTestUtils.invokeMethod(
+          analyzeCommand,
+          "analyze",
+          List.of(module.toFile()),
+          workspace,
+          false,
+          session,
+          null
+        )
+      )
+        .hasRootCauseInstanceOf(LinkageError.class);
+    } finally {
+      ReflectionTestUtils.setField(analyzeCommand, "serverContext", originalContext);
+    }
   }
 
   private void prepareAnalysis(DiagnosticReporter... activeReporters) {

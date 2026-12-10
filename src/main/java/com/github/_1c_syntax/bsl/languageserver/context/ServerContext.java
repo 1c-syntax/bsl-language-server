@@ -55,8 +55,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -64,6 +66,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -82,6 +87,8 @@ public class ServerContext {
   private static final MDCReadSettings SOLUTION_READ_SETTINGS = MDCReadSettings.builder()
     .skipDataCompositionSchema(true)
     .build();
+
+  private static final long LARGE_POPULATION_FILE_BYTES = 1_000_000L;
 
   private final ObjectProvider<DocumentContext> documentContextProvider;
   private final WorkDoneProgressHelper workDoneProgressHelper;
@@ -274,37 +281,143 @@ public class ServerContext {
     // которых ждут эту же конфигурацию, — и ожидание замыкается.
     getConfiguration();
 
-    try {
-      populateContextExecutor.submit(() ->
-        files.parallelStream().forEach((File file) -> {
-          workDoneProgressReporter.tick();
+    if (!files.isEmpty()) {
+      populateOrderedFiles(orderFilesForPopulation(files), workDoneProgressReporter::tick);
+    }
 
-          var uri = Absolute.uri(file.toURI());
-          var lock = getDocumentLock(uri);
-          lock.writeLock().lock();
-          try {
-            var documentContext = documents.get(uri);
-            if (documentContext == null) {
-              documentContext = createDocumentContext(uri);
-              rebuildDocument(documentContext);
-              documentContext.freezeComputedData();
-              tryClearDocument(documentContext);
-            }
-          } finally {
-            lock.writeLock().unlock();
-          }
-        })
-      ).get();
+    workDoneProgressReporter.endProgress(getMessage("populateContextPopulated"));
+    LOGGER.info("Context of {} populated with {} files in {} ms",
+      configurationRoot, files.size(), millisSince(startedAt));
+  }
+
+  private void populateOrderedFiles(List<File> ordered, Runnable onFileTick) {
+    var workerCount = Math.clamp(ForkJoinPool.getCommonPoolParallelism(), 1, ordered.size());
+    var cursor = new AtomicInteger();
+    var remaining = new AtomicInteger(workerCount);
+    var outcome = new CompletableFuture<Void>();
+    Runnable drain = () -> drainPopulationQueue(ordered, cursor, remaining, outcome, onFileTick);
+
+    try {
+      populateContextExecutor.submit(() -> runPopulationWorkers(workerCount, drain, outcome)).get();
     } catch (ExecutionException e) {
       throw new IllegalStateException("Error populating context", e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while populating context", e);
     }
+  }
 
-    workDoneProgressReporter.endProgress(getMessage("populateContextPopulated"));
-    LOGGER.info("Context of {} populated with {} files in {} ms",
-      configurationRoot, files.size(), millisSince(startedAt));
+  private void drainPopulationQueue(
+    List<File> ordered,
+    AtomicInteger cursor,
+    AtomicInteger remaining,
+    CompletableFuture<Void> outcome,
+    Runnable onFileTick
+  ) {
+    try {
+      for (var index = cursor.getAndIncrement(); index < ordered.size(); index = cursor.getAndIncrement()) {
+        if (Thread.currentThread().isInterrupted() || outcome.isDone()) {
+          break;
+        }
+        populateSingleFile(ordered.get(index), onFileTick);
+      }
+    } catch (RuntimeException e) {
+      outcome.completeExceptionally(e);
+    } finally {
+      if (remaining.decrementAndGet() == 0) {
+        outcome.complete(null);
+      }
+    }
+  }
+
+  private void populateSingleFile(File file, Runnable onFileTick) {
+    onFileTick.run();
+    var uri = Absolute.uri(file.toURI());
+    var lock = getDocumentLock(uri);
+    lock.writeLock().lock();
+    try {
+      if (documents.get(uri) == null) {
+        var documentContext = createDocumentContext(uri);
+        rebuildDocument(documentContext);
+        documentContext.freezeComputedData();
+        tryClearDocument(documentContext);
+      }
+    } finally {
+      lock.writeLock().unlock();
+    }
+  }
+
+  private static void runPopulationWorkers(int workerCount, Runnable drain, CompletableFuture<Void> outcome) {
+    var tasks = new ArrayList<ForkJoinTask<?>>(workerCount);
+    for (var i = 0; i < workerCount; i++) {
+      tasks.add(ForkJoinTask.adapt(drain).fork());
+    }
+    try {
+      awaitPopulationOutcome(outcome);
+      outcome.join();
+    } catch (InterruptedException e) {
+      tasks.forEach(task -> task.cancel(true));
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while populating context", e);
+    } catch (RuntimeException e) {
+      tasks.forEach(task -> task.cancel(true));
+      throw e;
+    }
+  }
+
+  private static void awaitPopulationOutcome(CompletableFuture<Void> outcome) throws InterruptedException {
+    ForkJoinPool.managedBlock(new ForkJoinPool.ManagedBlocker() {
+      @Override
+      public boolean block() throws InterruptedException {
+        try {
+          outcome.get();
+        } catch (ExecutionException e) {
+          LOGGER.debug("Context population worker failed; rethrowing via outcome.join()", e);
+        }
+        return true;
+      }
+
+      @Override
+      public boolean isReleasable() {
+        return outcome.isDone();
+      }
+    });
+  }
+
+  /**
+   * Упорядочить файлы для наполнения контекста: сначала крупные модули
+   * (от 1 МБ), общие модули и модули менеджеров, внутри группы — по убыванию размера и по пути.
+   *
+   * @param files исходный набор файлов.
+   * @return список файлов в приоритетном порядке обработки.
+   */
+  public static List<File> orderFilesForPopulation(Collection<File> files) {
+    var ordered = new ArrayList<PopulationFile>(files.size());
+    for (var file : files) {
+      var path = file.getPath();
+      var length = file.length();
+      var tier = (length >= LARGE_POPULATION_FILE_BYTES || isSharedCallableModulePath(file, path)) ? 0 : 1;
+      ordered.add(new PopulationFile(file, tier, length, path));
+    }
+    ordered.sort(Comparator.comparingInt(PopulationFile::tier)
+      .thenComparing(Comparator.comparingLong(PopulationFile::length).reversed())
+      .thenComparing(PopulationFile::path));
+    var result = new ArrayList<File>(ordered.size());
+    for (var entry : ordered) {
+      result.add(entry.file());
+    }
+    return result;
+  }
+
+  private static boolean isSharedCallableModulePath(File file, String path) {
+    if ("ManagerModule.bsl".equalsIgnoreCase(file.getName())) {
+      return true;
+    }
+    var lower = path.toLowerCase(Locale.ROOT);
+    return lower.contains("/commonmodules/") || lower.contains("\\commonmodules\\");
+  }
+
+  private record PopulationFile(File file, int tier, long length, String path) {
   }
 
   public Map<URI, DocumentContext> getDocuments() {
