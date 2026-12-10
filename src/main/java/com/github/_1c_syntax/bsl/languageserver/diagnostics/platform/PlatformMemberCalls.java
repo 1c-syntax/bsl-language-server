@@ -24,10 +24,12 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics.platform;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService.TypedMember;
+import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.PlatformMetadata;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
+import com.github._1c_syntax.bsl.support.CompatibilityMode;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.jspecify.annotations.Nullable;
@@ -35,7 +37,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
-import com.github._1c_syntax.bsl.support.CompatibilityMode;
 
 /**
  * Резолв обращений к платформенному API в модуле — общая база для диагностик
@@ -98,23 +99,35 @@ public final class PlatformMemberCalls {
 
   public static CallSites collectDeprecated(DocumentContext documentContext, TypeService typeService,
                                              CompatibilityMode target) {
-    return collect(documentContext, typeService, name -> typeService.mayBeDeprecatedMemberName(name, target), true);
+    return collect(documentContext, typeService,
+      new NameFilter(
+        name -> typeService.mayBeDeprecatedMemberName(name, MemberKind.METHOD, target),
+        name -> typeService.mayBeDeprecatedMemberName(name, MemberKind.PROPERTY, target),
+        true
+      ));
   }
 
   public static CallSites collectUnavailable(DocumentContext documentContext, TypeService typeService,
                                               CompatibilityMode target) {
-    return collect(documentContext, typeService, name -> typeService.mayBeUnavailableMemberName(name, target), false);
+    return collect(documentContext, typeService,
+      new NameFilter(
+        name -> typeService.mayBeUnavailableMemberName(name, MemberKind.METHOD, target),
+        name -> typeService.mayBeUnavailableMemberName(name, MemberKind.PROPERTY, target),
+        false
+      ));
   }
 
-  private static CallSites collect(DocumentContext documentContext, TypeService typeService,
-                                    Predicate<String> names, boolean deletedProperties) {
+  private record NameFilter(Predicate<String> methodNames, Predicate<String> propertyNames, boolean deletedProperties) {
+  }
+
+  private static CallSites collect(DocumentContext documentContext, TypeService typeService, NameFilter filter) {
     var ast = documentContext.getAst();
     var members = new ArrayList<TypedMember>();
     var constructedTypes = new ArrayList<ConstructedType>();
     for (var node : Trees.findAllRuleNodes(ast,
       BSLParser.RULE_globalMethodCall, BSLParser.RULE_methodCall, BSLParser.RULE_accessProperty,
       BSLParser.RULE_newExpression)) {
-      collectSite(node, documentContext, typeService, members, constructedTypes, names, deletedProperties);
+      collectSite(node, documentContext, typeService, members, constructedTypes, filter);
     }
     return new CallSites(members, constructedTypes);
   }
@@ -122,15 +135,15 @@ public final class PlatformMemberCalls {
   /** Резолв одного места вызова/обращения в зависимости от вида продукции. */
   private static void collectSite(ParserRuleContext node, DocumentContext documentContext,
                                   TypeService typeService, List<TypedMember> memberSink,
-                                  List<ConstructedType> constructedSink, Predicate<String> names,
-                                  boolean deletedProperties) {
+                                  List<ConstructedType> constructedSink, NameFilter filter) {
     switch (node) {
       case BSLParser.GlobalMethodCallContext globalCall ->
-        resolveGlobalCall(globalCall, documentContext, typeService, memberSink);
+        resolveGlobalCall(globalCall, documentContext, typeService, memberSink, filter.methodNames());
       case BSLParser.MethodCallContext methodCall ->
-        resolveMethodCall(methodCall, documentContext, typeService, memberSink, names);
+        resolveMethodCall(methodCall, documentContext, typeService, memberSink, filter.methodNames());
       case BSLParser.AccessPropertyContext accessProperty ->
-        resolveCandidate(accessProperty.IDENTIFIER(), documentContext, typeService, memberSink, names, deletedProperties);
+        resolveCandidate(accessProperty.IDENTIFIER(), documentContext, typeService, memberSink,
+          filter.propertyNames(), filter.deletedProperties());
       case BSLParser.NewExpressionContext newExpression ->
         resolveConstructedType(newExpression, documentContext, typeService, constructedSink);
       default -> {
@@ -139,13 +152,16 @@ public final class PlatformMemberCalls {
     }
   }
 
-  /** Глобальный вызов: резолв дёшев (без инференса), поэтому без pre-filter'а по имени. */
+  /** Глобальный вызов: предварительно фильтруется по версионному индексу имён. */
   private static void resolveGlobalCall(BSLParser.GlobalMethodCallContext globalCall,
                                         DocumentContext documentContext, TypeService typeService,
-                                        List<TypedMember> sink) {
+                                        List<TypedMember> sink, Predicate<String> names) {
     var methodName = globalCall.methodName();
     if (methodName != null) {
-      resolveInto(sink, documentContext, typeService, methodName.IDENTIFIER());
+      var identifier = methodName.IDENTIFIER();
+      if (identifier != null && names.test(identifier.getText())) {
+        resolveInto(sink, documentContext, typeService, identifier);
+      }
     }
   }
 
@@ -174,8 +190,12 @@ public final class PlatformMemberCalls {
     }
     var fileType = documentContext.getFileType();
     var typeName = typeNameContext.getText();
-    typeService.resolve(typeName, fileType).ifPresent(typeRef -> sink.add(new ConstructedType(
-      typeRef, typeName, typeService.getTypeMetadata(typeRef, fileType), typeNameContext)));
+    typeService.resolve(typeName, fileType).ifPresent((TypeRef typeRef) -> {
+      var metadata = typeService.getTypeMetadata(typeRef, fileType);
+      if (metadata != null && metadata.hasVersionInfo()) {
+        sink.add(new ConstructedType(typeRef, typeName, metadata, typeNameContext));
+      }
+    });
   }
 
   /**
