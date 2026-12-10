@@ -60,8 +60,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -135,7 +137,7 @@ class MethodReturnTypeIndexerTest {
       configuration,
       languageConfiguration, serverContextProvider,
       resolveExecutor
-    );
+    ).withMaxDocumentsInMemory(DOCUMENTS_IN_MEMORY);
 
     source = document("file:///source.bsl");
     consumer = document("file:///consumer.bsl");
@@ -953,7 +955,7 @@ class MethodReturnTypeIndexerTest {
     when(configuration.getLanguage()).thenReturn(Language.RU);
     indexer = new MethodReturnTypeIndexer(inferencer, symbolTypeIndex, inferredExpressionTypeIndex,
       progressHelper, configuration, new LanguageServerConfiguration(), mock(ServerContextProvider.class),
-      resolveExecutor);
+      resolveExecutor).withMaxDocumentsInMemory(DOCUMENTS_IN_MEMORY);
     var ring = ring("cycle", 9);
     var documents = ring.documents();
     var methods = ring.methods();
@@ -1398,7 +1400,240 @@ class MethodReturnTypeIndexerTest {
       new LanguageServerConfiguration(),
       mock(ServerContextProvider.class),
       executor
+    ).withMaxDocumentsInMemory(DOCUMENTS_IN_MEMORY);
+  }
+
+  @Test
+  void defaultMemoryLimitHoldsTwelveDocumentCycleWithoutReparsing() {
+    var configuration = mock(GlobalLanguageServerConfiguration.class);
+    when(configuration.getLanguage()).thenReturn(Language.RU);
+    indexer = new MethodReturnTypeIndexer(
+      inferencer,
+      symbolTypeIndex,
+      inferredExpressionTypeIndex,
+      mock(WorkDoneProgressHelper.class, RETURNS_DEEP_STUBS),
+      configuration,
+      new LanguageServerConfiguration(),
+      mock(ServerContextProvider.class),
+      resolveExecutor
     );
+    var ring = ring("defaultLimit", 12);
+    var documents = ring.documents();
+    var methods = ring.methods();
+    returns(methods[0], STRING, methods[1]);
+    when(inferencer.computeReturnTypes(methods[11])).thenAnswer(invocation ->
+      new ComputedReturnTypes(symbolTypeIndex.getReturnTypes(methods[0]), Set.of(methods[0]), false));
+    var serverContext = serverContextOf(documents);
+    trackLoading(serverContext, documents);
+
+    indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
+
+    assertThat(symbolTypeIndex.getReturnTypes(methods[11])).isEqualTo(STRING);
+    for (var documentContext : documents) {
+      verify(serverContext, times(1)).rebuildDocument(documentContext);
+    }
+  }
+
+  @Test
+  void largeUnloadedCycleRetainsHubDocumentAndRecomputesMethodsInParallel() {
+    var configuration = mock(GlobalLanguageServerConfiguration.class);
+    when(configuration.getLanguage()).thenReturn(Language.RU);
+    indexer = new MethodReturnTypeIndexer(
+      inferencer,
+      symbolTypeIndex,
+      inferredExpressionTypeIndex,
+      mock(WorkDoneProgressHelper.class, RETURNS_DEEP_STUBS),
+      configuration,
+      new LanguageServerConfiguration(),
+      mock(ServerContextProvider.class),
+      resolveExecutor
+    );
+    assertThatThrownBy(() -> indexer.withMaxDocumentsInMemory(1))
+      .isInstanceOf(IllegalArgumentException.class);
+    indexer.withMaxDocumentsInMemory(9);
+
+    var ring = ring("hubCycle", 10);
+    var documents = ring.documents();
+    var methods = ring.methods();
+    var hubDoc = documents[9];
+    var hubMethods = new ArrayList<MethodSymbol>();
+    hubMethods.add(methods[9]);
+    for (var i = 0; i < 8; i++) {
+      var extra = method(hubDoc, true);
+      when(inferencer.computeReturnTypes(extra)).thenAnswer(invocation ->
+        new ComputedReturnTypes(symbolTypeIndex.getReturnTypes(methods[0]), Set.of(methods[0]), false));
+      hubMethods.add(extra);
+    }
+    when(hubDoc.getSymbolTree().getMethods()).thenReturn(hubMethods);
+    indexer.handleContentChanged(new DocumentContextContentChangedEvent(hubDoc));
+
+    returns(methods[0], STRING, methods[1]);
+    when(inferencer.computeReturnTypes(methods[9])).thenAnswer(invocation ->
+      new ComputedReturnTypes(symbolTypeIndex.getReturnTypes(methods[0]), Set.of(methods[0]), false));
+    var serverContext = serverContextOf(documents);
+    var loading = trackLoading(serverContext, documents);
+
+    indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
+
+    for (var hubMethod : hubMethods) {
+      assertThat(symbolTypeIndex.getReturnTypes(hubMethod)).isEqualTo(STRING);
+    }
+    verify(serverContext, times(1)).rebuildDocument(hubDoc);
+    verify(serverContext, atLeastOnce()).tryClearDocument(hubDoc);
+    assertThat(loading.loaded()).isEmpty();
+  }
+
+  @Test
+  void recomputeDocumentParallelizesLargeExportedFunctionDocumentOnForkJoinPool() throws Exception {
+    var doc = document("file:///large-exported-doc.bsl");
+    var methods = new ArrayList<MethodSymbol>();
+    var workerThreads = ConcurrentHashMap.newKeySet();
+    var overlap = new CountDownLatch(2);
+    for (var i = 0; i < 20; i++) {
+      var method = method(doc, true);
+      var expectedType = (i % 2 == 0) ? STRING : NUMBER;
+      when(inferencer.computeReturnTypes(method)).thenAnswer(invocation -> {
+        workerThreads.add(Thread.currentThread().getName());
+        overlap.countDown();
+        assertThat(overlap.await(5, SECONDS)).isTrue();
+        return new ComputedReturnTypes(expectedType, Set.of(), false);
+      });
+      methods.add(method);
+    }
+    when(doc.getSymbolTree().getMethods()).thenReturn(methods);
+
+    var pool = new ForkJoinPool(2);
+    try {
+      pool.submit(() -> indexer.handleContentChanged(new DocumentContextContentChangedEvent(doc))).get();
+    } finally {
+      pool.shutdown();
+    }
+
+    for (var i = 0; i < methods.size(); i++) {
+      var expectedType = (i % 2 == 0) ? STRING : NUMBER;
+      assertThat(symbolTypeIndex.getReturnTypes(methods.get(i))).isEqualTo(expectedType);
+      assertThat(indexer.isIndexed(methods.get(i))).isTrue();
+    }
+    assertThat(workerThreads).hasSizeGreaterThanOrEqualTo(2);
+  }
+
+  @Test
+  void recomputeDocumentParallelReportsReturnTypePublishedOnDemandBySibling() throws Exception {
+    var doc = document("file:///parallel-on-demand.bsl");
+    var dependentDoc = document("file:///parallel-on-demand-dependent.bsl");
+    var methods = new ArrayList<MethodSymbol>();
+    for (var i = 0; i < 8; i++) {
+      methods.add(method(doc, true));
+    }
+    var sibling = methods.get(0);
+    var caller = methods.get(1);
+    var dependent = method(dependentDoc, true);
+
+    when(doc.getSymbolTree().getMethods()).thenReturn(methods);
+    when(dependentDoc.getSymbolTree().getMethods()).thenReturn(List.of(dependent));
+    when(inferencer.computeReturnTypes(dependent)).thenAnswer(invocation ->
+      new ComputedReturnTypes(symbolTypeIndex.getReturnTypes(sibling), Set.of(sibling), false));
+
+    var serverContext = serverContextOf(doc, dependentDoc);
+    when(doc.getServerContext()).thenReturn(serverContext);
+    when(dependentDoc.getServerContext()).thenReturn(serverContext);
+    when(serverContext.getDocumentState(doc)).thenReturn(DocumentState.WITH_CONTENT);
+    when(serverContext.getDocumentState(dependentDoc)).thenReturn(DocumentState.WITH_CONTENT);
+
+    // given: зависимый документ уже проиндексирован и зависит от sibling (пока пустого).
+    indexer.handleContentChanged(new DocumentContextContentChangedEvent(dependentDoc));
+    assertThat(symbolTypeIndex.getReturnTypes(dependent)).isEqualTo(TypeSet.EMPTY);
+
+    var siblingPublished = new CountDownLatch(1);
+    when(inferencer.computeReturnTypes(sibling)).thenAnswer(invocation -> {
+      assertThat(siblingPublished.await(5, SECONDS)).isTrue();
+      return new ComputedReturnTypes(NUMBER, Set.of(), false);
+    });
+    when(inferencer.computeReturnTypes(caller)).thenAnswer(invocation -> {
+      indexer.computeIfAbsent(sibling, () -> new ComputedReturnTypes(NUMBER, Set.of(), false));
+      siblingPublished.countDown();
+      return new ComputedReturnTypes(STRING, Set.of(sibling), false);
+    });
+    for (var i = 2; i < methods.size(); i++) {
+      returns(methods.get(i), STRING);
+    }
+
+    var pool = new ForkJoinPool(2);
+    try {
+      pool.submit(() -> indexer.handleContentChanged(new DocumentContextContentChangedEvent(doc))).get();
+    } finally {
+      pool.shutdown();
+    }
+
+    assertThat(symbolTypeIndex.getReturnTypes(sibling)).isEqualTo(NUMBER);
+    assertThat(symbolTypeIndex.getReturnTypes(dependent)).isEqualTo(NUMBER);
+  }
+
+  @Test
+  void recomputeLoadingSkipsClearWhenDocumentWasClosedDuringLockHandoff() {
+    var doc = document("file:///closed-during-handoff.bsl");
+    var sourceDoc = document("file:///closed-during-handoff-source.bsl");
+    var sourceMethod = method(sourceDoc, true);
+    var methods = new ArrayList<MethodSymbol>();
+    for (var i = 0; i < 8; i++) {
+      var m = method(doc, true);
+      methods.add(m);
+      indexer.computeIfAbsent(m, () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(sourceMethod), true));
+    }
+    when(doc.getSymbolTree().getMethods()).thenReturn(methods);
+    when(sourceDoc.getSymbolTree().getMethods()).thenReturn(List.of(sourceMethod));
+
+    var serverContext = serverContextOf(doc, sourceDoc);
+    var loading = trackLoading(serverContext, doc);
+    returns(sourceMethod, STRING);
+    for (var i = 0; i < methods.size(); i++) {
+      var closeHere = (i == 0);
+      when(inferencer.computeReturnTypes(methods.get(i))).thenAnswer(invocation -> {
+        if (closeHere) {
+          loading.loaded().remove(doc);
+          loading.unloaded().add(doc);
+        }
+        return new ComputedReturnTypes(STRING, Set.of(sourceMethod), false);
+      });
+    }
+
+    indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
+
+    verify(serverContext, never()).tryClearDocument(doc);
+  }
+
+  @Test
+  void recomputeDocumentParallelPropagatesHelperLinkageError() {
+    var doc = document("file:///parallel-helper-linkage-error.bsl");
+    var methods = new ArrayList<MethodSymbol>();
+    var callerThread = new AtomicReference<Thread>();
+    var overlap = new CountDownLatch(2);
+    for (var i = 0; i < 10; i++) {
+      var m = method(doc, true);
+      when(inferencer.computeReturnTypes(m)).thenAnswer(invocation -> {
+        overlap.countDown();
+        assertThat(overlap.await(5, SECONDS)).isTrue();
+        if (!Thread.currentThread().equals(callerThread.get())) {
+          throw new LinkageError("helper linkage failure");
+        }
+        return new ComputedReturnTypes(STRING, Set.of(), false);
+      });
+      methods.add(m);
+    }
+    when(doc.getSymbolTree().getMethods()).thenReturn(methods);
+
+    var pool = new ForkJoinPool(2);
+    try {
+      var future = pool.submit(() -> {
+        callerThread.set(Thread.currentThread());
+        indexer.handleContentChanged(new DocumentContextContentChangedEvent(doc));
+      });
+      assertThatThrownBy(future::get)
+        .isInstanceOf(ExecutionException.class)
+        .hasCauseInstanceOf(LinkageError.class);
+    } finally {
+      pool.shutdown();
+    }
   }
 
   private void returns(MethodSymbol method, TypeSet types, MethodSymbol... consulted) {
