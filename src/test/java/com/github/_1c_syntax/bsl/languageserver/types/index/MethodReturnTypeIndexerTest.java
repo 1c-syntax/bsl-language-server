@@ -1479,6 +1479,37 @@ class MethodReturnTypeIndexerTest {
     verify(serverContext, atLeastOnce()).tryClearDocument(hubDoc);
   }
 
+  @Test
+  void recomputeDocumentParallelizesLargeExportedFunctionDocumentOnForkJoinPool() throws Exception {
+    var doc = document("file:///large-exported-doc.bsl");
+    var methods = new ArrayList<MethodSymbol>();
+    var workerThreads = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    for (var i = 0; i < 20; i++) {
+      var method = method(doc, true);
+      var expectedType = (i % 2 == 0) ? STRING : NUMBER;
+      when(inferencer.computeReturnTypes(method)).thenAnswer(invocation -> {
+        workerThreads.add(Thread.currentThread().getName());
+        return new ComputedReturnTypes(expectedType, Set.of(), false);
+      });
+      methods.add(method);
+    }
+    when(doc.getSymbolTree().getMethods()).thenReturn(methods);
+
+    var pool = new java.util.concurrent.ForkJoinPool(2);
+    try {
+      pool.submit(() -> indexer.handleContentChanged(new DocumentContextContentChangedEvent(doc))).get();
+    } finally {
+      pool.shutdown();
+    }
+
+    for (var i = 0; i < methods.size(); i++) {
+      var expectedType = (i % 2 == 0) ? STRING : NUMBER;
+      assertThat(symbolTypeIndex.getReturnTypes(methods.get(i))).isEqualTo(expectedType);
+      assertThat(indexer.isIndexed(methods.get(i))).isTrue();
+    }
+    assertThat(workerThreads).isNotEmpty();
+  }
+
   private void returns(MethodSymbol method, TypeSet types, MethodSymbol... consulted) {
     when(inferencer.computeReturnTypes(method))
       .thenReturn(new ComputedReturnTypes(types, Set.of(consulted), false));
