@@ -72,6 +72,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -109,10 +110,16 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   private static final int MAX_PASSES = 10;
 
   /**
-   * Сколько документов допустимо держать разобранными разом: и ради обхода цикла, и ради
-   * параллельного счёта компонент.
+   * Сколько документов допустимо держать разобранными разом по умолчанию: и ради обхода цикла,
+   * и ради параллельного счёта компонент.
    */
-  private static final int MAX_DOCUMENTS_IN_MEMORY = 8;
+  static final int DEFAULT_MAX_DOCUMENTS_IN_MEMORY = 64;
+
+  private static final int MIN_DOCUMENTS_IN_MEMORY = 2;
+  private static final int HUB_RETENTION_MEMORY_FLOOR = 8;
+  private static final int PARALLEL_METHODS_THRESHOLD = 8;
+  private static final int MAX_RETAINED_HUBS = 24;
+  private static final int RETAINED_HUB_MIN_METHODS = 8;
 
   private static final Object UNSCOPED_INPUTS = new Object();
 
@@ -136,6 +143,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   @Qualifier("resolveReturnTypesExecutor")
   private final ExecutorService resolveReturnTypesExecutor;
+  private int maxDocumentsInMemory = DEFAULT_MAX_DOCUMENTS_IN_MEMORY;
 
   /**
    * Документы, чьи значения построены на этом. Связи держатся по документам, а не по
@@ -180,6 +188,18 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
   /** Общее число перечитываний и число уникальных документов за проход. */
   private final DocumentRebuildStatistics rebuilds = new DocumentRebuildStatistics();
+
+  /** Ограниченный набор крупных хаб-документов, удерживаемых между оборотами общего прохода. */
+  private final Set<DocumentContext> retainedHubs = ConcurrentHashMap.newKeySet();
+  private final AtomicInteger retainedHubCount = new AtomicInteger();
+
+  MethodReturnTypeIndexer withMaxDocumentsInMemory(int maxDocumentsInMemory) {
+    if (maxDocumentsInMemory < MIN_DOCUMENTS_IN_MEMORY) {
+      throw new IllegalArgumentException("maxDocumentsInMemory must be >= 2: " + maxDocumentsInMemory);
+    }
+    this.maxDocumentsInMemory = maxDocumentsInMemory;
+    return this;
+  }
 
   @PostConstruct
   void captureCompilationSettings() {
@@ -467,6 +487,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     try {
       drainPending(serverContext, new ResolveProgress(progressReporter));
     } finally {
+      releaseRetainedHubs(serverContext);
       maintenance = false;
       pending.clear();
       progressReporter.endProgress(getMessage("resolveReturnTypesDone"));
@@ -901,7 +922,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * <p>
    * Внутри компоненты сходимости за один заход нет — там цикл, — поэтому её документы
    * держатся загруженными и крутятся до неподвижной точки. Компонента крупнее
-   * {@link #MAX_DOCUMENTS_IN_MEMORY} обрабатывается с загрузкой и освобождением
+   * {@link #maxDocumentsInMemory} обрабатывается с загрузкой и освобождением
    * документов на каждом обороте: память дороже лишних разборов. Со второго оборота
    * разбираются только документы, итог которых может измениться.
    * <p>
@@ -1118,7 +1139,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   /**
-   * Запуск работ, зависящих друг от друга, в пределе {@link #MAX_DOCUMENTS_IN_MEMORY} разом
+   * Запуск работ, зависящих друг от друга, в пределе {@link #maxDocumentsInMemory} разом
    * разобранных документов.
    * <p>
    * Работа готова, когда закончены все, от кого она зависит. Готовые запускаются по порядку
@@ -1141,7 +1162,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     private final List<List<Integer>> dependents;
     private final PriorityQueue<Integer> ready = new PriorityQueue<>();
     private final CompletableFuture<Void> completion = new CompletableFuture<>();
-    private int free = MAX_DOCUMENTS_IN_MEMORY;
+    private int free = maxDocumentsInMemory;
     private int running;
     private int finished;
     private boolean dispatching;
@@ -1428,13 +1449,13 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
     @Override
     int places(int item) {
-      return Math.min(components.get(item).size(), MAX_DOCUMENTS_IN_MEMORY);
+      return Math.min(components.get(item).size(), maxDocumentsInMemory);
     }
 
     @Override
     CompletableFuture<Void> perform(int item) {
       var component = components.get(item);
-      if (component.size() > MAX_DOCUMENTS_IN_MEMORY) {
+      if (component.size() > maxDocumentsInMemory) {
         return resolveUnloaded(serverContext, component, byDocument, new HashSet<>(component), progress, 0);
       }
       return CompletableFuture.runAsync(
@@ -1544,9 +1565,21 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           }
         }, resolveReturnTypesExecutor)
         .whenComplete((ignored, error) -> {
-          release(owner, loaded.getNow(false));
+          var loadedHere = loaded.getNow(false);
+          if (!shouldRetainHub(loadedHere, error, methods, changed.contains(uri)) || !retainHub(owner)) {
+            release(owner, loadedHere);
+          }
           progress.done(1);
         });
+    }
+
+    private boolean shouldRetainHub(boolean loadedHere, @Nullable Throwable error,
+                                    List<MethodSymbol> methods, boolean changedDocument) {
+      return loadedHere
+        && error == null
+        && maxDocumentsInMemory > HUB_RETENTION_MEMORY_FLOOR
+        && methods.size() >= RETAINED_HUB_MIN_METHODS
+        && changedDocument;
     }
 
     /**
@@ -1557,7 +1590,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
      */
     @Override
     void spare() {
-      while (preloads.size() < MAX_DOCUMENTS_IN_MEMORY - 1 && nextCertain < certain.size()) {
+      while (preloads.size() < maxDocumentsInMemory - 1 && nextCertain < certain.size()) {
         int item = certain.get(nextCertain);
         if (!isPending(item)) {
           nextCertain++;
@@ -1729,17 +1762,19 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     lock.readLock().lock();
     try {
       if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+        var writeHeldBySelf = lock instanceof ReentrantReadWriteLock rrwl && rrwl.isWriteLockedByCurrentThread();
+        return recomputeEach(methods, !writeHeldBySelf);
       }
     } finally {
       lock.readLock().unlock();
     }
     lock.writeLock().lock();
+    var writeLocked = true;
     try {
       // Пока ждали блокировку, документ мог догрузить другой поток: тогда разбирать его
       // заново не надо, а освобождать — тем более, он сейчас кому-то нужен.
       if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+        return recomputeEach(methods, false);
       }
       rebuilds.recordReload(documentContext.getUri());
       // Разбор сам пересчитает экспортные методы документа по событию, а неэкспортные,
@@ -1751,11 +1786,65 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         // файла не вернёт, только повторит ошибку чтения.
         return false;
       }
-      var changed = recomputeEach(methods);
+      boolean changed;
+      if (methods.size() >= PARALLEL_METHODS_THRESHOLD) {
+        lock.readLock().lock();
+        lock.writeLock().unlock();
+        writeLocked = false;
+        try {
+          changed = recomputeEach(methods, true);
+        } finally {
+          lock.readLock().unlock();
+        }
+        lock.writeLock().lock();
+        writeLocked = true;
+      } else {
+        changed = recomputeEach(methods, false);
+      }
       serverContext.tryClearDocument(documentContext);
       return changed;
     } finally {
-      lock.writeLock().unlock();
+      if (writeLocked) {
+        lock.writeLock().unlock();
+      }
+    }
+  }
+
+  private boolean retainHub(DocumentContext documentContext) {
+    if (retainedHubs.contains(documentContext)) {
+      return true;
+    }
+    while (true) {
+      var current = retainedHubCount.get();
+      if (current >= MAX_RETAINED_HUBS) {
+        return false;
+      }
+      if (retainedHubCount.compareAndSet(current, current + 1)) {
+        if (retainedHubs.add(documentContext)) {
+          return true;
+        }
+        retainedHubCount.decrementAndGet();
+        return true;
+      }
+    }
+  }
+
+  private void releaseRetainedHubs(ServerContext serverContext) {
+    if (retainedHubs.isEmpty()) {
+      retainedHubCount.set(0);
+      return;
+    }
+    var toRelease = List.copyOf(retainedHubs);
+    retainedHubs.clear();
+    retainedHubCount.set(0);
+    for (var documentContext : toRelease) {
+      var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
+      lock.lock();
+      try {
+        serverContext.tryClearDocument(documentContext);
+      } finally {
+        lock.unlock();
+      }
     }
   }
 
@@ -1772,6 +1861,10 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если хоть у одного набор типов изменился.
    */
   private boolean recomputeEach(List<MethodSymbol> methods) {
+    return recomputeEach(methods, false);
+  }
+
+  private boolean recomputeEach(List<MethodSymbol> methods, boolean allowParallel) {
     var generation = awaitGeneration();
     if (generation == null) {
       return false;
@@ -1787,16 +1880,93 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     } finally {
       exclusive.unlock();
     }
-    for (var method : methods) {
-      // Пометка «посчитан» не снимается: пересчёт и так идёт напрямую, а без пометки
-      // соседний метод, читающий этот прямо сейчас, счёл бы его непосчитанным и снова
-      // ушёл бы в отложенные — очередь не сходилась бы.
-      recompute(method);
+    if (allowParallel && methods.size() >= PARALLEL_METHODS_THRESHOLD) {
+      recomputeEachParallel(methods);
+    } else {
+      for (var method : methods) {
+        // Пометка «посчитан» не снимается: пересчёт и так идёт напрямую, а без пометки
+        // соседний метод, читающий этот прямо сейчас, счёл бы его непосчитанным и снова
+        // ушёл бы в отложенные — очередь не сходилась бы.
+        recompute(method);
+      }
     }
     // Изменение считается по значениям до и после: метод мог пересчитаться раньше своей
     // очереди — по запросу соседки, — и собственный пересчёт тогда уже ничего не меняет.
     return IntStream.range(0, methods.size())
       .anyMatch(index -> !symbolTypeIndex.getReturnTypes(methods.get(index)).equals(before.get(index)));
+  }
+
+  private void recomputeEachParallel(List<MethodSymbol> methods) {
+    var workerCount = Math.min(methods.size() - 1, Math.max(1, ForkJoinPool.getCommonPoolParallelism() - 1));
+    var cursor = new AtomicInteger();
+    var gate = new Object();
+    int[] activeHelpers = {0};
+    boolean[] closed = {false};
+    var helperFailure = new AtomicReference<@Nullable Throwable>();
+    Runnable drain = () -> {
+      try (var scope = MemberLookupSession.openIfAbsent()) {
+        for (var index = cursor.getAndIncrement(); index < methods.size(); index = cursor.getAndIncrement()) {
+          if (Thread.currentThread().isInterrupted() || helperFailure.get() != null) {
+            break;
+          }
+          recompute(methods.get(index));
+        }
+      }
+    };
+    Runnable helperTask = () -> {
+      synchronized (gate) {
+        if (closed[0]) {
+          return;
+        }
+        activeHelpers[0]++;
+      }
+      try {
+        drain.run();
+      } catch (RuntimeException | StackOverflowError | AssertionError t) {
+        helperFailure.compareAndSet(null, t);
+      } finally {
+        synchronized (gate) {
+          if (--activeHelpers[0] == 0 && closed[0]) {
+            gate.notifyAll();
+          }
+        }
+      }
+    };
+    for (var i = 0; i < workerCount; i++) {
+      try {
+        resolveReturnTypesExecutor.execute(helperTask);
+      } catch (RejectedExecutionException busy) {
+        break;
+      }
+    }
+    try {
+      drain.run();
+    } finally {
+      var interrupted = false;
+      synchronized (gate) {
+        closed[0] = true;
+        while (activeHelpers[0] > 0) {
+          try {
+            gate.wait();
+          } catch (InterruptedException e) {
+            interrupted = true;
+          }
+        }
+      }
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    var failure = helperFailure.get();
+    if (failure instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    if (failure instanceof Error error) {
+      throw error;
+    }
+    if (failure != null) {
+      throw new IllegalStateException("Error recomputing return types", failure);
+    }
   }
 
   /**

@@ -135,7 +135,7 @@ class MethodReturnTypeIndexerTest {
       configuration,
       languageConfiguration, serverContextProvider,
       resolveExecutor
-    );
+    ).withMaxDocumentsInMemory(DOCUMENTS_IN_MEMORY);
 
     source = document("file:///source.bsl");
     consumer = document("file:///consumer.bsl");
@@ -953,7 +953,7 @@ class MethodReturnTypeIndexerTest {
     when(configuration.getLanguage()).thenReturn(Language.RU);
     indexer = new MethodReturnTypeIndexer(inferencer, symbolTypeIndex, inferredExpressionTypeIndex,
       progressHelper, configuration, new LanguageServerConfiguration(), mock(ServerContextProvider.class),
-      resolveExecutor);
+      resolveExecutor).withMaxDocumentsInMemory(DOCUMENTS_IN_MEMORY);
     var ring = ring("cycle", 9);
     var documents = ring.documents();
     var methods = ring.methods();
@@ -1398,7 +1398,85 @@ class MethodReturnTypeIndexerTest {
       new LanguageServerConfiguration(),
       mock(ServerContextProvider.class),
       executor
+    ).withMaxDocumentsInMemory(DOCUMENTS_IN_MEMORY);
+  }
+
+  @Test
+  void defaultMemoryLimitHoldsTwelveDocumentCycleWithoutReparsing() {
+    var configuration = mock(GlobalLanguageServerConfiguration.class);
+    when(configuration.getLanguage()).thenReturn(Language.RU);
+    indexer = new MethodReturnTypeIndexer(
+      inferencer,
+      symbolTypeIndex,
+      inferredExpressionTypeIndex,
+      mock(WorkDoneProgressHelper.class, RETURNS_DEEP_STUBS),
+      configuration,
+      new LanguageServerConfiguration(),
+      mock(ServerContextProvider.class),
+      resolveExecutor
     );
+    var ring = ring("defaultLimit", 12);
+    var documents = ring.documents();
+    var methods = ring.methods();
+    returns(methods[0], STRING, methods[1]);
+    when(inferencer.computeReturnTypes(methods[11])).thenAnswer(invocation ->
+      new ComputedReturnTypes(symbolTypeIndex.getReturnTypes(methods[0]), Set.of(methods[0]), false));
+    var serverContext = serverContextOf(documents);
+    trackLoading(serverContext, documents);
+
+    indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
+
+    assertThat(symbolTypeIndex.getReturnTypes(methods[11])).isEqualTo(STRING);
+    for (var documentContext : documents) {
+      verify(serverContext, times(1)).rebuildDocument(documentContext);
+    }
+  }
+
+  @Test
+  void largeUnloadedCycleRetainsHubDocumentAndRecomputesMethodsInParallel() {
+    var configuration = mock(GlobalLanguageServerConfiguration.class);
+    when(configuration.getLanguage()).thenReturn(Language.RU);
+    indexer = new MethodReturnTypeIndexer(
+      inferencer,
+      symbolTypeIndex,
+      inferredExpressionTypeIndex,
+      mock(WorkDoneProgressHelper.class, RETURNS_DEEP_STUBS),
+      configuration,
+      new LanguageServerConfiguration(),
+      mock(ServerContextProvider.class),
+      resolveExecutor
+    );
+    assertThatThrownBy(() -> indexer.withMaxDocumentsInMemory(1))
+      .isInstanceOf(IllegalArgumentException.class);
+    indexer.withMaxDocumentsInMemory(9);
+
+    var ring = ring("hubCycle", 10);
+    var documents = ring.documents();
+    var methods = ring.methods();
+    var hubDoc = documents[9];
+    var hubMethods = new ArrayList<MethodSymbol>();
+    hubMethods.add(methods[9]);
+    for (var i = 0; i < 8; i++) {
+      var extra = method(hubDoc, true);
+      when(inferencer.computeReturnTypes(extra)).thenAnswer(invocation ->
+        new ComputedReturnTypes(symbolTypeIndex.getReturnTypes(methods[0]), Set.of(methods[0]), false));
+      hubMethods.add(extra);
+    }
+    when(hubDoc.getSymbolTree().getMethods()).thenReturn(hubMethods);
+    indexer.handleContentChanged(new DocumentContextContentChangedEvent(hubDoc));
+
+    returns(methods[0], STRING, methods[1]);
+    when(inferencer.computeReturnTypes(methods[9])).thenAnswer(invocation ->
+      new ComputedReturnTypes(symbolTypeIndex.getReturnTypes(methods[0]), Set.of(methods[0]), false));
+    var serverContext = serverContextOf(documents);
+    trackLoading(serverContext, documents);
+
+    indexer.handleServerContextPopulated(new ServerContextPopulatedEvent(serverContext));
+
+    for (var hubMethod : hubMethods) {
+      assertThat(symbolTypeIndex.getReturnTypes(hubMethod)).isEqualTo(STRING);
+    }
+    verify(serverContext, atLeastOnce()).tryClearDocument(hubDoc);
   }
 
   private void returns(MethodSymbol method, TypeSet types, MethodSymbol... consulted) {
