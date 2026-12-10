@@ -946,6 +946,163 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     assertThat(indexer.isIndexed(reader)).as("a later complete cell calculation can publish the return").isTrue();
   }
 
+  @Test
+  void cyclicOpenDataModuleVariablesConvergeQuicklyWithoutExplosion() {
+    var source = new StringBuilder();
+    for (var i = 0; i < 16; i++) {
+      source.append("Перем Ячейка").append(i).append(";\n");
+    }
+    for (var i = 0; i < 16; i++) {
+      var next = (i + 1) % 16;
+      var jump = (i + 3) % 16;
+      source.append("""
+        Процедура Обновить%d(Список)
+          Ячейка%d = Новый Структура("Следующий,Запасной", Ячейка%d, Ячейка%d);
+          Для Каждого Элемент Из Список Цикл
+            Ячейка%d.Вставить("Цикл", Ячейка%d);
+            Ячейка%d.Вставить("Петля", Ячейка%d);
+          КонецЦикла;
+        КонецПроцедуры
+        """.formatted(i, i, next, jump, i, next, next, i));
+    }
+    source.append("""
+      Процедура Проверка()
+        Результат = Ячейка0;
+      КонецПроцедуры
+      """);
+    var document = document(source.toString());
+    var tree = document.getSymbolTree();
+    var cell0 = tree.getVariablesOfScope(tree.getModule()).stream()
+      .filter(variable -> variable.getName().equals("Ячейка0"))
+      .findFirst()
+      .orElseThrow();
+
+    var types = org.junit.jupiter.api.Assertions.assertTimeout(
+      java.time.Duration.ofSeconds(5),
+      () -> typeService.typesOfVariableAt(cell0, cell0.getSelectionRange().getStart())
+    );
+    assertThat(types.refs()).extracting(TypeRef::qualifiedName).contains("Структура");
+    var structRef = types.refs().stream()
+      .filter(ref -> "Структура".equals(ref.qualifiedName()))
+      .findFirst()
+      .orElseThrow();
+    assertThat(types.localFields().get(structRef)).containsKey("Следующий");
+  }
+
+  @Test
+  void mutuallyRecursiveMultiContextModuleWritersReuseRootCellsAfterPopulation() {
+    var document = document("""
+      Перем Первая;
+      Перем Вторая;
+
+      &НаСервере
+      Процедура ШагА()
+        Первая = Новый Структура("Значение", Вторая);
+        #Если Сервер Тогда
+          ШагБ();
+        #КонецЕсли
+      КонецПроцедуры
+
+      &НаСервере
+      Процедура ШагБ()
+        Вторая = Новый Структура("Значение", Первая);
+        #Если Сервер Тогда
+          ШагА();
+        #КонецЕсли
+      КонецПроцедуры
+
+      &НаСервере
+      Процедура Проверка()
+        А = Первая;
+        Б = Вторая;
+      КонецПроцедуры
+      """);
+    publisher.publishEvent(new com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent(context));
+    var exprs = com.github._1c_syntax.bsl.languageserver.utils.Trees
+      .<com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext>findAllRuleNodes(
+        document.getAst(), com.github._1c_syntax.bsl.parser.BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "Первая".equals(expr.getText()) || "Вторая".equals(expr.getText()))
+      .toList();
+    assertThat(exprs).hasSizeGreaterThanOrEqualTo(2);
+
+    org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5), () -> {
+      for (var expr : exprs) {
+        var treeNode = com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor
+          .buildExpressionTree(expr);
+        assertThat(treeNode).isNotNull();
+        var inferred = inferencer.infer(treeNode, document, ExecutionContext.SERVER);
+        assertThat(inferred.refs()).extracting(TypeRef::qualifiedName).contains("Структура");
+      }
+    });
+
+    VariableFlowAnalyzer target = AopTestUtils.getUltimateTargetObject(analyzer);
+    Map<VariableSymbol, VariableFlowAnalyzer.SettledCell> settled =
+      ReflectionTestUtils.invokeMethod(target, "cellsOf", document, ExecutionContext.SERVER);
+    assertThat(settled).isNotEmpty();
+    assertThat(settled.values()).allSatisfy(cell -> assertThat(cell.incomplete()).isTrue());
+  }
+
+  @Test
+  void neutralMultiCycleFunctionsWithCyclicModuleVariablesConvergeQuickly() {
+    var source = new StringBuilder();
+    for (var i = 1; i <= 10; i++) {
+      source.append("Перем Р").append(i).append(";\n");
+    }
+    for (var i = 1; i <= 10; i++) {
+      var next = (i % 10) + 1;
+      var jump = ((i + 3) % 10) + 1;
+      source.append("Функция Ф").append(i).append("(Аргумент = Неопределено)\n");
+      source.append("  Р").append(i).append(".Вставить(\"Поле\", Ф").append(next).append("(Р").append(jump).append("));\n");
+      for (var k = 0; k < 10; k++) {
+        source.append("  Лок").append(k).append(" = Ф").append(jump).append("(Р").append(next).append(");\n");
+      }
+      source.append("  Возврат Лок0;\n");
+      source.append("КонецФункции\n");
+    }
+    source.append("Процедура Заполнить()\n");
+    for (var i = 1; i <= 10; i++) {
+      source.append("  Р").append(i).append(" = Новый Структура;\n");
+    }
+    source.append("КонецПроцедуры\n");
+    source.append("Процедура ТочкаВхода()\n  А = Ф1();\n  Б = Ф5();\nКонецПроцедуры\n");
+
+    var document = document(source.toString());
+    publisher.publishEvent(new com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent(context));
+    var calls = com.github._1c_syntax.bsl.languageserver.utils.Trees
+      .<com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext>findAllRuleNodes(
+        document.getAst(), com.github._1c_syntax.bsl.parser.BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "Ф1()".equals(expr.getText()) || "Ф5()".equals(expr.getText()))
+      .toList();
+    assertThat(calls).hasSize(2);
+
+    ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var original = (ReturnTypeFromBodyInference) ReflectionTestUtils.getField(target, "returnTypeFromBodyInference");
+    var counted = spy(original);
+    ReflectionTestUtils.setField(target, "returnTypeFromBodyInference", counted);
+    try {
+      org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5), () -> {
+        try (var ignored = new DiagnosticDeclarationSession().open()) {
+          for (var call : calls) {
+            var treeNode = com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor
+              .buildExpressionTree(call);
+            assertThat(treeNode).isNotNull();
+            inferencer.infer(treeNode, document);
+          }
+        }
+      });
+      var bodyEvaluations = org.mockito.Mockito.mockingDetails(counted).getInvocations().stream()
+        .filter(call -> call.getMethod().getName().equals("of") && call.getMethod().getParameterCount() == 4)
+        .count();
+      assertThat(bodyEvaluations)
+        .as("mutually recursive neutral functions with cyclic module variables must converge in bounded evaluations")
+        .isLessThanOrEqualTo(120L);
+    } finally {
+      ReflectionTestUtils.setField(target, "returnTypeFromBodyInference", original);
+    }
+  }
+
   private DocumentContext document(String source) {
     var document = TestUtils.getDocumentContext(source, context);
     analyzer.clear(document.getUri());

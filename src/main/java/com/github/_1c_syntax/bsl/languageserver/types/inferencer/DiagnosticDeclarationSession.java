@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
@@ -45,6 +46,7 @@ public final class DiagnosticDeclarationSession {
   private final Map<Key, TypeSet> completed = new ConcurrentHashMap<>();
   private final Map<MethodKey, Boolean> moduleReturnProofs = new ConcurrentHashMap<>();
   private final Map<BSLParser.ExpressionContext, Optional<BslExpression>> expressions = new ConcurrentHashMap<>();
+  private final Map<ContextualMethodReturnKey, TypeSet> incompleteCellReturns = new ConcurrentHashMap<>();
 
   /** Синтаксис не зависит от режима или приближений потока; готовое дерево используется только для чтения. */
   static @Nullable BslExpression expressionTree(BSLParser.@Nullable ExpressionContext expression) {
@@ -79,6 +81,23 @@ public final class DiagnosticDeclarationSession {
     @Override
     public int hashCode() {
       return 31 * System.identityHashCode(method) + Long.hashCode(revision);
+    }
+  }
+
+  private record ContextualMethodReturnKey(MethodSymbol method, @Nullable ExecutionContext context, long revision) {
+    private static final int HASH_FACTOR = 31;
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof ContextualMethodReturnKey(var otherMethod, var otherContext, var otherRevision)
+        && method == otherMethod && context == otherContext && revision == otherRevision;
+    }
+
+    @Override
+    public int hashCode() {
+      var hash = System.identityHashCode(method);
+      hash = HASH_FACTOR * hash + Objects.hashCode(context);
+      return HASH_FACTOR * hash + Long.hashCode(revision);
     }
   }
 
@@ -126,6 +145,15 @@ public final class DiagnosticDeclarationSession {
 
   void remember(VariableSymbol variable, long revision, TypeSet types) {
     completed.putIfAbsent(new Key(variable, revision), types);
+  }
+
+  @Nullable TypeSet getIncompleteCellReturn(MethodSymbol method, @Nullable ExecutionContext context, long revision) {
+    return incompleteCellReturns.get(new ContextualMethodReturnKey(method, context, revision));
+  }
+
+  void rememberIncompleteCellReturn(MethodSymbol method, @Nullable ExecutionContext context,
+                                    long revision, TypeSet types) {
+    incompleteCellReturns.putIfAbsent(new ContextualMethodReturnKey(method, context, revision), types);
   }
 
   /** Восстанавливает предыдущий пакет при вложенном запуске и очищает состояние потока после задачи. */

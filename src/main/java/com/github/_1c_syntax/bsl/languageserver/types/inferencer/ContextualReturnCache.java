@@ -21,6 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ConfigurationGeneration;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
@@ -35,6 +37,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -65,6 +68,8 @@ final class ContextualReturnCache {
   private long cellReads;
   private @Nullable CellPreparationAttempts preparations;
   private @Nullable ContextualReturnCache preparationOwner;
+  /** Сессии потока в пределах одного запроса: повторный вход в тот же документ и режим переиспользует ячейки. */
+  private @Nullable Map<FlowSessionKey, VariableFlowAnalyzer.FlowSession> flowSessions;
   /** Самостоятельный расчёт ячеек. Его промежуточные результаты остаются внутри запроса. */
   boolean preparingCells;
   /** Стартовое доразрешение может подготовить ячейки после первого наполнения области. */
@@ -93,6 +98,42 @@ final class ContextualReturnCache {
       owner.preparations = new CellPreparationAttempts();
     }
     return owner.preparations;
+  }
+
+  VariableFlowAnalyzer.@Nullable FlowSession flowSession(DocumentContext document,
+                                                         @Nullable ExecutionContext context) {
+    return flowSessions == null ? null : flowSessions.get(new FlowSessionKey(document, context));
+  }
+
+  void registerFlowSession(DocumentContext document, @Nullable ExecutionContext context,
+                           VariableFlowAnalyzer.FlowSession session) {
+    if (flowSessions == null) {
+      flowSessions = new HashMap<>();
+    }
+    flowSessions.putIfAbsent(new FlowSessionKey(document, context), session);
+  }
+
+  private static final class FlowSessionKey {
+    private static final int HASH_FACTOR = 31;
+    private final DocumentContext document;
+    private final @Nullable ExecutionContext context;
+
+    private FlowSessionKey(DocumentContext document, @Nullable ExecutionContext context) {
+      this.document = document;
+      this.context = context;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof FlowSessionKey key
+        && document == key.document
+        && context == key.context;
+    }
+
+    @Override
+    public int hashCode() {
+      return HASH_FACTOR * System.identityHashCode(document) + Objects.hashCode(context);
+    }
   }
 
   @Nullable TypeSet get(ContextualReturnKey key) {
@@ -139,10 +180,18 @@ final class ContextualReturnCache {
 
   void invalidate() {
     revision++;
-    values.clear();
-    guarded.clear();
-    matchedGuards.clear();
-    approximationInputs.clear();
+    if (!values.isEmpty()) {
+      values.clear();
+    }
+    if (!guarded.isEmpty()) {
+      guarded.clear();
+    }
+    if (!matchedGuards.isEmpty()) {
+      matchedGuards.clear();
+    }
+    if (!approximationInputs.isEmpty()) {
+      approximationInputs.clear();
+    }
   }
 
   /** Защита от повторного входа и остаток глубины на входе в расчёт. */

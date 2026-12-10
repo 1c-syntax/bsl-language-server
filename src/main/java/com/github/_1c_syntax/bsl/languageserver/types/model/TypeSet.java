@@ -139,17 +139,47 @@ public record TypeSet(
     if (this.isEmpty() && !this.hasDecorations()) {
       return other;
     }
-    var merged = new LinkedHashSet<>(this.refs);
-    merged.addAll(other.refs);
-
+    var sameRefs = containsAllRefs(this.refs, other.refs);
+    var mergedElements = TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, TypeSet::union);
+    var mergedFields = TypeDecorations.mergedNested(this.localFields, other.localFields, LocalField::merge);
+    var mergedLazyElements = TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine);
+    var mergedLazyFields = TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge);
+    var mergedDescribed = TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union);
+    if (sameRefs
+      && mergedElements == this.elementTypes
+      && mergedFields == this.localFields
+      && mergedLazyElements == this.lazyElements
+      && mergedLazyFields == this.lazyFields
+      && mergedDescribed == this.describedTypes) {
+      return this;
+    }
+    var merged = sameRefs ? this.refs : unionRefs(this.refs, other.refs);
     return new TypeSet(
       merged,
-      TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, TypeSet::union),
-      TypeDecorations.mergedNested(this.localFields, other.localFields, LocalField::merge),
-      TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine),
-      TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge),
-      TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union)
+      mergedElements,
+      mergedFields,
+      mergedLazyElements,
+      mergedLazyFields,
+      mergedDescribed
     );
+  }
+
+  private static boolean containsAllRefs(Set<TypeRef> superset, Set<TypeRef> candidate) {
+    if (superset.size() < candidate.size()) {
+      return false;
+    }
+    for (var ref : candidate) {
+      if (!superset.contains(ref)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static Set<TypeRef> unionRefs(Set<TypeRef> first, Set<TypeRef> second) {
+    var merged = new LinkedHashSet<>(first);
+    merged.addAll(second);
+    return merged;
   }
 
   /**

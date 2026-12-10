@@ -1221,6 +1221,16 @@ public class ExpressionTypeInferencer {
 
   /** Повторный вызов с теми же входами переиспользует и неполный ответ только внутри этого запроса. */
   private TypeSet neutralReturnTypes(MethodSymbol method, InferenceContext ctx) {
+    var diagnosticSession = canUseDiagnosticIncompleteCellReturnMemo(ctx)
+      ? DiagnosticDeclarationSession.current() : null;
+    var inputRevision = diagnosticSession == null ? 0 : inferredExpressionTypeIndex.inputRevision();
+    if (diagnosticSession != null) {
+      var cached = diagnosticSession.getIncompleteCellReturn(method, null, inputRevision);
+      if (cached != null) {
+        noteDiagnosticIncompleteCellReturnHit(ctx);
+        return cached;
+      }
+    }
     var guard = ctx.contextualReturns.guard(new ContextualReturnKey(method, null), ctx);
     var reusable = canUseContextualReturns(ctx);
     var previous = reusable ? ctx.contextualReturns.get(guard) : null;
@@ -1244,7 +1254,32 @@ public class ExpressionTypeInferencer {
       && reusable && canUseContextualReturns(nested)) {
       ctx.contextualReturns.remember(guard, result, revision);
     }
+    if (diagnosticSession != null
+      && inputRevision == inferredExpressionTypeIndex.inputRevision()
+      && nested.hasIncompleteCellInput()
+      && !nested.failed
+      && !nested.hasOtherMissingInputs()
+      && !hasExternalCut(method, nested)) {
+      diagnosticSession.rememberIncompleteCellReturn(method, null, inputRevision, types);
+    }
     return types;
+  }
+
+  private boolean canUseDiagnosticIncompleteCellReturnMemo(InferenceContext ctx) {
+    return workspacePopulated
+      && !ctx.contextualReturns.resolvingDeferredReturns
+      && !ctx.contextualReturns.preparingCells
+      && ctx.visited.size() == 1
+      && ctx.inProgress.isEmpty()
+      && !ctx.refining
+      && !ctx.flowSession.computing();
+  }
+
+  private static void noteDiagnosticIncompleteCellReturnHit(InferenceContext ctx) {
+    if (ctx.flowSession.contextTracking) {
+      ctx.flowSession.contextSensitive = true;
+    }
+    ctx.noteIncompleteCellInput();
   }
 
   private MethodReturnTypeIndexer.@Nullable OnDemandReturnTypes computeNeutralReturn(
@@ -1374,10 +1409,28 @@ public class ExpressionTypeInferencer {
    * @param context режим в точке вызова до перехода в целевой метод.
    * @return тип с учётом достижимых возвратов и документирующего комментария.
    */
+  private record DiagnosticReturnMemo(DiagnosticDeclarationSession session, long inputRevision) { }
+
+  private @Nullable DiagnosticReturnMemo diagnosticIncompleteCellReturnMemo(InferenceContext ctx) {
+    if (!canUseDiagnosticIncompleteCellReturnMemo(ctx)) {
+      return null;
+    }
+    var session = DiagnosticDeclarationSession.current();
+    return session == null ? null : new DiagnosticReturnMemo(session, inferredExpressionTypeIndex.inputRevision());
+  }
+
   private TypeSet inferContextualReturnTypes(MethodSymbol method, InferenceContext ctx, ExecutionContext context) {
     var target = reachableReturnContext(method, ctx, context);
     if (target == null) {
       return TypeSet.EMPTY;
+    }
+    var diagnosticMemo = diagnosticIncompleteCellReturnMemo(ctx);
+    if (diagnosticMemo != null) {
+      var cached = diagnosticMemo.session().getIncompleteCellReturn(method, target, diagnosticMemo.inputRevision());
+      if (cached != null) {
+        noteDiagnosticIncompleteCellReturnHit(ctx);
+        return cached;
+      }
     }
     var key = new ContextualReturnKey(method, target);
     var sameFlow = method.getOwner() == ctx.documentContext && target == ctx.executionContext;
@@ -1398,11 +1451,12 @@ public class ExpressionTypeInferencer {
       inheritReturn(partial, ctx);
       return partial.types();
     }
-    return computeContextualReturnTypes(method, target, ctx, guard, allowIndependent);
+    return computeContextualReturnTypes(method, target, ctx, guard, allowIndependent, diagnosticMemo);
   }
 
   private TypeSet computeContextualReturnTypes(MethodSymbol method, ExecutionContext target, InferenceContext ctx,
-                                                ContextualReturnCache.Guard guard, boolean allowIndependent) {
+                                                ContextualReturnCache.Guard guard, boolean allowIndependent,
+                                                @Nullable DiagnosticReturnMemo diagnosticMemo) {
     var revision = ctx.contextualReturns.revision();
     var cellReads = ctx.contextualReturns.cellReads();
     var nested = ctx.nested(method.getOwner(), target);
@@ -1429,6 +1483,14 @@ public class ExpressionTypeInferencer {
     // Неполный вход ячейки живёт в сессии и может использоваться с той же защитой и ревизией.
     if (!nested.hasOtherMissingInputs() && canUseContextualReturns(nested)) {
       ctx.contextualReturns.remember(guard, returnSnapshot(result, nested), revision);
+    }
+    if (diagnosticMemo != null
+      && diagnosticMemo.inputRevision() == inferredExpressionTypeIndex.inputRevision()
+      && nested.hasIncompleteCellInput()
+      && !nested.failed
+      && !nested.hasOtherMissingInputs()
+      && !nested.hasCut()) {
+      diagnosticMemo.session().rememberIncompleteCellReturn(method, target, diagnosticMemo.inputRevision(), result);
     }
     return result;
   }
@@ -1580,8 +1642,9 @@ public class ExpressionTypeInferencer {
           && needsOwnApproximation(method, ctx)) {
         types = refinedByOwnValue(method, types, ctx);
       }
+      var externalCut = hasExternalCut(method, ctx);
       return new MethodReturnTypeIndexer.ComputedReturnTypes(types, Set.copyOf(ctx.consulted),
-        ctx.sawMissing() || ctx.failed, ctx.incompleteMethodReturns());
+        ctx.sawMissing() || ctx.failed || externalCut, externalCut ? null : ctx.incompleteMethodReturns());
     } catch (StackOverflowError | RuntimeException e) {
       // Пустое значение метода сохранится как окончательное, и все его вызывающие останутся
       // ни с чем. Без записи в журнал это выглядит как «у метода не выводится тип», а не
@@ -1594,16 +1657,24 @@ public class ExpressionTypeInferencer {
   }
 
   /**
-   * Вложенный расчёт может быть усечён защитой вызывающего. Самостоятельному запросу
-   * с полными входными данными собственное приближение нужно при повторном входе в этот метод.
-   * В проходе по ячейкам отсечённый вызов уточняет метод, на котором замкнулся цикл.
-   * Промежуточные методы используют это приближение при следующем обходе цикла.
+   * Собственное приближение нужно только тому методу, на котором замкнулся цикл,
+   * и не запускается повторно внутри уже идущего уточнения.
    */
   private static boolean needsOwnApproximation(MethodSymbol method, InferenceContext ctx) {
-    if (ctx.flowSession.cellsComputing()) {
-      return ctx.cutMethods.contains(method);
+    return !ctx.refining && ctx.cutMethods.contains(method);
+  }
+
+  /** Отсечение внешним стеком вызовов, активным телом или лимитом глубины делает результат предварительным. */
+  private static boolean hasExternalCut(MethodSymbol method, InferenceContext ctx) {
+    if (ctx.depthCut || ctx.bodyInFlowCut || ctx.refining) {
+      return true;
     }
-    return ctx.visited.size() > 1 || ctx.flowSession.computing() || ctx.sawMissing() || ctx.cutMethods.contains(method);
+    for (var cut : ctx.cutMethods) {
+      if (cut != method && ctx.visited.contains(cut)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private TypeSet returnTypesInContext(MethodSymbol method, InferenceContext ctx, @Nullable ExecutionContext context) {
@@ -1636,7 +1707,9 @@ public class ExpressionTypeInferencer {
       var refining = ctx.forRefinement();
       refining.depth = ctx.depth + 1;
       refining.refining = true;
+      refining.visited.addAll(ctx.visited);
       refining.visited.add(method);
+      refining.inProgress.putAll(ctx.inProgress);
       refining.inProgress.put(method, current);
       var refined = returnTypesInContext(method, refining, null);
       ctx.consulted.addAll(refining.consulted);
@@ -1964,7 +2037,15 @@ public class ExpressionTypeInferencer {
       narrowingCallback(owner),
       ctx::noteIncompleteCellInput,
       cellPreparationFor(ctx),
-      ctx.contextualReturns.preparingCells
+      ctx.contextualReturns.preparingCells,
+      workspacePopulated
+        && !ctx.contextualReturns.resolvingDeferredReturns
+        && !ctx.contextualReturns.preparingCells
+        && ctx.sharedRootFlow
+        && ctx.visited.size() <= 1
+        && ctx.inProgress.isEmpty()
+        && !ctx.refining,
+      () -> !ctx.failed && !ctx.depthCut && !ctx.hasOtherMissingInputs()
     );
   }
 
