@@ -121,6 +121,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   private static final int MIN_DOCUMENTS_IN_MEMORY = 2;
   private static final int HUB_RETENTION_MEMORY_FLOOR = 8;
   private static final int PARALLEL_METHODS_THRESHOLD = 8;
+  private static final int MAX_PARALLEL_DRAIN_HELPERS = 3;
   private static final int MAX_RETAINED_HUBS = 24;
   private static final int RETAINED_HUB_MIN_METHODS = 8;
 
@@ -1950,7 +1951,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     }
 
     private void run(int parallelism, boolean useForkJoinStealing) {
-      var workerCount = Math.clamp((long) parallelism - 1, 1, methods.size() - 1);
+      var workerCount = Math.clamp((long) parallelism - 1, 1, Math.min(MAX_PARALLEL_DRAIN_HELPERS, methods.size() - 1));
       var forked = submitHelpers(workerCount, useForkJoinStealing);
       try {
         drain();

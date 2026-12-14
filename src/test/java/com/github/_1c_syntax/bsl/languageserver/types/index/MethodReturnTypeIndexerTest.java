@@ -1552,10 +1552,10 @@ class MethodReturnTypeIndexerTest {
     when(inferencer.computeReturnTypes(caller)).thenAnswer(invocation -> {
       indexer.computeIfAbsent(sibling, () -> new ComputedReturnTypes(NUMBER, Set.of(), false));
       siblingPublished.countDown();
-      return new ComputedReturnTypes(STRING, Set.of(sibling), false);
+      return new ComputedReturnTypes(TypeSet.EMPTY, Set.of(sibling), false);
     });
     for (var i = 2; i < methods.size(); i++) {
-      returns(methods.get(i), STRING);
+      returns(methods.get(i), TypeSet.EMPTY);
     }
 
     var pool = new ForkJoinPool(2);
