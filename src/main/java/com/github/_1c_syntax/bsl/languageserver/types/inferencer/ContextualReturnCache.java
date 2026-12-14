@@ -73,6 +73,8 @@ final class ContextualReturnCache {
   private @Nullable Map<FlowSessionKey, VariableFlowAnalyzer.FlowSession> flowSessions;
   /** Самостоятельный расчёт ячеек. Его промежуточные результаты остаются внутри запроса. */
   boolean preparingCells;
+  /** Изолированный корневой расчёт ячеек документа; не запускает вложенные корневые расчёты. */
+  boolean computingRootCells;
   /** Стартовое доразрешение может подготовить ячейки после первого наполнения области. */
   boolean resolvingDeferredReturns;
 
@@ -86,10 +88,31 @@ final class ContextualReturnCache {
   }
 
   ContextualReturnCache forRefinement() {
+    return forRefinement(Map.of());
+  }
+
+  ContextualReturnCache forRefinement(Map<SourceDefinedSymbol, TypeSet> refinedInProgress) {
     var result = new ContextualReturnCache(returnGeneration);
     result.preparationOwner = preparationOwner == null ? this : preparationOwner;
     result.preparingCells = preparingCells;
+    result.computingRootCells = computingRootCells;
     result.resolvingDeferredReturns = resolvingDeferredReturns;
+    if (flowSessions != null) {
+      for (var entry : flowSessions.entrySet()) {
+        var sourceSession = entry.getValue();
+        if (!sourceSession.cellsComputing()) {
+          continue;
+        }
+        var targetSession = new VariableFlowAnalyzer.FlowSession(result::invalidate, result::noteCellRead);
+        targetSession.contextTracking = sourceSession.contextTracking;
+        targetSession.contextFreeDeclarations = sourceSession.contextFreeDeclarations;
+        targetSession.contextSensitive = sourceSession.contextSensitive;
+        targetSession.contextGeneration = sourceSession.contextGeneration;
+        sourceSession.copyActiveCellsTo(targetSession);
+        result.registerFlowSession(entry.getKey().document, entry.getKey().context, refinedInProgress, true,
+          targetSession);
+      }
+    }
     return result;
   }
 
@@ -101,29 +124,56 @@ final class ContextualReturnCache {
     return owner.preparations;
   }
 
-  VariableFlowAnalyzer.@Nullable FlowSession flowSession(DocumentContext document,
-                                                         @Nullable ExecutionContext context) {
-    return flowSessions == null ? null : flowSessions.get(new FlowSessionKey(document, context));
+  VariableFlowAnalyzer.@Nullable FlowSession flowSession(
+    DocumentContext document,
+    @Nullable ExecutionContext context,
+    Map<SourceDefinedSymbol, TypeSet> inProgress,
+    boolean refining
+  ) {
+    return flowSessions == null ? null : flowSessions.get(new FlowSessionKey(document, context, inProgress, refining));
   }
 
-  void registerFlowSession(DocumentContext document, @Nullable ExecutionContext context,
-                           VariableFlowAnalyzer.FlowSession session) {
+  void registerFlowSession(
+    DocumentContext document,
+    @Nullable ExecutionContext context,
+    Map<SourceDefinedSymbol, TypeSet> inProgress,
+    boolean refining,
+    VariableFlowAnalyzer.FlowSession session
+  ) {
     if (flowSessions == null) {
       flowSessions = new HashMap<>();
     }
-    flowSessions.putIfAbsent(new FlowSessionKey(document, context), session);
+    flowSessions.putIfAbsent(new FlowSessionKey(document, context, inProgress, refining), session);
   }
 
-  boolean hasOtherActiveFlow(VariableFlowAnalyzer.FlowSession current) {
+  Set<BSLParser.CodeBlockContext> otherActiveBodies(VariableFlowAnalyzer.FlowSession current) {
     if (flowSessions == null) {
-      return false;
+      return Set.of();
     }
+    Set<BSLParser.CodeBlockContext> active = null;
     for (var session : flowSessions.values()) {
       if (session != current && session.computing()) {
-        return true;
+        if (active == null) {
+          active = new HashSet<>();
+        }
+        active.addAll(session.activeBodies());
       }
     }
-    return false;
+    return active == null ? Set.of() : Set.copyOf(active);
+  }
+
+  void copyActiveSession(
+    DocumentContext document,
+    @Nullable ExecutionContext context,
+    VariableFlowAnalyzer.FlowSession sourceSession
+  ) {
+    var targetSession = new VariableFlowAnalyzer.FlowSession(this::invalidate, this::noteCellRead);
+    targetSession.contextTracking = sourceSession.contextTracking;
+    targetSession.contextFreeDeclarations = sourceSession.contextFreeDeclarations;
+    targetSession.contextSensitive = sourceSession.contextSensitive;
+    targetSession.contextGeneration = sourceSession.contextGeneration;
+    sourceSession.copyActiveCellsTo(targetSession);
+    registerFlowSession(document, context, Map.of(), false, targetSession);
   }
 
   boolean isBodyInFlow(
@@ -178,22 +228,35 @@ final class ContextualReturnCache {
     private static final int HASH_FACTOR = 31;
     private final DocumentContext document;
     private final @Nullable ExecutionContext context;
+    private final Map<SourceDefinedSymbol, TypeSet> inProgress;
+    private final boolean refining;
 
-    private FlowSessionKey(DocumentContext document, @Nullable ExecutionContext context) {
+    private FlowSessionKey(
+      DocumentContext document,
+      @Nullable ExecutionContext context,
+      Map<SourceDefinedSymbol, TypeSet> inProgress,
+      boolean refining
+    ) {
       this.document = document;
       this.context = context;
+      this.inProgress = inProgress.isEmpty() ? Map.of() : Map.copyOf(inProgress);
+      this.refining = refining;
     }
 
     @Override
     public boolean equals(Object other) {
       return other instanceof FlowSessionKey key
         && document == key.document
-        && context == key.context;
+        && context == key.context
+        && refining == key.refining
+        && inProgress.equals(key.inProgress);
     }
 
     @Override
     public int hashCode() {
-      return HASH_FACTOR * System.identityHashCode(document) + Objects.hashCode(context);
+      var hash = HASH_FACTOR * System.identityHashCode(document) + Objects.hashCode(context);
+      hash = HASH_FACTOR * hash + Boolean.hashCode(refining);
+      return HASH_FACTOR * hash + inProgress.hashCode();
     }
   }
 
@@ -216,6 +279,9 @@ final class ContextualReturnCache {
   void noteCellRead() {
     // Сюда относятся и чтения готовых значений с неизвестным набором входных ячеек.
     cellReads++;
+    if (preparationOwner != null) {
+      preparationOwner.noteCellRead();
+    }
   }
 
   Object approximationInputs(Guard guard) {

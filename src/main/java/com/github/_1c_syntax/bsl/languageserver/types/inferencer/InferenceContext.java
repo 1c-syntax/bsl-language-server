@@ -96,6 +96,7 @@ final class InferenceContext {
   boolean failed;
   /** Расчёт оборван ограничением глубины; результат зависит от оставшегося бюджета. */
   boolean depthCut;
+  int depthCutCount;
   int depth;
   /** Запрос начат публичным выводом выражения; вложенный расчёт потока всё равно не ждёт других владельцев. */
   boolean sharedRootFlow;
@@ -118,7 +119,7 @@ final class InferenceContext {
   private InferenceContext(DocumentContext documentContext, @Nullable ExecutionContext executionContext,
                            ContextualReturnCache contextualReturns, RequestCaches requestCaches) {
     this(documentContext, executionContext, contextualReturns, flowSessionFor(contextualReturns), requestCaches);
-    contextualReturns.registerFlowSession(documentContext, executionContext, flowSession);
+    contextualReturns.registerFlowSession(documentContext, executionContext, Map.of(), false, flowSession);
   }
 
   private InferenceContext(DocumentContext documentContext, @Nullable ExecutionContext executionContext,
@@ -152,6 +153,20 @@ final class InferenceContext {
   /** Защита от повторного входа или лимит глубины не дали завершить вывод. */
   boolean hasCut() {
     return cycleCut || bodyInFlowCut || depthCut;
+  }
+
+  void noteDepthCut() {
+    depthCut = true;
+    depthCutCount++;
+  }
+
+  boolean hasUnenumeratedMissingData() {
+    return missingInputs != null && missingInputs.methods == null;
+  }
+
+  int localTargetAbortStamp() {
+    var otherMissing = hasUnenumeratedMissingData() ? -1 : missingMethodInputs().size();
+    return (failed ? 1 : 0) + 31 * depthCutCount + 961 * otherMissing;
   }
 
   /** Недоступны данные, а не только возвращаемое значение известной функции. */
@@ -260,7 +275,29 @@ final class InferenceContext {
 
   /** Новый расчёт приближения с общими метаданными, но без прежних значений типов и потока. */
   InferenceContext forRefinement() {
-    return new InferenceContext(documentContext, null, contextualReturns.forRefinement(), requestCaches);
+    var result = new InferenceContext(documentContext, null, contextualReturns.forRefinement(), requestCaches);
+    flowSession.copyActiveCellsTo(result.flowSession);
+    return result;
+  }
+
+  /** Новый уточняющий расчёт рекурсивного метода с переносом активных вычислений ячеек всех режимов. */
+  InferenceContext forRefinement(MethodSymbol method, TypeSet approximation) {
+    Map<SourceDefinedSymbol, TypeSet> nextInProgress = new HashMap<>(inProgress);
+    nextInProgress.put(method, approximation);
+    var nextReturns = contextualReturns.forRefinement(nextInProgress);
+    var session = nextReturns.flowSession(documentContext, null, nextInProgress, true);
+    if (session == null) {
+      session = flowSessionFor(nextReturns);
+      flowSession.copyActiveCellsTo(session);
+      nextReturns.registerFlowSession(documentContext, null, nextInProgress, true, session);
+    }
+    var result = new InferenceContext(documentContext, null, nextReturns, session, requestCaches);
+    result.depth = depth + 1;
+    result.refining = true;
+    result.visited.addAll(visited);
+    result.visited.add(method);
+    result.inProgress.putAll(nextInProgress);
+    return result;
   }
 
   /** Состояние одного вложенного расчёта; признаки его неполноты не наследуются от соседних вызовов. */
@@ -280,15 +317,12 @@ final class InferenceContext {
     if (owner == documentContext && target == executionContext) {
       return flowSession;
     }
-    var clean = inProgress.isEmpty() && !refining;
-    var existing = contextualReturns.flowSession(owner, target);
-    if (existing != null && (existing.computing() || clean)) {
+    var existing = contextualReturns.flowSession(owner, target, inProgress, refining);
+    if (existing != null) {
       return existing;
     }
     var created = flowSessionFor(contextualReturns);
-    if (clean) {
-      contextualReturns.registerFlowSession(owner, target, created);
-    }
+    contextualReturns.registerFlowSession(owner, target, inProgress, refining, created);
     created.contextTracking = flowSession.contextTracking;
     created.contextFreeDeclarations = flowSession.contextFreeDeclarations;
     created.contextSensitive = flowSession.contextSensitive;

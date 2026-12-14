@@ -1309,6 +1309,124 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     assertThat(assignedCalls.get()).isEqualTo(3);
   }
 
+  @Test
+  void largeFormExportRecomputationConvergesWithCappedCellsAndRefinement() {
+    var source = new StringBuilder("""
+      Перем СостояниеФормы;
+      Перем ВспомогательныйКэш;
+
+      Процедура Инициализировать()
+        СостояниеФормы = Новый Структура;
+        СостояниеФормы.Вставить("Узел", СостояниеФормы);
+        СостояниеФормы.Вставить("Значение", РекурсивныйПомощник(Истина));
+        ВспомогательныйКэш = СамозаписывающийПомощник(Истина);
+      КонецПроцедуры
+
+      Функция СамозаписывающийПомощник(Флаг)
+        Если Флаг Тогда
+          ВспомогательныйКэш = СамозаписывающийПомощник(Ложь);
+        Иначе
+          ВспомогательныйКэш = СостояниеФормы;
+        КонецЕсли;
+        Возврат ВспомогательныйКэш;
+      КонецФункции
+
+      Функция РекурсивныйПомощник(Флаг)
+        Результат = Новый Структура;
+        #Если Клиент Тогда
+          Если Флаг Тогда
+            Результат.Вставить("Вложенный", РекурсивныйПомощник(Ложь));
+          Иначе
+            Результат.Вставить("Кэш", СостояниеФормы);
+          КонецЕсли;
+        #Иначе
+          Результат.Вставить("Кэш", ВспомогательныйКэш);
+        #КонецЕсли
+        Возврат Результат;
+      КонецФункции
+
+      &НаКлиенте
+      Функция КлиентскийДоступ()
+        Возврат РекурсивныйПомощник(Истина);
+      КонецФункции
+
+      &НаСервере
+      Функция СерверныйДоступ()
+        Возврат РекурсивныйПомощник(Ложь);
+      КонецФункции
+      """);
+    for (var i = 0; i < 12; i++) {
+      if (i % 2 == 0) {
+        source.append("""
+
+          Функция ЭкспортныйМетод%d() Экспорт
+            Лок = СостояниеФормы;
+            Возврат Лок;
+          КонецФункции
+          """.formatted(i));
+      } else {
+        source.append("""
+
+          &НаКлиенте
+          Функция ЭкспортныйМетод%d() Экспорт
+            Возврат КлиентскийДоступ();
+          КонецФункции
+          """.formatted(i));
+      }
+    }
+
+    var document = document(source.toString());
+    var started = System.nanoTime();
+    indexer.handleContentChanged(new com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent(document));
+    VariableFlowAnalyzer flowTarget = AopTestUtils.getUltimateTargetObject(analyzer);
+    Map<VariableSymbol, VariableFlowAnalyzer.SettledCell> neutralCells =
+      ReflectionTestUtils.invokeMethod(flowTarget, "cellsOf", document, null);
+    Map<VariableSymbol, VariableFlowAnalyzer.SettledCell> clientCells =
+      ReflectionTestUtils.invokeMethod(flowTarget, "cellsOf", document, ExecutionContext.THIN_CLIENT);
+    assertThat(neutralCells).isNotEmpty();
+    assertThat(clientCells).isNotEmpty();
+    publisher.publishEvent(new ServerContextPopulatedEvent(context));
+    var elapsedMillis = (System.nanoTime() - started) / 1_000_000L;
+
+    assertThat(elapsedMillis).isLessThan(10_000L);
+    var directExport = document.getSymbolTree().getMethodSymbol("ЭкспортныйМетод0").orElseThrow();
+    var indirectExport = document.getSymbolTree().getMethodSymbol("ЭкспортныйМетод1").orElseThrow();
+    assertThat(inferencer.inferReturnTypes(directExport).refs())
+      .extracting(TypeRef::qualifiedName)
+      .contains("Структура");
+    assertThat(inferencer.inferReturnTypes(indirectExport).refs())
+      .extracting(TypeRef::qualifiedName)
+      .contains("Структура");
+  }
+
+  @Test
+  void nestedFlowSessionIsolatesCutStateAndReusesWithinSameCut() {
+    var document = document("""
+      Функция Тест()
+        Возврат 1;
+      КонецФункции
+      """);
+    var method = document.getSymbolTree().getMethodSymbol("Тест").orElseThrow();
+    var root = InferenceContext.neutral(document);
+
+    var cleanFirst = root.nested(document, ExecutionContext.SERVER);
+    var cleanSecond = root.nested(document, ExecutionContext.SERVER);
+    assertThat(cleanSecond.flowSession).isSameAs(cleanFirst.flowSession);
+
+    root.inProgress.put(method, TypeSet.EMPTY);
+    var cutFirst = root.nested(document, ExecutionContext.SERVER);
+    var cutSecond = root.nested(document, ExecutionContext.SERVER);
+    assertThat(cutFirst.flowSession).isNotSameAs(cleanFirst.flowSession);
+    assertThat(cutSecond.flowSession).isSameAs(cutFirst.flowSession);
+
+    var refining = root.forRefinement();
+    refining.refining = true;
+    refining.inProgress.put(method, TypeSet.EMPTY);
+    var refiningServer1 = refining.nested(document, ExecutionContext.SERVER);
+    var refiningServer2 = refining.nested(document, ExecutionContext.SERVER);
+    assertThat(refiningServer2.flowSession).isSameAs(refiningServer1.flowSession);
+  }
+
   private DocumentContext document(String source) {
     var document = TestUtils.getDocumentContext(source, context);
     analyzer.clear(document.getUri());
