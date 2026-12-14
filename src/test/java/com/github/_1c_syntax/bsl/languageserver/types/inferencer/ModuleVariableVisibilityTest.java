@@ -1427,6 +1427,153 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     assertThat(refiningServer2.flowSession).isSameAs(refiningServer1.flowSession);
   }
 
+  @Test
+  void callOrderDoesNotDropCutModuleCellTypesWhenRootComputationIsSkippedOnMissingInputs() {
+    var document = document("""
+      Перем ЯчейкаА;
+      Перем ЯчейкаБ;
+
+      #Если Сервер Тогда
+      Процедура РаздутьА(Список)
+        ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        Для Каждого Элемент Из Список Цикл
+          ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        КонецЦикла;
+      КонецПроцедуры
+
+      Процедура ЗаполнитьБ()
+        ЯчейкаБ = F(Истина);
+      КонецПроцедуры
+
+      Функция F(Флаг)
+        Первая = ЯчейкаА;
+        Вторая = ЯчейкаБ;
+        Если Флаг Тогда
+          Возврат 1;
+        КонецЕсли;
+        Если Первая = Неопределено Тогда
+          Возврат Вторая;
+        КонецЕсли;
+        Возврат 1;
+      КонецФункции
+
+      Функция G()
+        Возврат ЯчейкаБ;
+      КонецФункции
+
+      Функция СерверСначалаF(Флаг)
+        Результат = ?(Флаг, Новый Структура("Значение", F(Ложь)), G());
+        Возврат Результат;
+      КонецФункции
+
+      Функция СерверСначалаG(Флаг)
+        Результат = ?(Флаг, G(), Новый Структура("Значение", F(Ложь)));
+        Возврат Результат;
+      КонецФункции
+      #КонецЕсли
+
+      Функция СначалаF(Флаг)
+        Возврат ?(Флаг, Новый Структура("Значение", F(Ложь)), G());
+      КонецФункции
+
+      Функция СначалаG(Флаг)
+        Возврат ?(Флаг, G(), Новый Структура("Значение", F(Ложь)));
+      КонецФункции
+      """);
+    var uri = document.getUri();
+    var tree = document.getSymbolTree();
+    var methodG = tree.getMethodSymbol("G").orElseThrow();
+    var firstF = tree.getMethodSymbol("СначалаF").orElseThrow();
+    var firstG = tree.getMethodSymbol("СначалаG").orElseThrow();
+    var serverFirstF = tree.getMethodSymbol("СерверСначалаF").orElseThrow();
+    var serverFirstG = tree.getMethodSymbol("СерверСначалаG").orElseThrow();
+
+    clearCaches(uri);
+    var freshG = inferencer.inferReturnTypes(methodG);
+    assertThat(freshG.refs()).extracting(TypeRef::qualifiedName).contains("Число");
+
+    clearCaches(uri);
+    var neutralFThenG = inferencer.inferReturnTypes(firstF);
+    clearCaches(uri);
+    var neutralGThenF = inferencer.inferReturnTypes(firstG);
+    assertThat(neutralFThenG).isEqualTo(neutralGThenF);
+    assertThat(neutralFThenG.refs()).extracting(TypeRef::qualifiedName).contains("Структура", "Число");
+
+    clearCaches(uri);
+    var serverFThenG = inferencer.inferReturnTypes(serverFirstF);
+    clearCaches(uri);
+    var serverGThenF = inferencer.inferReturnTypes(serverFirstG);
+    assertThat(serverFThenG).isEqualTo(serverGThenF);
+    assertThat(serverFThenG.refs()).extracting(TypeRef::qualifiedName).contains("Структура", "Число");
+  }
+
+  @Test
+  void bypassedRootComputationDuringCellPreparationPreservesOrderIndependentSiblingReturns() {
+    var document = document("""
+      Перем Кэш;
+
+      #Если Сервер Тогда
+      Процедура Заполнить()
+        Кэш = F(Истина);
+      КонецПроцедуры
+
+      Функция F(Флаг)
+        Если Флаг Тогда
+          Возврат 1;
+        КонецЕсли;
+        Возврат Кэш;
+      КонецФункции
+
+      Функция G()
+        Возврат Кэш;
+      КонецФункции
+      #КонецЕсли
+
+      Функция СначалаF(Флаг)
+        Возврат ?(Флаг, Новый Структура("Значение", F(Ложь)), G());
+      КонецФункции
+
+      Функция СначалаG(Флаг)
+        Возврат ?(Флаг, G(), Новый Структура("Значение", F(Ложь)));
+      КонецФункции
+      """);
+    var uri = document.getUri();
+    var tree = document.getSymbolTree();
+    var methodG = tree.getMethodSymbol("G").orElseThrow();
+    var firstF = tree.getMethodSymbol("СначалаF").orElseThrow();
+    var firstG = tree.getMethodSymbol("СначалаG").orElseThrow();
+    ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
+
+    clearCaches(uri);
+    var freshG = invokeMethodReturnInPreparingCells(target, document, methodG);
+    assertThat(freshG.refs()).extracting(TypeRef::qualifiedName).contains("Число");
+
+    clearCaches(uri);
+    var fThenG = invokeMethodReturnInPreparingCells(target, document, firstF);
+    clearCaches(uri);
+    var gThenF = invokeMethodReturnInPreparingCells(target, document, firstG);
+    assertThat(fThenG).isEqualTo(gThenF);
+    assertThat(fThenG.refs()).extracting(TypeRef::qualifiedName).contains("Структура", "Число");
+  }
+
+  private void clearCaches(java.net.URI uri) {
+    analyzer.clear(uri);
+    indexer.clear(uri);
+    expressions.clear(uri);
+  }
+
+  private static TypeSet invokeMethodReturnInPreparingCells(
+    ExpressionTypeInferencer target,
+    DocumentContext document,
+    com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol method
+  ) {
+    var caller = InferenceContext.neutral(document);
+    caller.contextualReturns.preparingCells = true;
+    TypeSet result = ReflectionTestUtils.invokeMethod(target, "methodReturnType", method, caller);
+    assertThat(result).isNotNull();
+    return result;
+  }
+
   private DocumentContext document(String source) {
     var document = TestUtils.getDocumentContext(source, context);
     analyzer.clear(document.getUri());

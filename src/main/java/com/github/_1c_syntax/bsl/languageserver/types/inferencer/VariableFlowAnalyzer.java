@@ -278,6 +278,11 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     /** Сессионная мемоизация целевых facts для некэшируемых обращений при неизменных ячейках. */
     private @Nullable Map<BSLParser.CodeBlockContext, Map<VariableSymbol, LocalTargetEntry>> localTargetFacts;
     private long localTargetFactsVersion = -1L;
+    /** Неопубликованные ячейки, посчитанные под конкретным стеком рекурсии, изолированы от соседних вызовов. */
+    private @Nullable Map<Object, Map<VariableSymbol, ScopedUnpublishedCell>> scopedCells;
+
+    private record ScopedUnpublishedCell(TypeSet types, boolean incompleteInputs) {
+    }
 
     private record LocalTargetEntry(
       Object visitedKey,
@@ -447,7 +452,67 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       return pending.isEmpty();
     }
 
-    private void finishCellComputation(boolean outerComputing, List<VariableSymbol> pending, boolean finished) {
+    static @Nullable Object scopeKeyForUnpublishedCells(FlowInputs inputs) {
+      if (inputs.cacheable()) {
+        return null;
+      }
+      var supplier = inputs.localTargetMemoKey();
+      return supplier == null ? null : supplier.get();
+    }
+
+    @Nullable ScopedUnpublishedCell findScopedCell(Object scopeKey, VariableSymbol variable) {
+      if (scopedCells == null) {
+        return null;
+      }
+      var byVariable = scopedCells.get(scopeKey);
+      return byVariable == null ? null : byVariable.get(variable);
+    }
+
+    private void storeScopedCells(
+      Object scopeKey,
+      FlowInputs inputs,
+      boolean converged,
+      @Nullable BooleanSupplier complete
+    ) {
+      var incomplete = !converged
+        || cellsIncomplete
+        || inputs.sawMissing().getAsBoolean()
+        || (complete != null && !complete.getAsBoolean());
+      if (incomplete) {
+        inputs.noteIncompleteCellInput().run();
+      }
+      if (scopedCells == null) {
+        scopedCells = new HashMap<>();
+      }
+      var target = scopedCells.computeIfAbsent(scopeKey, key -> new IdentityHashMap<>());
+      for (var variable : growingCells) {
+        var value = cells.get(variable);
+        if (value != null) {
+          target.put(variable, new ScopedUnpublishedCell(value, incomplete));
+        }
+      }
+    }
+
+    private void removeTemporaryCells(Collection<VariableSymbol> variables) {
+      for (var variable : variables) {
+        cells.remove(variable);
+        if (cellsDone != null) {
+          cellsDone.remove(variable);
+        }
+      }
+    }
+
+    private void finishCellComputation(
+      boolean outerComputing,
+      List<VariableSymbol> pending,
+      boolean finished,
+      @Nullable Object scopeKey,
+      FlowInputs inputs
+    ) {
+      if (scopeKey != null) {
+        finishScopedCellComputation(outerComputing, pending, finished, inputs);
+        return;
+      }
       if (!finished) {
         markIncompleteCellInputs(pending);
       }
@@ -456,6 +521,24 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         if (!finished) {
           markIncompleteCellInputs(growingCells);
         }
+        growingCells.clear();
+      }
+      cellsChanged.run();
+    }
+
+    private void finishScopedCellComputation(
+      boolean outerComputing,
+      List<VariableSymbol> pending,
+      boolean finished,
+      FlowInputs inputs
+    ) {
+      if (!finished) {
+        inputs.noteIncompleteCellInput().run();
+        removeTemporaryCells(pending);
+      }
+      cellsComputing = outerComputing;
+      if (!outerComputing) {
+        removeTemporaryCells(growingCells);
         growingCells.clear();
       }
       cellsChanged.run();
@@ -880,17 +963,44 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       session.recordedDirectCellReads.add(variable);
     }
     var settled = findSettledCell(documentContext, inputs, variable);
-    if (read && settled != null && settled.dependencies() != null && inputs.replayCellDependencies() != null) {
+    if (settled != null) {
+      return readSettledCell(settled, session, inputs, read);
+    }
+    var current = session.cells.get(variable);
+    if (current != null) {
+      if (read && session.hasIncompleteCellInputs(variable)) {
+        session.incompleteCellReads++;
+        inputs.noteIncompleteCellInput().run();
+      }
+      return current;
+    }
+    var scopeKey = FlowSession.scopeKeyForUnpublishedCells(inputs);
+    var scoped = scopeKey == null ? null : session.findScopedCell(scopeKey, variable);
+    if (scoped != null) {
+      if (read && scoped.incompleteInputs()) {
+        session.incompleteCellReads++;
+        inputs.noteIncompleteCellInput().run();
+      }
+      return scoped.types();
+    }
+    return inputs.declaredFact().apply(variable);
+  }
+
+  private static TypeSet readSettledCell(
+    SettledCell settled,
+    FlowSession session,
+    FlowInputs inputs,
+    boolean read
+  ) {
+    if (read && settled.dependencies() != null && inputs.replayCellDependencies() != null) {
       inputs.replayCellDependencies().accept(settled.dependencies());
     }
     // Готовая обычная ячейка не подтверждает независимость от других документов.
-    if (read && (settled == null ? session.hasIncompleteCellInputs(variable)
-      : (settled.incomplete() || (inputs.preparingCells() && !settled.independentlyPrepared())))) {
+    if (read && (settled.incomplete() || (inputs.preparingCells() && !settled.independentlyPrepared()))) {
       session.incompleteCellReads++;
       inputs.noteIncompleteCellInput().run();
     }
-    var current = settled == null ? session.cells.get(variable) : settled.types();
-    return current == null ? inputs.declaredFact().apply(variable) : current;
+    return settled.types();
   }
 
   private @Nullable SettledCell findSettledCell(
@@ -974,9 +1084,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     // этой проверки круги гонялись бы заново на каждый запрос типа: своя память о них
     // заводится на один вывод, а запросов на документ тысячи. Посчитанное кладётся туда
     // же, откуда прочитано, — к дереву символов, по которому шёл расчёт.
+    var scopeKey = FlowSession.scopeKeyForUnpublishedCells(inputs);
     var pending = new ArrayList<VariableSymbol>(shared.size());
     for (var variable : shared) {
-      if (findSettledCell(documentContext, inputs, variable) == null && session.markCellDone(variable)) {
+      if (findSettledCell(documentContext, inputs, variable) == null
+        && (scopeKey == null || session.findScopedCell(scopeKey, variable) == null)
+        && session.markCellDone(variable)) {
         pending.add(variable);
       }
     }
@@ -1004,12 +1117,17 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         if (session.growingCells.size() != pending.size()) {
           session.growingCells.sort(Comparator.comparing(VariableSymbol::getName, String.CASE_INSENSITIVE_ORDER));
         }
-        session.cellsIncomplete |= !grow(documentContext, session.growingCells, inputs, complete);
-        session.publishCells(targetCells, inputs, complete);
+        var converged = grow(documentContext, session.growingCells, inputs, complete);
+        if (scopeKey == null) {
+          session.cellsIncomplete |= !converged;
+          session.publishCells(targetCells, inputs, complete);
+        } else {
+          session.storeScopedCells(scopeKey, inputs, converged, complete);
+        }
       }
       finished = true;
     } finally {
-      session.finishCellComputation(outerComputing, pending, finished);
+      session.finishCellComputation(outerComputing, pending, finished, scopeKey, inputs);
     }
   }
 

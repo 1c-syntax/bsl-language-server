@@ -2092,7 +2092,7 @@ public class ExpressionTypeInferencer {
   }
 
   private record LocalTargetMemoKey(
-    List<SourceDefinedSymbol> visited,
+    Set<SourceDefinedSymbol> visited,
     Map<SourceDefinedSymbol, TypeSet> inProgress,
     Set<BSLParser.CodeBlockContext> otherActiveBodies,
     int effectiveDepth
@@ -2125,7 +2125,7 @@ public class ExpressionTypeInferencer {
   private static LocalTargetMemoKey localTargetMemoKey(InferenceContext ctx) {
     var inProgress = ctx.inProgress.isEmpty() ? Map.<SourceDefinedSymbol, TypeSet>of() : Map.copyOf(ctx.inProgress);
     var otherActive = ctx.contextualReturns.otherActiveBodies(ctx.flowSession);
-    return new LocalTargetMemoKey(List.copyOf(ctx.visited), inProgress, otherActive, ctx.depth > 0 ? ctx.depth : 0);
+    return new LocalTargetMemoKey(Set.copyOf(ctx.visited), inProgress, otherActive, ctx.depth > 0 ? ctx.depth : 0);
   }
 
   private VariableFlowAnalyzer.@Nullable SettledCellDependencies buildSettledCellDependencies(
