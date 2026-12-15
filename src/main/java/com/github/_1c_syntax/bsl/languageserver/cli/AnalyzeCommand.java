@@ -266,16 +266,7 @@ public class AnalyzeCommand implements Callable<Integer> {
     var outcome = new CompletableFuture<Void>();
     Runnable worker = () -> {
       try {
-        for (var index = cursor.getAndIncrement(); index < ordered.size(); index = cursor.getAndIncrement()) {
-          if (Thread.currentThread().isInterrupted() || outcome.isDone()) {
-            break;
-          }
-          var fileInfo = getFileInfoFromFile(workspaceDir, ordered.get(index), metricCalculationRequired);
-          session.accept(fileInfo);
-          if (progressBar != null) {
-            progressBar.step();
-          }
-        }
+        drainOrderedFiles(ordered, workspaceDir, metricCalculationRequired, session, progressBar, cursor, outcome);
       } catch (Throwable e) {
         if (e instanceof InterruptedException) {
           Thread.currentThread().interrupt();
@@ -298,6 +289,27 @@ public class AnalyzeCommand implements Callable<Integer> {
       outcome.cancel(false);
       futures.forEach(future -> future.cancel(true));
       throw e;
+    }
+  }
+
+  private void drainOrderedFiles(
+    List<File> ordered,
+    Path workspaceDir,
+    boolean metricCalculationRequired,
+    ReportSession session,
+    @Nullable ProgressBar progressBar,
+    AtomicInteger cursor,
+    CompletableFuture<Void> outcome
+  ) {
+    for (var index = cursor.getAndIncrement(); index < ordered.size(); index = cursor.getAndIncrement()) {
+      if (Thread.currentThread().isInterrupted() || outcome.isDone()) {
+        break;
+      }
+      var fileInfo = getFileInfoFromFile(workspaceDir, ordered.get(index), metricCalculationRequired);
+      session.accept(fileInfo);
+      if (progressBar != null) {
+        progressBar.step();
+      }
     }
   }
 
