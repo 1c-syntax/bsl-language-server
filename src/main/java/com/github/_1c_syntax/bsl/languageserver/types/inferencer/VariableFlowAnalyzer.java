@@ -504,13 +504,14 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     private void finishCellComputation(
       boolean outerComputing,
+      boolean outerCellsIncomplete,
       List<VariableSymbol> pending,
       boolean finished,
       @Nullable Object scopeKey,
       FlowInputs inputs
     ) {
       if (scopeKey != null) {
-        finishScopedCellComputation(outerComputing, pending, finished, inputs);
+        finishScopedCellComputation(outerComputing, outerCellsIncomplete, pending, finished, inputs);
         return;
       }
       if (!finished) {
@@ -528,6 +529,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     private void finishScopedCellComputation(
       boolean outerComputing,
+      boolean outerCellsIncomplete,
       List<VariableSymbol> pending,
       boolean finished,
       FlowInputs inputs
@@ -538,6 +540,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
       cellsComputing = outerComputing;
       if (!outerComputing) {
+        cellsIncomplete = outerCellsIncomplete;
         removeTemporaryCells(growingCells);
         growingCells.clear();
       }
@@ -1105,6 +1108,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     // могут запуститься из кругов по другой, и снятие признака открыло бы внешним кругам
     // дорогу запускать себя заново.
     var outerComputing = session.cellsComputing;
+    var outerCellsIncomplete = session.cellsIncomplete;
     session.cellsComputing = true;
     session.cellsChanged.run();
     var finished = false;
@@ -1127,7 +1131,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
       finished = true;
     } finally {
-      session.finishCellComputation(outerComputing, pending, finished, scopeKey, inputs);
+      session.finishCellComputation(outerComputing, outerCellsIncomplete, pending, finished, scopeKey, inputs);
     }
   }
 

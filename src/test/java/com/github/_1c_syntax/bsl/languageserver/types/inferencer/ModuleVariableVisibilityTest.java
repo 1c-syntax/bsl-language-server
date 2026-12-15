@@ -1461,23 +1461,23 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
         Возврат ЯчейкаБ;
       КонецФункции
 
-      Функция СерверСначалаF(Флаг)
-        Результат = ?(Флаг, Новый Структура("Значение", F(Ложь)), G());
+      Функция СерверСначалаF()
+        Результат = Новый Структура("F, G", F(Ложь), G());
         Возврат Результат;
       КонецФункции
 
-      Функция СерверСначалаG(Флаг)
-        Результат = ?(Флаг, G(), Новый Структура("Значение", F(Ложь)));
+      Функция СерверСначалаG()
+        Результат = Новый Структура("G, F", G(), F(Ложь));
         Возврат Результат;
       КонецФункции
       #КонецЕсли
 
-      Функция СначалаF(Флаг)
-        Возврат ?(Флаг, Новый Структура("Значение", F(Ложь)), G());
+      Функция СначалаF()
+        Возврат Новый Структура("F, G", F(Ложь), G());
       КонецФункции
 
-      Функция СначалаG(Флаг)
-        Возврат ?(Флаг, G(), Новый Структура("Значение", F(Ложь)));
+      Функция СначалаG()
+        Возврат Новый Структура("G, F", G(), F(Ложь));
       КонецФункции
       """);
     var uri = document.getUri();
@@ -1496,30 +1496,43 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     var neutralFThenG = inferencer.inferReturnTypes(firstF);
     clearCaches(uri);
     var neutralGThenF = inferencer.inferReturnTypes(firstG);
-    assertThat(neutralFThenG).isEqualTo(neutralGThenF);
-    assertThat(neutralFThenG.refs()).extracting(TypeRef::qualifiedName).contains("Структура", "Число");
+    assertThat(structureFieldTypes(neutralFThenG, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(neutralGThenF, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(neutralFThenG, "F")).isEqualTo(structureFieldTypes(neutralGThenF, "F"));
 
     clearCaches(uri);
     var serverFThenG = inferencer.inferReturnTypes(serverFirstF);
     clearCaches(uri);
     var serverGThenF = inferencer.inferReturnTypes(serverFirstG);
-    assertThat(serverFThenG).isEqualTo(serverGThenF);
-    assertThat(serverFThenG.refs()).extracting(TypeRef::qualifiedName).contains("Структура", "Число");
+    assertThat(structureFieldTypes(serverFThenG, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(serverGThenF, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(serverFThenG, "F")).isEqualTo(structureFieldTypes(serverGThenF, "F"));
   }
 
   @Test
   void bypassedRootComputationDuringCellPreparationPreservesOrderIndependentSiblingReturns() {
     var document = document("""
+      Перем ЯчейкаА;
       Перем Кэш;
 
       #Если Сервер Тогда
+      Процедура РаздутьА(Список)
+        ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        Для Каждого Элемент Из Список Цикл
+          ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        КонецЦикла;
+      КонецПроцедуры
+
       Процедура Заполнить()
-        Кэш = F(Истина);
+        Кэш = Новый Структура("Числовое", F(Истина));
       КонецПроцедуры
 
       Функция F(Флаг)
         Если Флаг Тогда
           Возврат 1;
+        КонецЕсли;
+        Если ЯчейкаА = Неопределено Тогда
+          Возврат Кэш;
         КонецЕсли;
         Возврат Кэш;
       КонецФункции
@@ -1529,12 +1542,12 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
       КонецФункции
       #КонецЕсли
 
-      Функция СначалаF(Флаг)
-        Возврат ?(Флаг, Новый Структура("Значение", F(Ложь)), G());
+      Функция СначалаF()
+        Возврат Новый Структура("F, G", F(Ложь), G());
       КонецФункции
 
-      Функция СначалаG(Флаг)
-        Возврат ?(Флаг, G(), Новый Структура("Значение", F(Ложь)));
+      Функция СначалаG()
+        Возврат Новый Структура("G, F", G(), F(Ложь));
       КонецФункции
       """);
     var uri = document.getUri();
@@ -1545,15 +1558,23 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
 
     clearCaches(uri);
-    var freshG = invokeMethodReturnInPreparingCells(target, document, methodG);
-    assertThat(freshG.refs()).extracting(TypeRef::qualifiedName).contains("Число");
+    var freshG = invokeMethodReturnInPreparingCells(target, methodG, InferenceContext.neutral(document));
+    assertThat(structureFieldTypes(freshG, "Числовое").refs())
+      .extracting(TypeRef::qualifiedName).contains("Число");
 
     clearCaches(uri);
-    var fThenG = invokeMethodReturnInPreparingCells(target, document, firstF);
+    var callerFThenG = InferenceContext.neutral(document);
+    var fThenG = invokeMethodReturnInPreparingCells(target, firstF, callerFThenG);
+    assertThat(callerFThenG.nested(document, ExecutionContext.SERVER).flowSession.cellsIncomplete()).isFalse();
+
     clearCaches(uri);
-    var gThenF = invokeMethodReturnInPreparingCells(target, document, firstG);
-    assertThat(fThenG).isEqualTo(gThenF);
-    assertThat(fThenG.refs()).extracting(TypeRef::qualifiedName).contains("Структура", "Число");
+    var callerGThenF = InferenceContext.neutral(document);
+    var gThenF = invokeMethodReturnInPreparingCells(target, firstG, callerGThenF);
+    assertThat(callerGThenF.nested(document, ExecutionContext.SERVER).flowSession.cellsIncomplete()).isFalse();
+
+    assertThat(structureFieldTypes(fThenG, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(gThenF, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(fThenG, "F")).isEqualTo(structureFieldTypes(gThenF, "F"));
   }
 
   private void clearCaches(java.net.URI uri) {
@@ -1564,14 +1585,22 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
 
   private static TypeSet invokeMethodReturnInPreparingCells(
     ExpressionTypeInferencer target,
-    DocumentContext document,
-    com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol method
+    com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol method,
+    InferenceContext caller
   ) {
-    var caller = InferenceContext.neutral(document);
     caller.contextualReturns.preparingCells = true;
     TypeSet result = ReflectionTestUtils.invokeMethod(target, "methodReturnType", method, caller);
     assertThat(result).isNotNull();
     return result;
+  }
+
+  private static TypeSet structureFieldTypes(TypeSet structure, String fieldName) {
+    return structure.localFields().values().stream()
+      .map(fields -> fields.get(fieldName))
+      .filter(java.util.Objects::nonNull)
+      .findFirst()
+      .orElseThrow()
+      .types();
   }
 
   private DocumentContext document(String source) {
