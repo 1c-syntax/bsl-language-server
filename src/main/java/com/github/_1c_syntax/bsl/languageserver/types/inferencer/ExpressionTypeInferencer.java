@@ -1402,7 +1402,7 @@ public class ExpressionTypeInferencer {
     return computeContextualReturnTypes(method, target, ctx, guard, allowIndependent, sameFlow, sharedQuery);
   }
 
-  private @Nullable TypeSet reuseSettledContextualReturn(
+  private static @Nullable TypeSet reuseSettledContextualReturn(
     InferredExpressionTypeIndex.@Nullable ContextualMethodQuery sharedQuery,
     ContextualReturnKey key,
     ContextualReturnCache.Guard guard,
@@ -1514,8 +1514,9 @@ public class ExpressionTypeInferencer {
     var hadCellReads = cellReads != ctx.contextualReturns.cellReads();
     if (canRememberReturn(nested)) {
       rememberCompletedContextualReturn(ctx, nested, guard, result, revision, allowIndependent, hadCellReads);
-      if (sharedQuery != null && unshareableReads == ctx.contextualReturns.unshareableReads()) {
-        publishSettledContextualReturn(sharedQuery, ctx, nested, guard, result, revision,
+      if (sharedQuery != null && unshareableReads == ctx.contextualReturns.unshareableReads()
+        && canPublishSettledContextualReturn(ctx, nested, guard, revision)) {
+        publishSettledContextualReturn(sharedQuery, nested, guard.depth(), result,
           evaluated.intrinsicSensitive(), hadCellReads);
       }
       return result;
@@ -1592,23 +1593,18 @@ public class ExpressionTypeInferencer {
 
   private void publishSettledContextualReturn(
     InferredExpressionTypeIndex.ContextualMethodQuery sharedQuery,
-    InferenceContext ctx,
     InferenceContext nested,
-    ContextualReturnCache.Guard guard,
+    int depth,
     TypeSet result,
-    long revision,
     boolean intrinsicSensitive,
     boolean hadCellReads
   ) {
-    if (!canPublishSettledContextualReturn(ctx, nested, guard, revision)) {
-      return;
-    }
     inferredExpressionTypeIndex.put(sharedQuery, new InferredExpressionTypeIndex.SettledContextualReturn(
       result,
       Set.copyOf(nested.consulted),
       Set.copyOf(nested.dependencies),
       Set.copyOf(nested.flowBodiesRead),
-      guard.depth(),
+      depth,
       intrinsicSensitive,
       hadCellReads
     ));

@@ -1039,13 +1039,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
   private Facts factsOf(DocumentContext documentContext, BSLParser.CodeBlockContext body,
     FlowLayout layout, FlowInputs inputs, @Nullable BooleanSupplier sharedRoot) {
-    Map<BSLParser.CodeBlockContext, Facts> byBody = null;
-    if (inputs.cacheable()) {
-      byBody = inputs.executionContext() == null
-        ? factsByUri.computeIfAbsent(documentContext.getUri(), uri -> new ConcurrentHashMap<>())
-        : contextualFactsByUri.computeIfAbsent(documentContext.getUri(), uri -> new ConcurrentHashMap<>())
-          .computeIfAbsent(inputs.executionContext(), context -> new ConcurrentHashMap<>());
-    }
+    var byBody = writableFactsBucket(documentContext.getUri(), inputs);
     if (byBody != null) {
       var cached = byBody.get(body);
       if (cached != null) {
@@ -1079,6 +1073,17 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
     }
     return computeAndPublish(documentContext, body, layout, inputs, byBody, sharedRoot);
+  }
+
+  private @Nullable Map<BSLParser.CodeBlockContext, Facts> writableFactsBucket(URI uri, FlowInputs inputs) {
+    if (!inputs.cacheable()) {
+      return null;
+    }
+    var context = inputs.executionContext();
+    return context == null
+      ? factsByUri.computeIfAbsent(uri, key -> new ConcurrentHashMap<>())
+      : contextualFactsByUri.computeIfAbsent(uri, key -> new ConcurrentHashMap<>())
+        .computeIfAbsent(context, key -> new ConcurrentHashMap<>());
   }
 
   @Nullable Facts cachedFacts(URI uri, BSLParser.CodeBlockContext body, FlowInputs inputs) {

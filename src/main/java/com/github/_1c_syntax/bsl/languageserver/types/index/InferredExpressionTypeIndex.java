@@ -38,8 +38,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
-import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
@@ -400,7 +399,7 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
   @Override
   public synchronized void clear(URI uri) {
     contextualRevision++;
-    clearRecursive(uri, Collections.newSetFromMap(new HashMap<>()));
+    clearRecursive(uri, new HashSet<>());
   }
 
   /**
