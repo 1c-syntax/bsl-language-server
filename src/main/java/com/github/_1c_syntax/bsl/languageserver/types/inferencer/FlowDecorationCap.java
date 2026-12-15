@@ -166,60 +166,30 @@ final class FlowDecorationCap {
     return updated == null ? source : updated;
   }
 
+  private static final int SECOND_DEPTH = 2;
+
   private static final class DepthMemo {
     private @Nullable Map<TypeSet, TypeSet> d1;
     private @Nullable Map<TypeSet, TypeSet> d2;
     private @Nullable Map<TypeSet, TypeSet> d3;
 
-    private DepthMemo() {
-      // создаётся лениво при глубине декораций >= 2
-    }
-
-    private @Nullable Map<TypeSet, TypeSet> existingBucket(int depth) {
-      return switch (depth) {
-        case 1 -> d1;
-        case 2 -> d2;
-        default -> d3;
-      };
-    }
-
-    private Map<TypeSet, TypeSet> bucket1() {
-      if (d1 == null) {
-        d1 = new IdentityHashMap<>();
-      }
-      return d1;
-    }
-
-    private Map<TypeSet, TypeSet> bucket2() {
-      if (d2 == null) {
-        d2 = new IdentityHashMap<>();
-      }
-      return d2;
-    }
-
-    private Map<TypeSet, TypeSet> bucket3() {
-      if (d3 == null) {
-        d3 = new IdentityHashMap<>();
-      }
-      return d3;
-    }
-
-    private Map<TypeSet, TypeSet> bucket(int depth) {
-      return switch (depth) {
-        case 1 -> bucket1();
-        case 2 -> bucket2();
-        default -> bucket3();
-      };
-    }
-
     @Nullable
     TypeSet get(int depth, TypeSet key) {
-      var bucket = existingBucket(depth);
+      var bucket = depth == 1 ? d1 : (depth == SECOND_DEPTH ? d2 : d3);
       return bucket == null ? null : bucket.get(key);
     }
 
     void put(int depth, TypeSet key, TypeSet value) {
-      bucket(depth).put(key, value);
+      if (depth == 1) {
+        if (d1 == null) { d1 = new IdentityHashMap<>(); }
+        d1.put(key, value);
+      } else if (depth == SECOND_DEPTH) {
+        if (d2 == null) { d2 = new IdentityHashMap<>(); }
+        d2.put(key, value);
+      } else {
+        if (d3 == null) { d3 = new IdentityHashMap<>(); }
+        d3.put(key, value);
+      }
     }
   }
 

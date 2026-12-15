@@ -61,6 +61,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
 @CleanupContextBeforeClassAndAfterClass
@@ -1134,7 +1135,7 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
     assertThat(bodyA).isNotNull();
 
     var ctxA = new InferenceContext(docA, ExecutionContext.SERVER);
-    var pass = org.mockito.Mockito.mock(VariableFlowPass.class);
+    var pass = mock(VariableFlowPass.class);
     var active = (Map<Object, Object>) ReflectionTestUtils.getField(ctxA.flowSession, "active");
     assertThat(active).isNotNull();
     active.put(bodyA, pass);
@@ -1185,10 +1186,11 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
 
     Object indexerTarget = AopTestUtils.getUltimateTargetObject(indexer);
     var pending = (java.util.Collection<?>) ReflectionTestUtils.getField(indexerTarget, "pending");
-    assertThat(pending).isNotNull();
-    assertThat(pending.contains(second))
+    assertThat(pending)
       .as("externally cut helper must not be queued into deferred pending waves")
-      .isFalse();
+      .isNotNull()
+      .extracting(Object.class::cast)
+      .doesNotContain(second);
 
     var secondTypes = (TypeSet) ReflectionTestUtils.invokeMethod(
       target, "methodReturnType", second, InferenceContext.neutral(document));

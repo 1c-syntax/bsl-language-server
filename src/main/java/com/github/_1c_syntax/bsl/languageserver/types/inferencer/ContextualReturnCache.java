@@ -231,12 +231,8 @@ final class ContextualReturnCache {
     private final Map<SourceDefinedSymbol, TypeSet> inProgress;
     private final boolean refining;
 
-    private FlowSessionKey(
-      DocumentContext document,
-      @Nullable ExecutionContext context,
-      Map<SourceDefinedSymbol, TypeSet> inProgress,
-      boolean refining
-    ) {
+    private FlowSessionKey(DocumentContext document, @Nullable ExecutionContext context,
+                           Map<SourceDefinedSymbol, TypeSet> inProgress, boolean refining) {
       this.document = document;
       this.context = context;
       this.inProgress = inProgress.isEmpty() ? Map.of() : Map.copyOf(inProgress);
@@ -245,18 +241,14 @@ final class ContextualReturnCache {
 
     @Override
     public boolean equals(Object other) {
-      return other instanceof FlowSessionKey key
-        && document == key.document
-        && context == key.context
-        && refining == key.refining
-        && inProgress.equals(key.inProgress);
+      return other instanceof FlowSessionKey key && document == key.document && context == key.context
+        && refining == key.refining && inProgress.equals(key.inProgress);
     }
 
     @Override
     public int hashCode() {
       var hash = HASH_FACTOR * System.identityHashCode(document) + Objects.hashCode(context);
-      hash = HASH_FACTOR * hash + Boolean.hashCode(refining);
-      return HASH_FACTOR * hash + inProgress.hashCode();
+      return HASH_FACTOR * (HASH_FACTOR * hash + Boolean.hashCode(refining)) + inProgress.hashCode();
     }
   }
 

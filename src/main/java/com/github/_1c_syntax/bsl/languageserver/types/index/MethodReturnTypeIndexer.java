@@ -355,8 +355,17 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
   private @Nullable ComputedReturnTypes computeAndStore(MethodSymbol method,
     Supplier<ComputedReturnTypes> computation, boolean approximate, Object inputs, ConfigurationGeneration generation) {
-    var startedAt = clock.incrementAndGet();
-    var computed = computation.get();
+    return finishComputeAndStore(method, clock.incrementAndGet(), computation.get(), approximate, inputs, generation);
+  }
+
+  private @Nullable ComputedReturnTypes finishComputeAndStore(
+    MethodSymbol method,
+    long startedAt,
+    ComputedReturnTypes computed,
+    boolean approximate,
+    Object inputs,
+    ConfigurationGeneration generation
+  ) {
     if (computed.externallyCut()) {
       return generation == configurationGeneration() ? computed : null;
     }

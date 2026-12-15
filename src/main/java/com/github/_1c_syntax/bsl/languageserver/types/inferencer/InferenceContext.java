@@ -46,6 +46,9 @@ import java.util.HashSet;
  * и не заменяет общий индекс типов, объединяющий режимы.
  */
 final class InferenceContext {
+  private static final int ABORT_STAMP_DEPTH_FACTOR = 31;
+  private static final int ABORT_STAMP_MISSING_FACTOR = 961;
+
   final DocumentContext documentContext;
   /** Выбранный режим; {@code null} определяет возможные режимы по модулю, методу и позиции выражения. */
   final @Nullable ExecutionContext executionContext;
@@ -96,7 +99,6 @@ final class InferenceContext {
   boolean failed;
   /** Расчёт оборван ограничением глубины; результат зависит от оставшегося бюджета. */
   boolean depthCut;
-  int depthCutCount;
   int depth;
   /** Запрос начат публичным выводом выражения; вложенный расчёт потока всё равно не ждёт других владельцев. */
   boolean sharedRootFlow;
@@ -157,7 +159,7 @@ final class InferenceContext {
 
   void noteDepthCut() {
     depthCut = true;
-    depthCutCount++;
+    missingInputs().depthCutCount++;
   }
 
   boolean hasUnenumeratedMissingData() {
@@ -166,7 +168,8 @@ final class InferenceContext {
 
   int localTargetAbortStamp() {
     var otherMissing = hasUnenumeratedMissingData() ? -1 : missingMethodInputs().size();
-    return (failed ? 1 : 0) + 31 * depthCutCount + 961 * otherMissing;
+    var depthCuts = missingInputs == null ? 0 : missingInputs.depthCutCount;
+    return (failed ? 1 : 0) + ABORT_STAMP_DEPTH_FACTOR * depthCuts + ABORT_STAMP_MISSING_FACTOR * otherMissing;
   }
 
   /** Недоступны данные, а не только возвращаемое значение известной функции. */
@@ -262,6 +265,7 @@ final class InferenceContext {
     /** Недостающие возвраты. {@code null} также допускает другую причину неполноты. */
     private @Nullable Set<MethodSymbol> methods;
     private boolean incompleteCell;
+    private int depthCutCount;
 
     private MissingInputs() {
       methods = new HashSet<>();

@@ -137,35 +137,6 @@ record FlowInputs(
     static final CellHooks NONE = new CellHooks(null, false, null, null, () -> 0, null, null);
   }
 
-  @Nullable Consumer<List<VariableSymbol>> computeRootCells() {
-    return cellHooks.computeRootCells();
-  }
-
-  boolean transientCellCache() {
-    return cellHooks.transientCellCache();
-  }
-
-  LongSupplier totalCellReads() {
-    var supplier = cellHooks.totalCellReads();
-    return supplier != null ? supplier : session::cellReads;
-  }
-
-  @Nullable Supplier<@Nullable Object> localTargetMemoKey() {
-    return cellHooks.localTargetMemoKey();
-  }
-
-  IntSupplier localTargetAbortStamp() {
-    return cellHooks.localTargetAbortStamp();
-  }
-
-  @Nullable Supplier<VariableFlowAnalyzer.@Nullable SettledCellDependencies> settledCellDependencies() {
-    return cellHooks.settledCellDependencies();
-  }
-
-  @Nullable Consumer<VariableFlowAnalyzer.SettledCellDependencies> replayCellDependencies() {
-    return cellHooks.replayCellDependencies();
-  }
-
   /** Входы без отдельного списка чтений сохраняют консервативный расчёт всех видимых переменных. */
   public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
     @Nullable ExecutionContext executionContext,
@@ -225,5 +196,34 @@ record FlowInputs(
       readModuleVariables, sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned,
       mutations, narrowing, noteIncompleteCellInput, prepareCells, preparingCells, allowIncompleteRootCache,
       canCacheIncompleteRoot, new CellHooks(null, false, null, localTargetMemoKey, () -> 0, null, null));
+  }
+
+  @Nullable Consumer<List<VariableSymbol>> computeRootCells() {
+    return cellHooks.computeRootCells();
+  }
+
+  boolean transientCellCache() {
+    return cellHooks.transientCellCache();
+  }
+
+  LongSupplier totalCellReads() {
+    var supplier = cellHooks.totalCellReads();
+    return supplier != null ? supplier : session::cellReads;
+  }
+
+  @Nullable Supplier<@Nullable Object> localTargetMemoKey() {
+    return cellHooks.localTargetMemoKey();
+  }
+
+  IntSupplier localTargetAbortStamp() {
+    return cellHooks.localTargetAbortStamp();
+  }
+
+  @Nullable Supplier<VariableFlowAnalyzer.@Nullable SettledCellDependencies> settledCellDependencies() {
+    return cellHooks.settledCellDependencies();
+  }
+
+  @Nullable Consumer<VariableFlowAnalyzer.SettledCellDependencies> replayCellDependencies() {
+    return cellHooks.replayCellDependencies();
   }
 }
