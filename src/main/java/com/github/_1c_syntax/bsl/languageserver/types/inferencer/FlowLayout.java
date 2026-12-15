@@ -108,39 +108,9 @@ final class FlowLayout {
   private final Lazy<VertexTraversal> traversal = new Lazy<>(this::indexVertices);
 
   /** Номера вершин и предшественников в порядке штатного обхода. */
-  static final class VertexTraversal {
-    private final List<CfgVertex> vertices;
-    private final CfgEdge[][] incoming;
-    private final int[][] predecessors;
-    private final int entry;
-    private final int exit;
-
-    VertexTraversal(List<CfgVertex> vertices, CfgEdge[][] incoming, int[][] predecessors, int entry, int exit) {
-      this.vertices = vertices;
-      this.incoming = incoming;
-      this.predecessors = predecessors;
-      this.entry = entry;
-      this.exit = exit;
-    }
-
-    List<CfgVertex> vertices() {
-      return vertices;
-    }
-
-    CfgEdge[][] incoming() {
-      return incoming;
-    }
-
-    int[][] predecessors() {
-      return predecessors;
-    }
-
-    int entry() {
-      return entry;
-    }
-
-    int exit() {
-      return exit;
+  record VertexTraversal(List<CfgVertex> vertices, CfgEdge[][] incoming, int[][] predecessors, int entry, int exit) {
+    VertexTraversal {
+      vertices = List.copyOf(vertices);
     }
   }
 

@@ -213,7 +213,7 @@ class VariableFlowPassTest {
     for (var i = 0; i < variables.size(); i++) {
       indexes.put(variables.get(i), i);
     }
-    return new VariableFlowPass(analyzer, document, graph, layout, inputs, null,
+    return new VariableFlowPass(analyzer, document, layout, inputs, null,
       new FlowVariables(variables, variables, indexes, Map.of(), Set.of()));
   }
 
