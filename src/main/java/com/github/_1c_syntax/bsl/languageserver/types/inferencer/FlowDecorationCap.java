@@ -41,6 +41,7 @@ import java.util.Map;
 final class FlowDecorationCap {
 
   static final int MAX_DEPTH = 3;
+  private static final int SECOND_DEPTH = 2;
 
   private FlowDecorationCap() {
     // утилитный класс
@@ -166,30 +167,26 @@ final class FlowDecorationCap {
     return updated == null ? source : updated;
   }
 
-  private static final int SECOND_DEPTH = 2;
-
   private static final class DepthMemo {
-    private @Nullable Map<TypeSet, TypeSet> d1;
-    private @Nullable Map<TypeSet, TypeSet> d2;
-    private @Nullable Map<TypeSet, TypeSet> d3;
+    private final Map<TypeSet, TypeSet> d1 = new IdentityHashMap<>(0);
+    private final Map<TypeSet, TypeSet> d2 = new IdentityHashMap<>(0);
+    private final Map<TypeSet, TypeSet> d3 = new IdentityHashMap<>(0);
+
+    private Map<TypeSet, TypeSet> bucket(int depth) {
+      return switch (depth) {
+        case 1 -> d1;
+        case SECOND_DEPTH -> d2;
+        default -> d3;
+      };
+    }
 
     @Nullable
     TypeSet get(int depth, TypeSet key) {
-      var bucket = depth == 1 ? d1 : (depth == SECOND_DEPTH ? d2 : d3);
-      return bucket == null ? null : bucket.get(key);
+      return bucket(depth).get(key);
     }
 
     void put(int depth, TypeSet key, TypeSet value) {
-      if (depth == 1) {
-        if (d1 == null) { d1 = new IdentityHashMap<>(); }
-        d1.put(key, value);
-      } else if (depth == SECOND_DEPTH) {
-        if (d2 == null) { d2 = new IdentityHashMap<>(); }
-        d2.put(key, value);
-      } else {
-        if (d3 == null) { d3 = new IdentityHashMap<>(); }
-        d3.put(key, value);
-      }
+      bucket(depth).put(key, value);
     }
   }
 

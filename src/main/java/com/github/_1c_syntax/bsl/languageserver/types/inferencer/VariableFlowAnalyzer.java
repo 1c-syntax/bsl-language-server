@@ -283,6 +283,10 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       private long incompleteCellReads;
       private @Nullable Set<VariableSymbol> recordedDirectCellReads;
       private long recordedDirectCellCalls;
+
+      private CellCounters() {
+        // Нулевые счётчики создаются вместе с FlowSession.
+      }
     }
 
     private record ScopedUnpublishedCell(TypeSet types, boolean incompleteInputs) {
@@ -473,14 +477,6 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         cellsChanged.run();
       }
       return pending.isEmpty();
-    }
-
-    static @Nullable Object scopeKeyForUnpublishedCells(FlowInputs inputs) {
-      if (inputs.cacheable()) {
-        return null;
-      }
-      var supplier = inputs.localTargetMemoKey();
-      return supplier == null ? null : supplier.get();
     }
 
     @Nullable ScopedUnpublishedCell findScopedCell(Object scopeKey, VariableSymbol variable) {
@@ -695,13 +691,9 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * @param beforeStatement   окружение перед каждым оператором тела.
    * @param changesByStatement изменения типов по операторам, в которых они стоят.
    */
-  record Facts(
-    Map<VariableSymbol, Integer> indexes,
-    Map<ParserRuleContext, FlowEnvironment> beforeStatement,
-    Map<ParserRuleContext, List<Change>> changesByStatement,
-    FlowEnvironment leaving,
-    boolean incompleteCells
-  ) {
+  record Facts(Map<VariableSymbol, Integer> indexes, Map<ParserRuleContext, FlowEnvironment> beforeStatement,
+               Map<ParserRuleContext, List<Change>> changesByStatement, FlowEnvironment leaving,
+               boolean incompleteCells) {
     Facts(Map<VariableSymbol, Integer> indexes, Map<ParserRuleContext, FlowEnvironment> beforeStatement,
           Map<ParserRuleContext, List<Change>> changesByStatement, FlowEnvironment leaving) {
       this(indexes, beforeStatement, changesByStatement, leaving, false);
@@ -991,7 +983,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
       return current;
     }
-    var scopeKey = FlowSession.scopeKeyForUnpublishedCells(inputs);
+    var scopeKey = inputs.unpublishedCellsScopeKey();
     var scoped = scopeKey == null ? null : session.findScopedCell(scopeKey, variable);
     if (scoped != null) {
       if (read && scoped.incompleteInputs()) {
@@ -1101,7 +1093,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     // этой проверки круги гонялись бы заново на каждый запрос типа: своя память о них
     // заводится на один вывод, а запросов на документ тысячи. Посчитанное кладётся туда
     // же, откуда прочитано, — к дереву символов, по которому шёл расчёт.
-    var scopeKey = FlowSession.scopeKeyForUnpublishedCells(inputs);
+    var scopeKey = inputs.unpublishedCellsScopeKey();
     var pending = collectPendingCells(documentContext, shared, inputs, scopeKey);
     if (pending.isEmpty()
       || session.preparePendingCells(documentContext, inputs, pending, this)
@@ -1238,6 +1230,10 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     private List<CodeBlockContext> bodies = List.of();
     private int cellCount;
     private int passes;
+
+    private GrowState() {
+      // Начальное состояние итеративного обхода писателей.
+    }
   }
 
   /** Круги по телам, меняющим эти переменные, пока хоть одна ячейка растёт. */
@@ -1794,14 +1790,26 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       return computed;
     }
     var previous = byBody.putIfAbsent(body, computed);
+    publishModeIndependentFacts(documentContext, body, inputs, sharedRoot, computed);
+    return previous == null ? computed : previous;
+  }
+
+  private void publishModeIndependentFacts(
+    DocumentContext documentContext,
+    BSLParser.CodeBlockContext body,
+    FlowInputs inputs,
+    @Nullable BooleanSupplier sharedRoot,
+    Facts computed
+  ) {
     if (sharedRoot != null && sharedRoot.getAsBoolean() && independentInputsCurrent(inputs)
-      && inputs.compilationContexts().apply(body).map(contexts -> contexts.contains(inputs.executionContext())).orElse(false)
+      && inputs.compilationContexts().apply(body)
+        .map(contexts -> contexts.contains(inputs.executionContext())).orElse(false)
       && !containsPreprocessor(body)) {
       var value = new ModeIndependentFacts(computed, inputs.session().contextGeneration);
       modeIndependentFactsByUri.computeIfAbsent(documentContext.getUri(), ignored -> new ConcurrentHashMap<>())
-        .compute(body, (ignored, current) -> current == null || current.generation() < value.generation() ? value : current);
+        .compute(body, (ignored, current) -> current == null || current.generation() < value.generation()
+          ? value : current);
     }
-    return previous == null ? computed : previous;
   }
 
   private static boolean canPublishIncompleteRootFacts(FlowInputs inputs, @Nullable BooleanSupplier sharedRoot) {

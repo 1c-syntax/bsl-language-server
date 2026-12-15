@@ -146,8 +146,7 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
 
   static BodyVariableGraph buildGraph(SymbolTree tree, BSLParser.CodeBlockContext body, FlowLayout layout,
                                       FlowVariables variables, FlowInputs inputs) {
-    var statementsByVar = dependencies(layout, variables, inputs);
-    return new BodyVariableGraph(tree, body, layout, variables, statementsByVar);
+    return new BodyVariableGraph(tree, body, layout, variables, inputs);
   }
 
   private static @Nullable CellWriterInputs select(FlowVariables variables, BodyVariableGraph graph,
@@ -198,7 +197,7 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     return selected.size() < totalVariables;
   }
 
-  private static Map<VariableSymbol, List<ParserRuleContext>> dependencies(FlowLayout layout,
+  static Map<VariableSymbol, List<ParserRuleContext>> dependencies(FlowLayout layout,
     FlowVariables variables, FlowInputs inputs) {
     Map<VariableSymbol, List<ParserRuleContext>> result = new IdentityHashMap<>();
     variables.changesByStatement().forEach((statement, changes) ->

@@ -1273,11 +1273,20 @@ public class ExpressionTypeInferencer {
     if (estimate instanceof MethodReturnTypeIndexer.ComputedReturnTypes && reusable) {
       rememberNeutralReturn(ctx, nested, guard, result, allowIndependent, revision, cellReads);
     }
+    maybeStoreDiagnosticNeutralReturn(method, nested, diagnosticMemo, types);
+    return types;
+  }
+
+  private void maybeStoreDiagnosticNeutralReturn(
+    MethodSymbol method,
+    InferenceContext nested,
+    @Nullable DiagnosticReturnMemo diagnosticMemo,
+    TypeSet types
+  ) {
     if (diagnosticMemo != null && canStoreDiagnosticIncompleteReturn(nested, diagnosticMemo.inputRevision())
       && !hasExternalCut(method, nested)) {
       diagnosticMemo.session().rememberIncompleteCellReturn(method, null, diagnosticMemo.inputRevision(), types);
     }
-    return types;
   }
 
   private static void rememberNeutralReturn(
@@ -1301,7 +1310,7 @@ public class ExpressionTypeInferencer {
     }
   }
 
-  private @Nullable TypeSet lookupDiagnosticIncompleteReturn(
+  private static @Nullable TypeSet lookupDiagnosticIncompleteReturn(
     MethodSymbol method,
     @Nullable ExecutionContext target,
     @Nullable DiagnosticReturnMemo diagnosticMemo,

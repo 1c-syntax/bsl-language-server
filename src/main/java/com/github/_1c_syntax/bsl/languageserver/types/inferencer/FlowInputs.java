@@ -215,6 +215,14 @@ record FlowInputs(
     return cellHooks.localTargetMemoKey();
   }
 
+  @Nullable Object unpublishedCellsScopeKey() {
+    if (cacheable) {
+      return null;
+    }
+    var supplier = localTargetMemoKey();
+    return supplier == null ? null : supplier.get();
+  }
+
   IntSupplier localTargetAbortStamp() {
     return cellHooks.localTargetAbortStamp();
   }

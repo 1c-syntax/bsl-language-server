@@ -55,7 +55,7 @@ final class BodyVariableGraph {
     BSLParser.CodeBlockContext body,
     FlowLayout layout,
     FlowVariables variables,
-    Map<VariableSymbol, List<ParserRuleContext>> statementsByVariable
+    FlowInputs inputs
   ) {
     this.tree = tree;
     this.body = body;
@@ -63,7 +63,7 @@ final class BodyVariableGraph {
     var visibleSet = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
     visibleSet.addAll(variables.visibleVariables());
     this.visible = visibleSet;
-    this.statementsByVariable = statementsByVariable;
+    this.statementsByVariable = CellWriterInputs.dependencies(layout, variables, inputs);
     resolvedByIndex = new AtomicReferenceArray<>(variables.variables().size());
   }
 

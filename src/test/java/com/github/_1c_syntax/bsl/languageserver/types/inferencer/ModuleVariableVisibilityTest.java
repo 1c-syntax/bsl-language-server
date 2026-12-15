@@ -1186,11 +1186,10 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
 
     Object indexerTarget = AopTestUtils.getUltimateTargetObject(indexer);
     var pending = (java.util.Collection<?>) ReflectionTestUtils.getField(indexerTarget, "pending");
-    assertThat(pending)
+    assertThat(pending).isNotNull();
+    assertThat(pending.contains(second))
       .as("externally cut helper must not be queued into deferred pending waves")
-      .isNotNull()
-      .extracting(Object.class::cast)
-      .doesNotContain(second);
+      .isFalse();
 
     var secondTypes = (TypeSet) ReflectionTestUtils.invokeMethod(
       target, "methodReturnType", second, InferenceContext.neutral(document));
