@@ -1525,7 +1525,7 @@ class MethodReturnTypeIndexerTest {
     for (var i = 0; i < 8; i++) {
       methods.add(method(doc, true));
     }
-    var sibling = methods.get(0);
+    var sibling = methods.getFirst();
     var caller = methods.get(1);
     var dependent = method(dependentDoc, true);
 
@@ -1573,19 +1573,19 @@ class MethodReturnTypeIndexerTest {
   void recomputeLoadingSkipsClearWhenDocumentWasClosedDuringLockHandoff() {
     var doc = document("file:///closed-during-handoff.bsl");
     var sourceDoc = document("file:///closed-during-handoff-source.bsl");
-    var sourceMethod = method(sourceDoc, true);
+    var upstreamMethod = method(sourceDoc, true);
     var methods = new ArrayList<MethodSymbol>();
     for (var i = 0; i < 8; i++) {
       var m = method(doc, true);
       methods.add(m);
-      indexer.computeIfAbsent(m, () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(sourceMethod), true));
+      indexer.computeIfAbsent(m, () -> new ComputedReturnTypes(TypeSet.EMPTY, Set.of(upstreamMethod), true));
     }
     when(doc.getSymbolTree().getMethods()).thenReturn(methods);
-    when(sourceDoc.getSymbolTree().getMethods()).thenReturn(List.of(sourceMethod));
+    when(sourceDoc.getSymbolTree().getMethods()).thenReturn(List.of(upstreamMethod));
 
     var serverContext = serverContextOf(doc, sourceDoc);
     var loading = trackLoading(serverContext, doc);
-    returns(sourceMethod, STRING);
+    returns(upstreamMethod, STRING);
     for (var i = 0; i < methods.size(); i++) {
       var closeHere = (i == 0);
       when(inferencer.computeReturnTypes(methods.get(i))).thenAnswer(invocation -> {

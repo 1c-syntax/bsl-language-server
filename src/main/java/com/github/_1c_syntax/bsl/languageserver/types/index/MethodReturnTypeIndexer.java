@@ -73,14 +73,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -601,7 +599,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
   private List<MethodSymbol> recomputeDocumentMethodsParallel(List<MethodSymbol> methods, int parallelism) {
     var before = methods.stream().map(symbolTypeIndex::getReturnTypes).toList();
-    new ParallelMethodDrain(methods).run(parallelism, true);
+    new ParallelMethodDrain(methods, this::recompute, resolveReturnTypesExecutor, MAX_PARALLEL_DRAIN_HELPERS)
+      .run(parallelism, true);
     var changed = new ArrayList<MethodSymbol>();
     for (var i = 0; i < methods.size(); i++) {
       if (!symbolTypeIndex.getReturnTypes(methods.get(i)).equals(before.get(i))) {
@@ -1595,7 +1594,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
             changed.add(uri);
           }
         }, resolveReturnTypesExecutor)
-        .whenComplete((ignored, error) -> {
+        .whenComplete((_, error) -> {
           var loadedHere = loaded.getNow(false);
           if (!shouldRetainHub(loadedHere, error, methods, changed.contains(uri)) || !retainHub(owner)) {
             release(owner, loadedHere);
@@ -1611,6 +1610,25 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         && maxDocumentsInMemory > HUB_RETENTION_MEMORY_FLOOR
         && methods.size() >= RETAINED_HUB_MIN_METHODS
         && changedDocument;
+    }
+
+    private boolean retainHub(DocumentContext documentContext) {
+      if (retainedHubs.contains(documentContext)) {
+        return true;
+      }
+      while (true) {
+        var current = retainedHubCount.get();
+        if (current >= MAX_RETAINED_HUBS) {
+          return false;
+        }
+        if (retainedHubCount.compareAndSet(current, current + 1)) {
+          if (retainedHubs.add(documentContext)) {
+            return true;
+          }
+          retainedHubCount.decrementAndGet();
+          return true;
+        }
+      }
     }
 
     /**
@@ -1845,25 +1863,6 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     }
   }
 
-  private boolean retainHub(DocumentContext documentContext) {
-    if (retainedHubs.contains(documentContext)) {
-      return true;
-    }
-    while (true) {
-      var current = retainedHubCount.get();
-      if (current >= MAX_RETAINED_HUBS) {
-        return false;
-      }
-      if (retainedHubCount.compareAndSet(current, current + 1)) {
-        if (retainedHubs.add(documentContext)) {
-          return true;
-        }
-        retainedHubCount.decrementAndGet();
-        return true;
-      }
-    }
-  }
-
   private void releaseRetainedHubs(ServerContext serverContext) {
     if (retainedHubs.isEmpty()) {
       retainedHubCount.set(0);
@@ -1934,119 +1933,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   private void recomputeEachParallel(List<MethodSymbol> methods) {
-    new ParallelMethodDrain(methods).run(ForkJoinPool.getCommonPoolParallelism(), false);
-  }
-
-  private final class ParallelMethodDrain {
-    private final List<MethodSymbol> methods;
-    private final AtomicInteger cursor = new AtomicInteger();
-    private final ReentrantLock lock = new ReentrantLock();
-    private final Condition helpersDone = lock.newCondition();
-    private final AtomicReference<@Nullable Throwable> helperFailure = new AtomicReference<>();
-    private int activeHelpers;
-    private boolean closed;
-
-    private ParallelMethodDrain(List<MethodSymbol> methods) {
-      this.methods = methods;
-    }
-
-    private void run(int parallelism, boolean useForkJoinStealing) {
-      var workerCount = Math.clamp((long) parallelism - 1, 1, Math.min(MAX_PARALLEL_DRAIN_HELPERS, methods.size() - 1));
-      var forked = submitHelpers(workerCount, useForkJoinStealing);
-      try {
-        drain();
-      } finally {
-        awaitHelpers(forked);
-      }
-      rethrowHelperFailure();
-    }
-
-    private List<ForkJoinTask<?>> submitHelpers(int workerCount, boolean useForkJoinStealing) {
-      if (useForkJoinStealing) {
-        var tasks = new ArrayList<ForkJoinTask<?>>(workerCount);
-        for (var i = 0; i < workerCount; i++) {
-          tasks.add(ForkJoinTask.adapt(this::runHelper).fork());
-        }
-        return tasks;
-      }
-      for (var i = 0; i < workerCount; i++) {
-        try {
-          resolveReturnTypesExecutor.execute(this::runHelper);
-        } catch (RejectedExecutionException busy) {
-          LOGGER.debug("Parallel return-type helper rejected by executor", busy);
-          break;
-        }
-      }
-      return List.of();
-    }
-
-    private void runHelper() {
-      lock.lock();
-      try {
-        if (closed) {
-          return;
-        }
-        activeHelpers++;
-      } finally {
-        lock.unlock();
-      }
-      try {
-        drain();
-      } catch (RuntimeException | Error t) {
-        helperFailure.compareAndSet(null, t);
-      } finally {
-        finishHelper();
-      }
-    }
-
-    private void finishHelper() {
-      lock.lock();
-      try {
-        activeHelpers--;
-        if (activeHelpers == 0 && closed) {
-          helpersDone.signalAll();
-        }
-      } finally {
-        lock.unlock();
-      }
-    }
-
-    private void drain() {
-      try (var scope = MemberLookupSession.openIfAbsent()) {
-        for (var index = cursor.getAndIncrement(); index < methods.size(); index = cursor.getAndIncrement()) {
-          if (Thread.currentThread().isInterrupted() || helperFailure.get() != null) {
-            break;
-          }
-          recompute(methods.get(index));
-        }
-      }
-    }
-
-    private void awaitHelpers(List<ForkJoinTask<?>> forked) {
-      lock.lock();
-      try {
-        closed = true;
-        while (activeHelpers > 0) {
-          helpersDone.awaitUninterruptibly();
-        }
-      } finally {
-        lock.unlock();
-      }
-      forked.forEach(task -> task.cancel(false));
-    }
-
-    private void rethrowHelperFailure() {
-      var failure = helperFailure.get();
-      if (failure instanceof RuntimeException runtime) {
-        throw runtime;
-      }
-      if (failure instanceof Error error) {
-        throw error;
-      }
-      if (failure != null) {
-        throw new IllegalStateException("Error recomputing return types", failure);
-      }
-    }
+    new ParallelMethodDrain(methods, this::recompute, resolveReturnTypesExecutor, MAX_PARALLEL_DRAIN_HELPERS)
+      .run(ForkJoinPool.getCommonPoolParallelism(), false);
   }
 
   /**
