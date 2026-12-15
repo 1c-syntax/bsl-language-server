@@ -1385,15 +1385,19 @@ public class TypeRegistry {
 
     var enName = template.bilingualName().en();
     var enPlaceholders = enName.isEmpty() ? List.<Placeholder>of() : ContextNames.placeholders(enName);
-    var enMatch = ruIndex >= 0 && ruIndex < enPlaceholders.size() ? enPlaceholders.get(ruIndex) : null;
+    var enMatch = (ruIndex >= 0 && ruIndex < enPlaceholders.size()) ? enPlaceholders.get(ruIndex) : null;
 
     for (var value : memberExpansions.get(ruMatch.name())) {
-      var newRu = ruName.substring(0, ruMatch.start()) + value + ruName.substring(ruMatch.end());
+      var newRu = substitutePlaceholder(ruName, ruMatch, value);
       var newEn = (enMatch != null && !enName.isEmpty())
-        ? enName.substring(0, enMatch.start()) + value + enName.substring(enMatch.end())
+        ? substitutePlaceholder(enName, enMatch, value)
         : enName;
       memberMetadataIndex.indexGeneratedName(BilingualString.of(newRu, newEn), template.kind(), metadata);
     }
+  }
+
+  private static String substitutePlaceholder(String name, Placeholder match, String value) {
+    return name.substring(0, match.start()) + value + name.substring(match.end());
   }
 
   /**

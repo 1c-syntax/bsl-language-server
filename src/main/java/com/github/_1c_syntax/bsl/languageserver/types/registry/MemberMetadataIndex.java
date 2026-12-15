@@ -288,7 +288,7 @@ public class MemberMetadataIndex {
     @Override
     public int compareTo(TargetKey other) {
       var byMinor = Integer.compare(minor, other.minor);
-      return byMinor != 0 ? byMinor : Integer.compare(version, other.version);
+      return byMinor == 0 ? Integer.compare(version, other.version) : byMinor;
     }
   }
 
