@@ -208,6 +208,49 @@ class VariableFlowPassTest {
     assertThat(totalEdges).isEqualTo(6);
   }
 
+  @Test
+  void vertexTraversalComparesAndFormatsArrayContents() {
+    var vertex = new BasicBlockVertex();
+    var edge = new CfgEdge(CfgEdgeType.DIRECT);
+    var first = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{0}},
+      0,
+      0
+    );
+    var same = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{0}},
+      0,
+      0
+    );
+    var differentPreds = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{1}},
+      0,
+      0
+    );
+    var differentExit = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{0}},
+      0,
+      1
+    );
+
+    assertThat(first)
+      .isEqualTo(same)
+      .hasSameHashCodeAs(same)
+      .isNotEqualTo(differentPreds)
+      .isNotEqualTo(differentExit)
+      .isNotEqualTo("other");
+    assertThat(first.toString())
+      .contains("VertexTraversal[", "entry=0", "exit=0", "predecessors=[[0]]");
+  }
+
   private VariableFlowPass pass(List<VariableSymbol> variables, FlowInputs inputs) {
     var indexes = new IdentityHashMap<VariableSymbol, Integer>();
     for (var i = 0; i < variables.size(); i++) {

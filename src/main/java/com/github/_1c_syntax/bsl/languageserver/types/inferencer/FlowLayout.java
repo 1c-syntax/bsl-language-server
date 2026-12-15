@@ -39,6 +39,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Collections;
 import java.util.Iterator;
@@ -111,6 +112,24 @@ final class FlowLayout {
   record VertexTraversal(List<CfgVertex> vertices, CfgEdge[][] incoming, int[][] predecessors, int entry, int exit) {
     VertexTraversal {
       vertices = List.copyOf(vertices);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof VertexTraversal that && entry == that.entry && exit == that.exit
+        && vertices.equals(that.vertices) && Arrays.deepEquals(incoming, that.incoming)
+        && Arrays.deepEquals(predecessors, that.predecessors);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(vertices, Arrays.deepHashCode(incoming), Arrays.deepHashCode(predecessors), entry, exit);
+    }
+
+    @Override
+    public String toString() {
+      return "VertexTraversal[vertices=" + vertices + ", incoming=" + Arrays.deepToString(incoming)
+        + ", predecessors=" + Arrays.deepToString(predecessors) + ", entry=" + entry + ", exit=" + exit + "]";
     }
   }
 
