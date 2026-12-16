@@ -338,6 +338,8 @@ val semanticTokensSnapshots by tasks.registering(Test::class) {
 
 tasks.check {
     dependsOn(tasks.jacocoTestReport)
+    // JMH-бенчмарки больше нигде в CI не компилируются: без этого их поломка остаётся незамеченной.
+    dependsOn(tasks.named("compileJmhJava"))
     mustRunAfter(tasks.generateDiagnosticDocs)
 }
 
