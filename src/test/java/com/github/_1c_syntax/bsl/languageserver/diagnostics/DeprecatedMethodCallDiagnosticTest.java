@@ -128,7 +128,7 @@ class DeprecatedMethodCallDiagnosticTest extends AbstractDiagnosticTest<Deprecat
 
       // then — подсвечено имя типа в «Новый Массив()», в сообщении есть замена.
       assertThat(diagnostics).hasSize(1);
-      assertThat(DiagnosticMessage.getStringValue(diagnostics.get(0).getMessage()))
+      assertThat(DiagnosticMessage.getStringValue(diagnostics.getFirst().getMessage()))
         .contains("Массив")
         .contains("ФиксированныйМассив");
     } finally {

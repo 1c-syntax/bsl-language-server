@@ -723,7 +723,7 @@ public class WorkspaceSymbolIndex extends AbstractDocumentLifecycleClearableInde
    * @return множество записей, присутствующих во всех множествах (по идентичности)
    */
   private static Set<Entry> intersect(List<Set<Entry>> perFragment, ScanProgress progress) {
-    var smallest = perFragment.get(0);
+    var smallest = perFragment.getFirst();
     for (var candidate : perFragment) {
       if (candidate.size() < smallest.size()) {
         smallest = candidate;

@@ -128,37 +128,46 @@ final class FlowLayout {
     var slots = new ArrayList<Slot>();
     Map<ParserRuleContext, Slot> byStatement = new IdentityHashMap<>();
     for (var vertex : graph.vertexSet()) {
-      if (vertex instanceof BasicBlockVertex block) {
-        for (var statement : block.statements()) {
-          addSlot(slots, byStatement, statement, statement.getStop(), vertex);
+      switch (vertex) {
+        case BasicBlockVertex block -> {
+          for (var statement : block.statements()) {
+            addSlot(slots, byStatement, statement, statement.getStop(), vertex);
+          }
         }
-      } else if (vertex instanceof ForeachLoopVertex loop) {
-        // Связывание «Для Каждого Х Из Коллекция» — тоже присваивание, но отдельным
-        // оператором в граф оно не попадает. Берём заголовок цикла, ограничивая его
-        // выражением коллекции: тело лежит дальше и должно остаться за отдельными
-        // операторами, иначе участки текста перестанут быть непересекающимися.
-        var header = loop.getLoopHeader();
-        addSlot(slots, byStatement, header, header.expression().getStop(), vertex);
-      } else if (vertex instanceof ForLoopVertex loop) {
-        // «Для Сч = 1 По Граница» — присваивание счётчика, тоже без отдельного оператора.
-        // Граница заголовка — выражение верхней границы, дальше начинается тело.
-        var header = loop.getLoopHeader();
-        var bounds = header.expression();
-        if (bounds.isEmpty()) {
-          // Без «Каждого» разбор относит заголовок к счётному циклу, границ (= … По …) нет.
-          addSlot(slots, byStatement, header, header.getStop(), vertex);
-        } else {
-          addSlot(slots, byStatement, header, bounds.get(bounds.size() - 1).getStop(), vertex);
+        case ForeachLoopVertex loop -> {
+          // Связывание «Для Каждого Х Из Коллекция» — тоже присваивание, но отдельным
+          // оператором в граф оно не попадает. Берём заголовок цикла, ограничивая его
+          // выражением коллекции: тело лежит дальше и должно остаться за отдельными
+          // операторами, иначе участки текста перестанут быть непересекающимися.
+          var header = loop.getLoopHeader();
+          addSlot(slots, byStatement, header, header.expression().getStop(), vertex);
         }
-      } else if (vertex instanceof ConditionalVertex conditional) {
-        // Само условие «Если …» отдельным оператором в граф не попадает, а обращения к
-        // переменным в нём — самое частое место, где спрашивают тип. Регистрируем выражение
-        // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
-        // условием (сужение применяется к рёбрам ветвления, то есть дальше).
-        addSlot(slots, byStatement, conditional.getExpression(), conditional.getExpression().getStop(), vertex);
-      } else if (vertex instanceof WhileLoopVertex loop) {
-        // Условие «Пока …» — то же самое.
-        addSlot(slots, byStatement, loop.getExpression(), loop.getExpression().getStop(), vertex);
+        case ForLoopVertex loop -> {
+          // «Для Сч = 1 По Граница» — присваивание счётчика, тоже без отдельного оператора.
+          // Граница заголовка — выражение верхней границы, дальше начинается тело.
+          var header = loop.getLoopHeader();
+          var bounds = header.expression();
+          if (bounds.isEmpty()) {
+            // Без «Каждого» разбор относит заголовок к счётному циклу, границ (= … По …) нет.
+            addSlot(slots, byStatement, header, header.getStop(), vertex);
+          } else {
+            addSlot(slots, byStatement, header, bounds.getLast().getStop(), vertex);
+          }
+        }
+        case ConditionalVertex conditional -> {
+          // Само условие «Если …» отдельным оператором в граф не попадает, а обращения к
+          // переменным в нём — самое частое место, где спрашивают тип. Регистрируем выражение
+          // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
+          // условием (сужение применяется к рёбрам ветвления, то есть дальше).
+          addSlot(slots, byStatement, conditional.getExpression(), conditional.getExpression().getStop(), vertex);
+        }
+        case WhileLoopVertex loop -> {
+          // Условие «Пока …» — то же самое.
+          addSlot(slots, byStatement, loop.getExpression(), loop.getExpression().getStop(), vertex);
+        }
+        case null, default -> {
+          // прочие вершины операторов не содержат
+        }
       }
     }
     // Операторы графа занимают непересекающиеся участки текста (составные операторы в

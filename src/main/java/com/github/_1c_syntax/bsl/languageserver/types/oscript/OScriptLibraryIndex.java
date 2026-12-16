@@ -187,7 +187,7 @@ public class OScriptLibraryIndex {
     if (entries == null || entries.isEmpty()) {
       return Optional.empty();
     }
-    return Optional.of(entries.get(0));
+    return Optional.of(entries.getFirst());
   }
 
   /** @return все записи о библиотечной регистрации .os-файла. */

@@ -250,7 +250,7 @@ class TypeRegistrySpecializationTest {
     assertThat(add.displayName(
       com.github._1c_syntax.bsl.languageserver.configuration.Language.RU)).isEqualTo("Добавить");
 
-    var param = add.signatures().get(0).parameters().get(0);
+    var param = add.signatures().getFirst().parameters().getFirst();
     assertThat(param.bilingualName().ru()).isEqualTo("Значение");
     assertThat(param.bilingualName().en()).isEqualTo("Value");
     assertThat(param.matches("Value")).isTrue();

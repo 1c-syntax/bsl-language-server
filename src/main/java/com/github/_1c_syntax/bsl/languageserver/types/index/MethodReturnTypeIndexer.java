@@ -838,7 +838,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   private boolean recomputeLoaded(URI uri) {
     var methods = methodsByUri.get(uri);
-    if (methods == null || methods.isEmpty() || !isReadable(methods.get(0))) {
+    if (methods == null || methods.isEmpty() || !isReadable(methods.getFirst())) {
       return false;
     }
     return recomputeEach(methods);
@@ -1002,7 +1002,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     List<MethodSymbol> methods
   ) {
     if (component.size() == 1) {
-      recomputeLoading(serverContext, byDocument.get(component.get(0)));
+      recomputeLoading(serverContext, byDocument.get(component.getFirst()));
       return;
     }
     withDocumentsLoaded(serverContext, component, () -> {
@@ -1515,7 +1515,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
     @Override
     CompletableFuture<Void> discard(int item) {
-      var owner = byDocument.get(component.get(item)).get(0).getOwner();
+      var owner = byDocument.get(component.get(item)).getFirst().getOwner();
       // Освобождение берёт замок документа, поэтому не выполняется под замком раздачи.
       // Запись остаётся до успеха: при отказе пула её подхватит releaseUnused.
       return preloads.get(item)
@@ -1531,7 +1531,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     CompletableFuture<Void> perform(int item) {
       var uri = component.get(item);
       var methods = byDocument.get(uri);
-      var owner = methods.get(0).getOwner();
+      var owner = methods.getFirst().getOwner();
       // Разбор впереди уже идёт — расчёт ждёт его, иначе документ разобрали бы дважды. Не начат —
       // документ разбирается тем же путём на своём месте: сбой такого разбора не валит оборот, а
       // повторяется на месте при расчёте.
@@ -1567,7 +1567,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           return;
         }
         nextCertain++;
-        preloads.put(item, preload(byDocument.get(component.get(item)).get(0).getOwner()));
+        preloads.put(item, preload(byDocument.get(component.get(item)).getFirst().getOwner()));
       }
     }
 
@@ -1584,7 +1584,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       }
       return CompletableFuture.allOf(unused.stream()
         .map(entry -> entry.getValue().thenAccept(loaded ->
-          release(byDocument.get(component.get(entry.getKey())).get(0).getOwner(), loaded)))
+          release(byDocument.get(component.get(entry.getKey())).getFirst().getOwner(), loaded)))
         .toArray(CompletableFuture[]::new));
     }
 
@@ -1724,7 +1724,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если хоть у одного метода набор типов изменился.
    */
   private boolean recomputeLoading(ServerContext serverContext, List<MethodSymbol> methods) {
-    var documentContext = methods.get(0).getOwner();
+    var documentContext = methods.getFirst().getOwner();
     var lock = serverContext.getDocumentLock(documentContext.getUri());
     lock.readLock().lock();
     try {

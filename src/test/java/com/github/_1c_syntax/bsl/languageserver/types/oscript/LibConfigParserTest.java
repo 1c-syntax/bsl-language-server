@@ -31,7 +31,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,7 +42,7 @@ class LibConfigParserTest extends AbstractServerContextAwareTest {
 
   @Test
   void parsesFixture() {
-    var libConfig = Paths.get("src/test/resources/oscript-libraries/mylib/lib.config")
+    var libConfig = Path.of("src/test/resources/oscript-libraries/mylib/lib.config")
       .toAbsolutePath().normalize();
 
     var result = parser.parse(libConfig);

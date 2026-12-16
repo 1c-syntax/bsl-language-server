@@ -98,7 +98,7 @@ class DeprecatedHttpConnectionMethodDiagnosticTest
     var diagnostics = diagnosticWithOwners(HTTP_CONNECTION).getDiagnostics(documentContext);
 
     assertThat(diagnostics).hasSize(1);
-    var diagnostic = diagnostics.get(0);
+    var diagnostic = diagnostics.getFirst();
     assertThat(DiagnosticMessage.getStringValue(diagnostic.getMessage())).contains(methodName);
     assertThat(diagnostic.getRange())
       .isEqualTo(Ranges.create(3, 15, 3, 15 + methodName.length()));

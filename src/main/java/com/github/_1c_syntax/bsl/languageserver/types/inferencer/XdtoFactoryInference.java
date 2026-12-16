@@ -115,7 +115,7 @@ public class XdtoFactoryInference {
     if (arguments.size() < ADDRESSING_ARGUMENTS) {
       return null;
     }
-    var namespaceUri = OpenDataObjectInference.stringLiteralOf(arguments.get(0));
+    var namespaceUri = OpenDataObjectInference.stringLiteralOf(arguments.getFirst());
     var typeName = OpenDataObjectInference.stringLiteralOf(arguments.get(1));
     if (namespaceUri == null || typeName == null) {
       return null;
@@ -144,7 +144,7 @@ public class XdtoFactoryInference {
     if (arguments.isEmpty()) {
       return null;
     }
-    var described = inferrer.apply(arguments.get(0)).allDescribedTypes();
+    var described = inferrer.apply(arguments.getFirst()).allDescribedTypes();
     return described.isEmpty() ? null : described;
   }
 }

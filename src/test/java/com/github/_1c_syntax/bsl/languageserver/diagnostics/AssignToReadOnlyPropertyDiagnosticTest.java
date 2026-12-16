@@ -138,7 +138,7 @@ class AssignToReadOnlyPropertyDiagnosticTest extends AbstractDiagnosticTest<Assi
       assertThat(diagnostics)
         .as("голое присваивание read-only реквизиту Ссылка объекта должно подсвечиваться")
         .hasSize(1);
-      assertThat(DiagnosticMessage.getStringValue(diagnostics.get(0).getMessage()))
+      assertThat(DiagnosticMessage.getStringValue(diagnostics.getFirst().getMessage()))
         .contains("Ссылка");
     } finally {
       context.removeDocument(documentContext.getUri());

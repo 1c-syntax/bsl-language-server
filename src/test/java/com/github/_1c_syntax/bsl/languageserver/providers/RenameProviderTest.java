@@ -364,7 +364,7 @@ class RenameProviderTest extends AbstractServerContextAwareTest {
       .hasSize(1)
       .allSatisfy(documentChange -> assertThat(documentChange.isLeft()).isTrue());
 
-    var textDocumentEdit = (TextDocumentEdit) workspaceEdit.getDocumentChanges().get(0).getLeft();
+    var textDocumentEdit = (TextDocumentEdit) workspaceEdit.getDocumentChanges().getFirst().getLeft();
     assertThat(textDocumentEdit.getTextDocument().getUri()).isEqualTo(documentContext.getUri().toString());
     assertThat(textDocumentEdit.getEdits())
       .hasSize(2)
@@ -393,7 +393,7 @@ class RenameProviderTest extends AbstractServerContextAwareTest {
     assertThat(workspaceEdit.getChangeAnnotations()).hasSize(1);
     var annotationId = workspaceEdit.getChangeAnnotations().keySet().iterator().next();
 
-    var textDocumentEdit = (TextDocumentEdit) workspaceEdit.getDocumentChanges().get(0).getLeft();
+    var textDocumentEdit = (TextDocumentEdit) workspaceEdit.getDocumentChanges().getFirst().getLeft();
     assertThat(textDocumentEdit.getEdits())
       .hasSize(2)
       .extracting(Either::getLeft)

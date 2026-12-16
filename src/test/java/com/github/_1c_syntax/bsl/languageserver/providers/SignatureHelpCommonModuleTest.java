@@ -67,7 +67,7 @@ class SignatureHelpCommonModuleTest extends AbstractServerContextAwareTest {
     assertThat(help.getSignatures())
       .as("ресивер-общий-модуль должен резолвиться → сигнатура метода модуля")
       .hasSize(1);
-    var signature = help.getSignatures().get(0);
+    var signature = help.getSignatures().getFirst();
     assertThat(signature.getLabel()).contains("ЗначениеВМассиве(");
     assertThat(signature.getParameters()).hasSize(1);
   }

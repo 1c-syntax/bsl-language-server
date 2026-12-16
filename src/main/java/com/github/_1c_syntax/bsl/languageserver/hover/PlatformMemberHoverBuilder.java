@@ -102,14 +102,14 @@ public class PlatformMemberHoverBuilder {
           chosenIndex = SignatureSelection.pickIndexByArity(descriptor.signatures(), callArgCount);
         }
         if (chosenIndex < 0) {
-          chosen = descriptor.signatures().get(0);
+          chosen = descriptor.signatures().getFirst();
           chosenIndex = 0;
           disclaim = true;
         } else {
           chosen = descriptor.signatures().get(chosenIndex);
         }
       } else {
-        chosen = descriptor.signatures().get(0);
+        chosen = descriptor.signatures().getFirst();
         chosenIndex = 0;
       }
     }
@@ -329,7 +329,7 @@ public class PlatformMemberHoverBuilder {
       return descriptor.returnType();
     }
     if (!descriptor.signatures().isEmpty()) {
-      var sig = descriptor.signatures().get(0);
+      var sig = descriptor.signatures().getFirst();
       if (sig.returnType() != null) {
         return sig.returnType();
       }

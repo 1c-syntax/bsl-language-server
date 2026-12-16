@@ -736,7 +736,7 @@ public class ReferenceIndexFiller {
       if (members == null || members.isEmpty()) {
         return null;
       }
-      var complexId = members.get(0).complexIdentifier();
+      var complexId = members.getFirst().complexIdentifier();
       if (complexId == null || !complexId.modifier().isEmpty()) {
         return null;
       }

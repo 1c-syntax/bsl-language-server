@@ -216,7 +216,7 @@ class MetadataCollectionSpecializerHelpersTest {
       MDOType.ACCUMULATION_REGISTER, "ОстаткиТоваров");
     var entries = MetadataChildrenExtractor.mdoReferenceNames(List.of(ref));
     assertThat(entries).hasSize(1);
-    var entry = entries.get(0);
+    var entry = entries.getFirst();
     assertThat(entry.name().ru()).isEqualTo("ОстаткиТоваров");
     assertThat(entry.returnTypeOverride())
       .contains("ОбъектМетаданных:")
@@ -235,7 +235,7 @@ class MetadataCollectionSpecializerHelpersTest {
       MDOType.UNKNOWN, "Безликая");
     var entries = MetadataChildrenExtractor.mdoReferenceNames(List.of(unknownRef));
     assertThat(entries).hasSize(1);
-    assertThat(entries.get(0).returnTypeOverride()).isNull();
+    assertThat(entries.getFirst().returnTypeOverride()).isNull();
   }
 
   @Test
@@ -261,8 +261,8 @@ class MetadataCollectionSpecializerHelpersTest {
     var ts = ObjectTabularSection.builder().name("Товары").build();
     var entries = MetadataChildrenExtractor.tabularSectionEntries(List.of(ts));
     assertThat(entries).hasSize(1);
-    assertThat(entries.get(0).name().ru()).isEqualTo("Товары");
-    assertThat(entries.get(0).child()).isSameAs(ts);
+    assertThat(entries.getFirst().name().ru()).isEqualTo("Товары");
+    assertThat(entries.getFirst().child()).isSameAs(ts);
   }
 
   // === materializeChildMember / withElementReturnType ===
@@ -524,8 +524,8 @@ class MetadataCollectionSpecializerHelpersTest {
       registry, baseRef, elementRef, java.util.List.of(docA, docBlank));
 
     assertThat(result).hasSize(1);
-    assertThat(result.get(0).name()).isEqualTo("ПродажиТоваров");
-    assertThat(result.get(0).returnType().qualifiedName())
+    assertThat(result.getFirst().name()).isEqualTo("ПродажиТоваров");
+    assertThat(result.getFirst().returnType().qualifiedName())
       .isEqualTo("ОбъектМетаданных: Документ.ПродажиТоваров");
   }
 
@@ -589,7 +589,7 @@ class MetadataCollectionSpecializerHelpersTest {
     var result = MetadataCollectionSpecializer.buildPerOwnerCollectionMembers(
       registry, baseRef, elementRef, children, "Покупатели");
     assertThat(result).hasSize(1);
-    assertThat(result.get(0).name()).isEqualTo("Контрагент");
+    assertThat(result.getFirst().name()).isEqualTo("Контрагент");
   }
 
   // === withElementReturnType (продолжение) ===
@@ -607,7 +607,7 @@ class MetadataCollectionSpecializerHelpersTest {
     var result = MetadataCollectionSpecializer.withElementReturnType(template, elementSet);
     assertThat(result.returnType().qualifiedName()).isEqualTo("ОбъектМетаданных: Документ");
     assertThat(result.signatures()).hasSize(1);
-    assertThat(result.signatures().get(0).returnType().qualifiedName())
+    assertThat(result.signatures().getFirst().returnType().qualifiedName())
       .isEqualTo("ОбъектМетаданных: Документ");
   }
 
@@ -629,7 +629,7 @@ class MetadataCollectionSpecializerHelpersTest {
     var result = MetadataCollectionSpecializer.withElementReturnType(template,
       TypeSet.of(new TypeRef(TypeKind.PLATFORM, "ОбъектМетаданных: Документ")));
 
-    assertThat(result.signatures().get(0).metadata()).isEqualTo(metadata);
+    assertThat(result.signatures().getFirst().metadata()).isEqualTo(metadata);
   }
 
   // === isElementReturningMethod ===

@@ -101,7 +101,7 @@ public class LoopStatementDocumentHighlightSupplier extends AbstractASTDocumentH
         return current;
       }
       var parent = current.getParent();
-      current = parent instanceof ParserRuleContext ? (ParserRuleContext) parent : null;
+      current = parent instanceof ParserRuleContext prc ? prc : null;
     }
     return null;
   }

@@ -67,7 +67,7 @@ class ModuleSymbolMarkupContentBuilderTest extends AbstractServerContextAwareTes
     assertThat(blocks).hasSizeGreaterThanOrEqualTo(2);
 
     // Сигнатура - для CommonModule показывается только имя модуля
-    assertThat(blocks.get(0)).contains("ОбщийМодуль.ПервыйОбщийМодуль");
+    assertThat(blocks.getFirst()).contains("ОбщийМодуль.ПервыйОбщийМодуль");
 
     // Местоположение - используется локализованный mdoRef
     assertThat(blocks.get(1)).contains("Доступность:");

@@ -90,7 +90,7 @@ class CognitiveComplexityInlayHintSupplierTest {
   void testCleanupOnDocumentClosed() {
     // given
     var documentContext = TestUtils.getDocumentContextFromFile(FILE_PATH);
-    var methodName = documentContext.getSymbolTree().getMethods().get(0).getName();
+    var methodName = documentContext.getSymbolTree().getMethods().getFirst().getName();
     var params = new InlayHintParams(
       TestUtils.getTextDocumentIdentifier(documentContext.getUri()),
       Ranges.create()

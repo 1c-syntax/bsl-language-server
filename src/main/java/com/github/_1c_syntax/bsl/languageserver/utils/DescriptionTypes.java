@@ -54,17 +54,14 @@ public class DescriptionTypes {
    * @return поток описаний типов.
    */
   public Stream<TypeDescription> typesOf(SourceDefinedSymbolDescription description) {
-    Stream<TypeDescription> topLevel;
-    if (description instanceof MethodDescription methodDescription) {
-      topLevel = Stream.concat(
+    Stream<TypeDescription> topLevel = switch (description) {
+      case MethodDescription methodDescription -> Stream.concat(
         methodDescription.getParameters().stream().flatMap(parameter -> parameter.types().stream()),
         methodDescription.getReturnedValue().stream()
       );
-    } else if (description instanceof VariableDescription variableDescription) {
-      topLevel = variableDescription.getTypes().stream();
-    } else {
-      topLevel = Stream.empty();
-    }
+      case VariableDescription variableDescription -> variableDescription.getTypes().stream();
+      case null, default -> Stream.empty();
+    };
     return topLevel.flatMap(DescriptionTypes::flatten);
   }
 

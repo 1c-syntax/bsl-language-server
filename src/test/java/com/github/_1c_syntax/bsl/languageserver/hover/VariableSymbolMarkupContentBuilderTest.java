@@ -68,7 +68,7 @@ class VariableSymbolMarkupContentBuilderTest extends AbstractServerContextAwareT
     var blocks = Arrays.asList(content.split("---\n?"));
 
     assertThat(blocks).hasSize(4);
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Перем ИмяБезОписания
       ```
@@ -103,7 +103,7 @@ class VariableSymbolMarkupContentBuilderTest extends AbstractServerContextAwareT
     var blocks = Arrays.asList(content.split("---\n?"));
 
     assertThat(blocks).hasSize(5);
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Перем Имя_ОписаниеСправаОднойСтрокой
       ```
@@ -143,7 +143,7 @@ class VariableSymbolMarkupContentBuilderTest extends AbstractServerContextAwareT
     var blocks = Arrays.asList(content.split("---\n?"));
 
     assertThat(blocks).hasSize(5);
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Перем Имя_ОписаниеСверхуДвеСтроки_Функция
       ```
@@ -185,7 +185,7 @@ class VariableSymbolMarkupContentBuilderTest extends AbstractServerContextAwareT
     var blocks = Arrays.asList(content.split("---\n?"));
 
     assertThat(blocks).hasSize(5);
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Перем Имя_ОписаниеСверхуТриСтрокиПоследняяПустая_Функция
       ```
@@ -227,7 +227,7 @@ class VariableSymbolMarkupContentBuilderTest extends AbstractServerContextAwareT
     var blocks = Arrays.asList(content.split("---\n?"));
 
     assertThat(blocks).hasSize(3);
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Перем ВалютаУчета
       ```

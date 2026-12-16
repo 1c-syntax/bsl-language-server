@@ -247,7 +247,7 @@ class McpToolsTest {
     var result = symbolTextTool.symbolText(FILE, "перваяфункция", null, null, null);
 
     assertThat(result.matchesCount()).isEqualTo(1);
-    var match = result.matches().get(0);
+    var match = result.matches().getFirst();
     assertThat(match.name()).isEqualTo("ПерваяФункция");
     assertThat(match.kind()).isEqualTo("Method");
     assertThat(match.scope()).isEqualTo("$module");
@@ -473,7 +473,7 @@ class McpToolsTest {
 
   @Test
   void fileAcceptsUriReturnedByDefinition() {
-    var definition = definitionTool.definition(FILE, CALL_LINE, CALL_CHARACTER).definitions().get(0);
+    var definition = definitionTool.definition(FILE, CALL_LINE, CALL_CHARACTER).definitions().getFirst();
 
     var symbols = documentSymbolsTool.documentSymbols(definition.uri());
 
@@ -500,7 +500,7 @@ class McpToolsTest {
     var result = definitionTool.definition(FILE, CALL_LINE, CALL_CHARACTER);
 
     assertThat(result.definitions()).isNotEmpty();
-    assertThat(result.definitions().get(0).selectionRange().startLine()).isEqualTo(DECLARATION_LINE);
+    assertThat(result.definitions().getFirst().selectionRange().startLine()).isEqualTo(DECLARATION_LINE);
   }
 
   @Test
@@ -569,7 +569,7 @@ class McpToolsTest {
     var result = typeInfoTool.typeInfo("Массив", FileType.BSL, WORKSPACE_FOLDER, null);
 
     assertThat(result.constructors()).isNotEmpty();
-    assertThat(result.constructors().get(0).parameters()).isNotNull();
+    assertThat(result.constructors().getFirst().parameters()).isNotNull();
   }
 
   @Test
@@ -682,7 +682,7 @@ class McpToolsTest {
       FileType.BSL, WORKSPACE_FOLDER, "Сообщить", List.of(GlobalMemberCategory.FUNCTION), null);
 
     assertThat(result.functions()).isNotEmpty();
-    assertThat(result.functions().get(0).name()).isEqualTo("Сообщить");
+    assertThat(result.functions().getFirst().name()).isEqualTo("Сообщить");
   }
 
   @Test

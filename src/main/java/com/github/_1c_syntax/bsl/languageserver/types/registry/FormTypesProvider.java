@@ -582,7 +582,7 @@ public class FormTypesProvider {
   private static SignatureDescriptor withFirstParameter(SignatureDescriptor signature,
                                                         ParameterDescriptor first) {
     var parameters = signature.parameters();
-    if (!parameters.isEmpty() && parameters.get(0).bilingualName().equals(first.bilingualName())) {
+    if (!parameters.isEmpty() && parameters.getFirst().bilingualName().equals(first.bilingualName())) {
       return signature;
     }
     var shifted = new ArrayList<ParameterDescriptor>(parameters.size() + 1);

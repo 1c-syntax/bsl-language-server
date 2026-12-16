@@ -115,7 +115,7 @@ public class MembersCacheLookup {
       typeRegistry.getMembers(ref, FileType.BSL);
     }
 
-    hotRef = refs.get(0);
+    hotRef = refs.getFirst();
     hotKey = new Key(hotRef, FileType.BSL);
     // приводим модельную запись к тому же состоянию, что и после инвалидации
     cache.put(hotKey, new Cached(0L, generation.getOrDefault(hotKey, 0L), cache.get(hotKey).members()));

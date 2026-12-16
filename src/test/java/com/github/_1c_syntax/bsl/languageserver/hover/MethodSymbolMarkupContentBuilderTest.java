@@ -65,7 +65,7 @@ class MethodSymbolMarkupContentBuilderTest extends AbstractServerContextAwareTes
     var blocks = Arrays.asList(content.split("---\n?"));
 
     assertThat(blocks).hasSize(5);
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Функция ИмяФункции(Знач П1: Дата | Число, П2: Число? = -10, П2_5, Знач П3: Структура? = "", П4: Массив | СписокЗначений, ПДата: ОбщийМодуль.СуперМетод? = '20100101', ПДатаВремя? = '20110101121212', П6? = Ложь, П7? = Истина, П8? = Неопределено, П9? = NULL) Экспорт: Строка | Структура
       ```
@@ -134,7 +134,7 @@ class MethodSymbolMarkupContentBuilderTest extends AbstractServerContextAwareTes
 
     // В этой фикстуре нет доступности типа менеджера из СП; контексты не предполагаются.
     assertThat(blocks).hasSize(2);
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Процедура ТестЭкспортная() Экспорт
       ```
@@ -160,7 +160,7 @@ class MethodSymbolMarkupContentBuilderTest extends AbstractServerContextAwareTes
 
     assertThat(blocks).hasSize(5);
     assertThat(blocks.getLast()).contains("**Контексты компиляции:**");
-    assertThat(blocks.get(0)).isEqualTo("""
+    assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
       Процедура УстаревшаяПроцедура() Экспорт
       ```

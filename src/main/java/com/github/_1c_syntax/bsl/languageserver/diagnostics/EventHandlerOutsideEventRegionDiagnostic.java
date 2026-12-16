@@ -165,7 +165,7 @@ public class EventHandlerOutsideEventRegionDiagnostic extends AbstractDiagnostic
     // а разные роли дают разные области — их правки не смешиваются.
     var language = documentContext.getScriptVariantLanguage();
     var targetRegion = EventHandlerTargetRegion
-      .orFallback(expectedRegion(methods.get(0), documentContext)).forLanguage(language);
+      .orFallback(expectedRegion(methods.getFirst(), documentContext)).forLanguage(language);
     var existingRegion = findRegionByName(documentContext, targetRegion);
     if (existingRegion.isPresent()) {
       var insertPos = positionBeforeEndRegion(existingRegion.get());
@@ -292,7 +292,7 @@ public class EventHandlerOutsideEventRegionDiagnostic extends AbstractDiagnostic
     if (topRegions.isEmpty()) {
       return new Position(0, 0);
     }
-    var last = topRegions.get(topRegions.size() - 1);
+    var last = topRegions.getLast();
     return new Position(last.getEndRange().getEnd().getLine() + 1, 0);
   }
 }

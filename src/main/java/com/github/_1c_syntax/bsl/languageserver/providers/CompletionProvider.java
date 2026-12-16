@@ -962,7 +962,7 @@ public final class CompletionProvider {
                                                    @Nullable TypeRef ownerTypeRef) {
     var item = new CompletionItem(displayName);
     item.setKind(CompletionItemKind.Event);
-    var signature = contract.signatures().isEmpty() ? SignatureDescriptor.EMPTY : contract.signatures().get(0);
+    var signature = contract.signatures().isEmpty() ? SignatureDescriptor.EMPTY : contract.signatures().getFirst();
     applyDetail(item, formatParameterList(signature, scriptVariant), "");
     // Документацию (описание события + параметры) откладываем в completionItem/resolve, если
     // клиент это поддерживает, — как остальные пути completion в этом файле.
@@ -1372,7 +1372,7 @@ public final class CompletionProvider {
         // Несколько перегрузок конструктора → консервативно оставляем курсор между скобок:
         // первый вариант может быть беспараметровым, а следующий — принимать аргументы
         // (например, Новый HTTPЗапрос() и (Адрес, Заголовки)).
-        ctorHasParameters = ctors.size() > 1 || !ctors.get(0).parameters().isEmpty();
+        ctorHasParameters = ctors.size() > 1 || !ctors.getFirst().parameters().isEmpty();
         applyConstructorDetail(item, ctors, scriptVariant);
       }
       var desc = typeService.getDescription(ref, scriptVariant, fileType);
@@ -1402,7 +1402,7 @@ public final class CompletionProvider {
       applyDetail(item, formatSignaturesCount(constructors.size(), scriptVariant), "");
       return;
     }
-    applyDetail(item, formatParameterList(constructors.get(0), scriptVariant), "");
+    applyDetail(item, formatParameterList(constructors.getFirst(), scriptVariant), "");
   }
 
   private void applyCallableInsertText(CompletionItem item, String name, boolean hasParameters) {
@@ -1430,7 +1430,7 @@ public final class CompletionProvider {
     if (signatures.size() != 1) {
       return true;
     }
-    return !signatures.get(0).parameters().isEmpty();
+    return !signatures.getFirst().parameters().isEmpty();
   }
 
   /**
@@ -1456,7 +1456,7 @@ public final class CompletionProvider {
     if (signatures.isEmpty()) {
       return;
     }
-    var signature = signatures.get(0);
+    var signature = signatures.getFirst();
     var paramList = formatParameterList(signature, scriptVariant);
     var returnTypeName = formatTypeName(signature.returnType(), scriptVariant);
     applyDetail(item, paramList, returnTypeName);

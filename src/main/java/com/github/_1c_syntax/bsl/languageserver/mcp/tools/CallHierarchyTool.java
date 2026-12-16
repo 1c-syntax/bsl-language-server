@@ -103,7 +103,7 @@ public class CallHierarchyTool {
         return new Result(null, List.of(), List.of());
       }
 
-      var item = items.get(0);
+      var item = items.getFirst();
       // Вызовы считаются по документу, где объявлен элемент, как в LSP-запросах callHierarchy/*Calls:
       // по позиции на месте вызова элемент может оказаться методом другого модуля.
       var itemDocument = documentContext.getServerContext().getDocumentUnsafe(item.getUri());

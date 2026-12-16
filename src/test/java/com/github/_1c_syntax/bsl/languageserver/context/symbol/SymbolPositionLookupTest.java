@@ -69,7 +69,7 @@ class SymbolPositionLookupTest extends AbstractServerContextAwareTest {
     var orderedModule = ModuleSymbol.builder().name("Тест").range(Ranges.create(0, 0, 25, 0))
       .selectionRange(Ranges.create()).children(List.copyOf(children)).build();
     assertPositions(new SymbolTree(orderedModule), java.util.Collections.nCopies(26, "        "));
-    children.add(0, symbol("Область", Ranges.create(0, 0, 20, 0), SymbolKind.Namespace));
+    children.addFirst(symbol("Область", Ranges.create(0, 0, 20, 0), SymbolKind.Namespace));
     children.add(2, symbol("Пустой", Ranges.create(1, 2, 1, 2), SymbolKind.Variable));
     children.add(3, symbol("Обратный", Ranges.create(3, 4, 2, 0), SymbolKind.Variable));
     var module = ModuleSymbol.builder().name("Тест").range(Ranges.create(0, 0, 25, 0))

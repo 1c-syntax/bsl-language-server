@@ -111,7 +111,7 @@ class SymbolProviderStreamingTest {
     var captor = ArgumentCaptor.forClass(ProgressParams.class);
     verify(client, atLeastOnce()).notifyProgress(captor.capture());
     var chunks = captor.getAllValues();
-    assertThat(symbolNames(chunks.get(0))).containsExactly("ПровестиДокумент");
+    assertThat(symbolNames(chunks.getFirst())).containsExactly("ПровестиДокумент");
     assertThat(indexOfChunkWith(chunks, "КонецМенюДокумент")).isPositive();
 
     // then — searchFuzzyTail вызван с быстрыми записями в качестве exclude

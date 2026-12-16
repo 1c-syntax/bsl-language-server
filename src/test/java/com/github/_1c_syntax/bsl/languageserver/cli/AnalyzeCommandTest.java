@@ -37,7 +37,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -255,7 +254,7 @@ class AnalyzeCommandTest {
       return Path.of("src/test/resources/.bsl-language-server-exclude-paths.json").toAbsolutePath().toString();
     }
     try {
-      return Paths.get(resource.toURI()).toString();
+      return Path.of(resource.toURI()).toString();
     } catch (URISyntaxException e) {
       throw new IllegalStateException(e);
     }

@@ -108,7 +108,7 @@ public class CommonModuleByNameInference {
     if (arguments.isEmpty()) {
       return null;
     }
-    var moduleName = OpenDataObjectInference.stringLiteralOf(arguments.get(0));
+    var moduleName = OpenDataObjectInference.stringLiteralOf(arguments.getFirst());
     if (moduleName == null || moduleName.isBlank()) {
       return null;
     }

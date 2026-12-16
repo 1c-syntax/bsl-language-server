@@ -138,7 +138,7 @@ public class EventContractFormatter {
     if (eventContract.signatures().isEmpty()) {
       return "";
     }
-    var parameters = eventContract.signatures().get(0).parameters();
+    var parameters = eventContract.signatures().getFirst().parameters();
     if (parameters.isEmpty()) {
       return "";
     }
@@ -273,7 +273,7 @@ public class EventContractFormatter {
     if (contract.signatures().isEmpty()) {
       return Optional.empty();
     }
-    var params = contract.signatures().get(0).parameters();
+    var params = contract.signatures().getFirst().parameters();
     if (params.isEmpty()) {
       return Optional.empty();
     }

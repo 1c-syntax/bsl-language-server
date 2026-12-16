@@ -47,7 +47,7 @@ class FieldsFromJoinsWithoutIsNullDiagnosticTest extends AbstractDiagnosticTest<
     assertThat(diagnostics).hasSize(9);
 
     checkContent(
-      diagnostics.get(0),
+      diagnostics.getFirst(),
       Ranges.create(6, 5, 7, 44),
       Ranges.create(4, 13, 4, 30)
     );

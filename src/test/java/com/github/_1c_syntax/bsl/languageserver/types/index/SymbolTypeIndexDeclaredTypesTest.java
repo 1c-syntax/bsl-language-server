@@ -89,7 +89,7 @@ class SymbolTypeIndexDeclaredTypesTest {
   void inferredResetPreservesDeclarationsAndTracksLaterWrites() {
     knownToRegistry(true);
     index.handleEvent(new DocumentContextContentChangedEvent(documentContext));
-    var method = documentContext.getSymbolTree().getMethods().get(0);
+    var method = documentContext.getSymbolTree().getMethods().getFirst();
     var inferred = TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Строка"));
     index.putReturnTypes(method, inferred);
 
@@ -245,7 +245,7 @@ class SymbolTypeIndexDeclaredTypesTest {
   }
 
   private TypeSet declaredTypeOfFirstMethod() {
-    return index.getDeclaredReturnTypes(documentContext.getSymbolTree().getMethods().get(0));
+    return index.getDeclaredReturnTypes(documentContext.getSymbolTree().getMethods().getFirst());
   }
 
   private ServerContext serverContextWithDocument() {

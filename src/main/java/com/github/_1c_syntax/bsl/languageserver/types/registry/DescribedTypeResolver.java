@@ -80,7 +80,7 @@ public class DescribedTypeResolver {
     if (returnedValue.isEmpty()) {
       return TypeRef.UNKNOWN;
     }
-    return headName(returnedValue.get(0).name());
+    return headName(returnedValue.getFirst().name());
   }
 
   /**
