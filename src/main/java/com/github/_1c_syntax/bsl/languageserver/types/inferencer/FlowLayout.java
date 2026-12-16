@@ -176,15 +176,6 @@ final class FlowLayout {
   }
 
   /**
-   * Добавить оператор в раскладку.
-   *
-   * @param slots       накапливаемый список.
-   * @param byStatement карта «оператор → слот».
-   * @param statement   узел оператора.
-   * @param stopToken   последний токен, входящий в границы; {@code null} — начало оператора.
-   * @param vertex      вершина, которой принадлежит оператор.
-   */
-  /**
    * Конец заголовка счётного цикла: выражение верхней границы, дальше начинается тело.
    * Без «Каждого» разбор относит заголовок к счётному циклу и без границ (= … По …) —
    * тогда концом служит сам заголовок.
@@ -197,6 +188,15 @@ final class FlowLayout {
     return bounds.isEmpty() ? header.getStop() : bounds.getLast().getStop();
   }
 
+  /**
+   * Добавить оператор в раскладку.
+   *
+   * @param slots       накапливаемый список.
+   * @param byStatement карта «оператор → слот».
+   * @param statement   узел оператора.
+   * @param stopToken   последний токен, входящий в границы; {@code null} — начало оператора.
+   * @param vertex      вершина, которой принадлежит оператор.
+   */
   private static void addSlot(
     List<Slot> slots,
     Map<ParserRuleContext, Slot> byStatement,
