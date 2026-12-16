@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796092262497,
+  "lastUpdate": 1797439896517,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48205,6 +48205,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 6.633616523738467",
             "extra": "mean: 126.87479559580485 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8aeb073684deb9658dd04713bacf50accc38a999",
+          "message": "Merge pull request #5092 from 1c-syntax/dependabot/gradle/com.gorylenko.gradle-git-properties-4.0.2\n\nchore(deps): bump com.gorylenko.gradle-git-properties from 4.0.1 to 4.0.2",
+          "timestamp": "2026-12-16T17:32:56+01:00",
+          "tree_id": "eb5e896cf832b5e4bdecaaef70d155492f50bdc1",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/8aeb073684deb9658dd04713bacf50accc38a999"
+        },
+        "date": 1797439893823,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 158.5009601910909,
+            "unit": "sec",
+            "range": "stddev: 5.501097374306925",
+            "extra": "mean: 158.5009601910909 sec\nrounds: 3"
           }
         ]
       }
