@@ -24,8 +24,7 @@ def build_image(base_dir, image_prefix, executable_file):
     cmd_args.append('app-image')
     cmd_args.append('--java-options')
     cmd_args.append('-Xmx4g')
-    # The image is built with JDK 25 (release.yml), where compact object headers are
-    # a product feature; JDK 21 does not know this flag.
+    # Compact object headers are a product feature since JDK 25, the minimum runtime.
     cmd_args.append('--java-options')
     cmd_args.append('-XX:+UseCompactObjectHeaders')
 

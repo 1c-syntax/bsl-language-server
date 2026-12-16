@@ -62,7 +62,7 @@ jobs:
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
-          java-version: 21
+          java-version: 25
           distribution: corretto
           cache: gradle
       - name: Render snapshots
