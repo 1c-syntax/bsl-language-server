@@ -88,7 +88,7 @@ public class MembersCacheLookup {
 
   @Setup(Level.Trial)
   public void setup() {
-    typeRegistry = new TypeRegistry(List.of(), new MemberMetadataIndex());
+    typeRegistry = new TypeRegistry(List.of(), new MemberMetadataIndex(), new DefinedTypesIndex());
     cache = new ConcurrentHashMap<>();
     generation = new ConcurrentHashMap<>();
 
