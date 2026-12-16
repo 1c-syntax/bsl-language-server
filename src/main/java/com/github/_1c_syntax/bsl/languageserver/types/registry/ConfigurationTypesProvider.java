@@ -255,7 +255,7 @@ public class ConfigurationTypesProvider {
     // Прогрев платформенных generic-типов запускаем параллельно чтению конфигурации
     // (независимые источники) на выделенном executor'е — не на общем ForkJoinPool.
     var platformTypesWarmup = CompletableFuture.runAsync(() -> {
-      try (var ignored = WorkspaceContextHolder.forUri(workspaceUri)) {
+      try (var _ = WorkspaceContextHolder.forUri(workspaceUri)) {
         typeRegistry.ensureInitialized();
       }
     }, platformTypesWarmupExecutor).exceptionally((Throwable e) -> {

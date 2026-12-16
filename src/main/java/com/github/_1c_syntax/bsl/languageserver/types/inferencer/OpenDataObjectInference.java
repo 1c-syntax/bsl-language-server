@@ -650,7 +650,7 @@ public class OpenDataObjectInference {
   private static BSLParser.@Nullable FileContext safeGetAst(DocumentContext owner) {
     try {
       return owner.getAst();
-    } catch (DocumentContentUnavailableException e) {
+    } catch (DocumentContentUnavailableException _) {
       return null;
     }
   }

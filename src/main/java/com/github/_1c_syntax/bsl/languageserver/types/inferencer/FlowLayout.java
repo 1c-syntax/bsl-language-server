@@ -142,29 +142,18 @@ final class FlowLayout {
           var header = loop.getLoopHeader();
           addSlot(slots, byStatement, header, header.expression().getStop(), vertex);
         }
-        case ForLoopVertex loop -> {
-          // «Для Сч = 1 По Граница» — присваивание счётчика, тоже без отдельного оператора.
-          // Граница заголовка — выражение верхней границы, дальше начинается тело.
-          var header = loop.getLoopHeader();
-          var bounds = header.expression();
-          if (bounds.isEmpty()) {
-            // Без «Каждого» разбор относит заголовок к счётному циклу, границ (= … По …) нет.
-            addSlot(slots, byStatement, header, header.getStop(), vertex);
-          } else {
-            addSlot(slots, byStatement, header, bounds.getLast().getStop(), vertex);
-          }
-        }
-        case ConditionalVertex conditional -> {
-          // Само условие «Если …» отдельным оператором в граф не попадает, а обращения к
-          // переменным в нём — самое частое место, где спрашивают тип. Регистрируем выражение
-          // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
-          // условием (сужение применяется к рёбрам ветвления, то есть дальше).
+        // «Для Сч = 1 По Граница» — присваивание счётчика, тоже без отдельного оператора.
+        case ForLoopVertex loop ->
+          addSlot(slots, byStatement, loop.getLoopHeader(), forLoopHeaderStop(loop.getLoopHeader()), vertex);
+        // Само условие «Если …» отдельным оператором в граф не попадает, а обращения к
+        // переменным в нём — самое частое место, где спрашивают тип. Регистрируем выражение
+        // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
+        // условием (сужение применяется к рёбрам ветвления, то есть дальше).
+        case ConditionalVertex conditional ->
           addSlot(slots, byStatement, conditional.getExpression(), conditional.getExpression().getStop(), vertex);
-        }
-        case WhileLoopVertex loop -> {
-          // Условие «Пока …» — то же самое.
+        // Условие «Пока …» — то же самое.
+        case WhileLoopVertex loop ->
           addSlot(slots, byStatement, loop.getExpression(), loop.getExpression().getStop(), vertex);
-        }
         case null, default -> {
           // прочие вершины операторов не содержат
         }
@@ -195,6 +184,19 @@ final class FlowLayout {
    * @param stopToken   последний токен, входящий в границы; {@code null} — начало оператора.
    * @param vertex      вершина, которой принадлежит оператор.
    */
+  /**
+   * Конец заголовка счётного цикла: выражение верхней границы, дальше начинается тело.
+   * Без «Каждого» разбор относит заголовок к счётному циклу и без границ (= … По …) —
+   * тогда концом служит сам заголовок.
+   *
+   * @param header заголовок счётного цикла.
+   * @return последний токен заголовка.
+   */
+  private static @Nullable Token forLoopHeaderStop(BSLParser.ForStatementContext header) {
+    var bounds = header.expression();
+    return bounds.isEmpty() ? header.getStop() : bounds.getLast().getStop();
+  }
+
   private static void addSlot(
     List<Slot> slots,
     Map<ParserRuleContext, Slot> byStatement,

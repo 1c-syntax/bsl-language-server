@@ -66,7 +66,7 @@ class DocumentDependenciesTest {
     var order = DocumentDependencies.of(edges.keySet(), uri -> edges.getOrDefault(uri, List.of()));
 
     // when
-    var components = order.components().stream().map(component -> component.getFirst()).toList();
+    var components = order.components().stream().map(List::getFirst).toList();
 
     // then: сначала то, от чего зависят.
     assertThat(components).containsExactly(THIRD, SECOND, FIRST);
@@ -127,7 +127,7 @@ class DocumentDependenciesTest {
     var order = DocumentDependencies.of(edges.keySet(), uri -> edges.getOrDefault(uri, List.of()));
 
     // when
-    var components = order.components().stream().map(component -> component.getFirst()).toList();
+    var components = order.components().stream().map(List::getFirst).toList();
 
     // then: порядок обычный, повтор ничего не ломает.
     assertThat(components).containsExactly(SECOND, FIRST);

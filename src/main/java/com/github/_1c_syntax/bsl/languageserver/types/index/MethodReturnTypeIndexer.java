@@ -538,7 +538,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return методы, у которых набор типов изменился.
    */
   private List<MethodSymbol> recomputeDocument(DocumentContext documentContext) {
-    try (var scope = MemberLookupSession.openIfAbsent()) {
+    try (var _ = MemberLookupSession.openIfAbsent()) {
       var changed = new ArrayList<MethodSymbol>();
       var methods = new ArrayList<MethodSymbol>();
       for (var method : documentContext.getSymbolTree().getMethods()) {
@@ -623,7 +623,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       while ((generation = configurationGeneration()) == ConfigurationGeneration.RESETTING) {
         try {
           publication.changed.await();
-        } catch (InterruptedException exception) {
+        } catch (InterruptedException _) {
           Thread.currentThread().interrupt();
           return null;
         }
@@ -1597,7 +1597,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
             LOGGER.warn("Can't preload document {}", documentContext.getUri(), e);
             return false;
           });
-      } catch (RejectedExecutionException e) {
+      } catch (RejectedExecutionException _) {
         return CompletableFuture.completedFuture(false);
       }
     }

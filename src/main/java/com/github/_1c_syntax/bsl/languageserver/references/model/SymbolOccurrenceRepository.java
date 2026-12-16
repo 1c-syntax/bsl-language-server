@@ -168,11 +168,14 @@ public class SymbolOccurrenceRepository {
       return insert(current, occurrences.iterator().next());
     }
     var added = occurrences.stream().distinct().sorted().toArray(SymbolOccurrence[]::new);
-    SymbolOccurrence[] base = switch (current) {
-      case null -> EMPTY;
-      case SymbolOccurrence single -> new SymbolOccurrence[]{single};
-      default -> (SymbolOccurrence[]) current;
-    };
+    SymbolOccurrence[] base;
+    if (current == null) {
+      base = EMPTY;
+    } else if (current instanceof SymbolOccurrence single) {
+      base = new SymbolOccurrence[]{single};
+    } else {
+      base = (SymbolOccurrence[]) current;
+    }
     var merged = mergeSorted(base, added);
     return merged.length == 1 ? merged[0] : merged;
   }

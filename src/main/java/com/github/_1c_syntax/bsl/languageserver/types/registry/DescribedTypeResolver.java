@@ -30,7 +30,7 @@ import com.github._1c_syntax.bsl.parser.description.TypeDescription;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
+import java.util.SequencedCollection;
 import java.util.regex.Pattern;
 
 /**
@@ -76,7 +76,7 @@ public class DescribedTypeResolver {
    * @return тип по имени первой записи; {@link TypeRef#UNKNOWN}, если записей нет
    *     либо имя не резолвится.
    */
-  public TypeRef returnType(List<TypeDescription> returnedValue) {
+  public TypeRef returnType(SequencedCollection<TypeDescription> returnedValue) {
     if (returnedValue.isEmpty()) {
       return TypeRef.UNKNOWN;
     }

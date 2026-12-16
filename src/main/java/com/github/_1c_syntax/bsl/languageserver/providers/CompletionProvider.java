@@ -657,7 +657,7 @@ public final class CompletionProvider {
         return null;
       }
       return new DotCompletionInfo(line.substring(i, col));
-    } catch (Exception e) {
+    } catch (Exception _) {
       return null;
     }
   }
@@ -1126,7 +1126,7 @@ public final class CompletionProvider {
       }
       var prefix = line.substring(start, col);
       return new LineInfo(line, col, prefix);
-    } catch (Exception e) {
+    } catch (Exception _) {
       return null;
     }
   }
@@ -1152,7 +1152,7 @@ public final class CompletionProvider {
         i--;
       }
       return i > 0 && line.charAt(i - 1) == '.';
-    } catch (Exception e) {
+    } catch (Exception _) {
       return false;
     }
   }

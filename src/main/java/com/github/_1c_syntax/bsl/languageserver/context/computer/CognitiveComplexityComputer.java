@@ -320,7 +320,9 @@ public class CognitiveComplexityComputer
       switch (tree) {
         case BSLParser.MemberContext memberContext -> flattenMember(result, memberContext);
         case BSLParser.OperationContext operationContext -> flattenOperation(result, operationContext);
-        case null, default -> {}
+        case null, default -> {
+          // прочие дочерние узлы токенов не дают
+        }
       }
     }
 
