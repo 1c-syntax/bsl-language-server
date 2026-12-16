@@ -124,7 +124,7 @@ final class QueryFieldChain {
     }
     var refs = new ArrayList<TypeRef>();
     matched.forEach(member -> refs.addAll(member.returnTypes().refs()));
-    return new Chain(matched.get(0).bilingualName(), refs.isEmpty() ? TypeSet.EMPTY : TypeSet.of(refs));
+    return new Chain(matched.getFirst().bilingualName(), refs.isEmpty() ? TypeSet.EMPTY : TypeSet.of(refs));
   }
 
   /**

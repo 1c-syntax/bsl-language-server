@@ -139,7 +139,7 @@ class FormatProviderTest {
 
     // then: по одной правке на каждый диапазон, и каждый отформатирован независимо
     assertThat(textEdits).hasSize(2);
-    assertThat(textEdits.get(0).getNewText()).isEqualTo(expectedFirstRange);
+    assertThat(textEdits.getFirst().getNewText()).isEqualTo(expectedFirstRange);
     assertThat(textEdits.get(1).getNewText()).isEqualTo(expectedSecondRange);
   }
 

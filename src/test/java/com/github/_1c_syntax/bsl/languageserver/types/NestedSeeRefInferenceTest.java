@@ -102,7 +102,7 @@ class NestedSeeRefInferenceTest extends AbstractServerContextAwareTest {
     var paramTypes = typeService.getParameterTypes(method("ОбработатьОшибки"));
 
     assertThat(paramTypes).hasSize(1);
-    var inputErrors = paramTypes.get(0);
+    var inputErrors = paramTypes.getFirst();
     assertThat(inputErrors.refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly("Массив");

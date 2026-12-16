@@ -285,7 +285,7 @@ public class PlatformMethodCallInlayHintCollector {
       return null;
     }
     if (signatures.size() == 1) {
-      return signatures.get(0);
+      return signatures.getFirst();
     }
     var idx = SignatureSelection.pickIndexByTypes(signatures, argTypes);
     if (idx < 0) {

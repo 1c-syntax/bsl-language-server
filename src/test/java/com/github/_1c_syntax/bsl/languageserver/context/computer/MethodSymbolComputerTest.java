@@ -61,8 +61,8 @@ class MethodSymbolComputerTest {
 
     assertThat(methods.getFirst().getName()).isEqualTo("Один");
     assertThat(methods.getFirst().getDescription()).isNotPresent();
-    assertThat(methods.get(0).getRange()).isEqualTo(Ranges.create(1, 0, 3, 14));
-    assertThat(methods.get(0).getSubNameRange()).isEqualTo(Ranges.create(1, 10, 1, 14));
+    assertThat(methods.getFirst().getRange()).isEqualTo(Ranges.create(1, 0, 3, 14));
+    assertThat(methods.getFirst().getSubNameRange()).isEqualTo(Ranges.create(1, 10, 1, 14));
 
     assertThat(methods.get(1).getDescription()).isNotEmpty();
     assertThat(methods.get(1).getRegion().orElse(null).getName()).isEqualTo("ИмяОбласти");
@@ -114,7 +114,7 @@ class MethodSymbolComputerTest {
     assertThat(methodSymbol.getCompilerDirectiveKind()).isEmpty();
     annotations = methodSymbol.getAnnotations();
     assertThat(annotations).hasSize(2);
-    assertThat(annotations.get(0).getKind()).isEqualTo(AnnotationKind.CUSTOM);
+    assertThat(annotations.getFirst().getKind()).isEqualTo(AnnotationKind.CUSTOM);
     assertThat(annotations.get(1).getKind()).isEqualTo(AnnotationKind.CUSTOM);
 
     methodSymbol = methods.get(14);
@@ -161,8 +161,8 @@ class MethodSymbolComputerTest {
     assertThat(parameters).hasSize(3);
 
     assertThat(parameters.getFirst().name()).isEqualTo("ДажеСПараметром");
-    assertThat(parameters.get(0).optional()).isTrue();
-    assertThat(parameters.get(0).value().getLeft()).isEqualTo("Да");
+    assertThat(parameters.getFirst().optional()).isTrue();
+    assertThat(parameters.getFirst().value().getLeft()).isEqualTo("Да");
 
     assertThat(parameters.get(1).name()).isEqualTo("СПараметромБезЗначения");
     assertThat(parameters.get(1).optional()).isFalse();
@@ -204,8 +204,8 @@ class MethodSymbolComputerTest {
     assertThat(parameters.size()).isEqualTo(4);
     assertThat(parameters.getFirst().getName()).isEqualTo("Парам");
     assertThat(parameters.getFirst().isByValue()).isFalse();
-    assertThat(parameters.get(0).isOptional()).isFalse();
-    assertThat(parameters.get(0).getRange()).isEqualTo(Ranges.create(14, 12, 17));
+    assertThat(parameters.getFirst().isOptional()).isFalse();
+    assertThat(parameters.getFirst().getRange()).isEqualTo(Ranges.create(14, 12, 17));
 
     assertThat(parameters.get(1).getName()).isEqualTo("Парам2");
     assertThat(parameters.get(1).isByValue()).isTrue();
@@ -225,19 +225,19 @@ class MethodSymbolComputerTest {
     assertThat(parameters.get(3).getRange()).isEqualTo(Ranges.create(14, 49, 55));
 
     parameters = methods.get(23).getParameters();
-    assertThat(parameters.get(0).getName()).isEqualTo("Парам1");
-    assertThat(parameters.get(0).getDescription()).isPresent();
+    assertThat(parameters.getFirst().getName()).isEqualTo("Парам1");
+    assertThat(parameters.getFirst().getDescription()).isPresent();
     assertThat(parameters.get(1).getName()).isEqualTo("Парам2");
     assertThat(parameters.get(1).getDescription()).isEmpty();
     assertThat(parameters.get(2).getName()).isEqualTo("Парам3");
     assertThat(parameters.get(2).getDescription()).isPresent();
 
     parameters = methods.get(24).getParameters();
-    assertThat(parameters.get(0).getName()).isEqualTo("Парам1");
+    assertThat(parameters.getFirst().getName()).isEqualTo("Парам1");
     assertThat(parameters.getFirst().getAnnotations()).hasSize(1);
     assertThat(parameters.getFirst().getAnnotations().getFirst().getName()).isEqualTo("Повторяемый");
-    assertThat(parameters.get(0).getAnnotations().getFirst().getKind()).isEqualTo(AnnotationKind.CUSTOM);
-    assertThat(parameters.get(0).getAnnotations().getFirst().getParameters()).isEmpty();
+    assertThat(parameters.getFirst().getAnnotations().getFirst().getKind()).isEqualTo(AnnotationKind.CUSTOM);
+    assertThat(parameters.getFirst().getAnnotations().getFirst().getParameters()).isEmpty();
     assertThat(parameters.get(1).getName()).isEqualTo("Парам2");
     assertThat(parameters.get(1).getAnnotations()).hasSize(1);
     assertThat(parameters.get(1).getAnnotations().getFirst().getName()).isEqualTo("ДругаяАннотация");
@@ -330,8 +330,8 @@ class MethodSymbolComputerTest {
 
     var parameters = method.getParameters();
     assertThat(parameters).hasSize(2);
-    assertThat(parameters.get(0).getName()).isEqualTo("Желудь");
-    assertThat(parameters.get(0).getDescription()).isPresent();
+    assertThat(parameters.getFirst().getName()).isEqualTo("Желудь");
+    assertThat(parameters.getFirst().getDescription()).isPresent();
     assertThat(parameters.get(1).getName()).isEqualTo("ОпределениеЖелудя");
     assertThat(parameters.get(1).getDescription()).isPresent();
   }
@@ -439,7 +439,7 @@ class MethodSymbolComputerTest {
 
     // then
     assertThat(methods).hasSize(2);
-    assertThat(methods.get(0).isAsync()).isFalse();
+    assertThat(methods.getFirst().isAsync()).isFalse();
     assertThat(methods.get(1).isAsync()).isFalse();
   }
 

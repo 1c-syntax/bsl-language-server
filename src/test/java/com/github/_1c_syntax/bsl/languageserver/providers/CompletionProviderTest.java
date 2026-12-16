@@ -2214,14 +2214,15 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
   void noDotCompletionShowsLocalProceduresAndFunctions() {
     // given — модуль с локальной функцией и процедурой.
     var content =
-      "Функция МояФун() Экспорт\n"
-        + "  Возврат 0;\n"
-        + "КонецФункции\n"
-        + "\n"
-        + "Процедура МояПроц() Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "Мо";
+      """
+      Функция МояФун() Экспорт
+        Возврат 0;
+      КонецФункции
+      
+      Процедура МояПроц() Экспорт
+      КонецПроцедуры
+      
+      Мо""";
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -2293,9 +2294,10 @@ class CompletionProviderTest extends AbstractServerContextAwareTest {
   void noDotCompletionShowsLocalVariables() {
     // given
     var content =
-      "Перем МояПеременная;\n"
-        + "\n"
-        + "Мо";
+      """
+      Перем МояПеременная;
+      
+      Мо""";
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new CompletionParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));

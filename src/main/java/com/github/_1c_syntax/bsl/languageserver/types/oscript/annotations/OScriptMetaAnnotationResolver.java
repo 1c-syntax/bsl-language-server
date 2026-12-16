@@ -246,7 +246,7 @@ public class OScriptMetaAnnotationResolver {
   /** Нацелен ли {@code &ПсевдонимДля} на параметр {@code parameterName} аннотации, разворачивающейся в роль. */
   private boolean aliasTargets(Annotation alias, String baseRole, String parameterName) {
     var targetParameter = stringParameter(alias, OScriptAnnotations.ALIAS_TARGET_PARAMETER);
-    if (!targetParameter.filter(parameterName::equalsIgnoreCase).isPresent()) {
+    if (targetParameter.filter(parameterName::equalsIgnoreCase).isEmpty()) {
       return false;
     }
     return stringParameter(alias, OScriptAnnotations.ALIAS_TARGET_ANNOTATION)

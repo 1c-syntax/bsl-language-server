@@ -262,7 +262,7 @@ class TypeHierarchyProviderTest extends AbstractServerContextAwareTest {
   }
 
   private TypeHierarchyItem item(DocumentContext document) {
-    return provider.prepareTypeHierarchy(document, prepareParams(document)).get(0);
+    return provider.prepareTypeHierarchy(document, prepareParams(document)).getFirst();
   }
 
   private static TypeHierarchyPrepareParams prepareParams(DocumentContext document) {

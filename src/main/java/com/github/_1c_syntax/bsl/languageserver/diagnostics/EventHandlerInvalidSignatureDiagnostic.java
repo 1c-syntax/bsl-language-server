@@ -115,7 +115,7 @@ public class EventHandlerInvalidSignatureDiagnostic extends AbstractDiagnostic i
 
   private static boolean hasVariadicTail(SignatureDescriptor signature) {
     var parameters = signature.parameters();
-    return !parameters.isEmpty() && parameters.get(parameters.size() - 1).variadic();
+    return !parameters.isEmpty() && parameters.getLast().variadic();
   }
 
   private static boolean fitsAnySignature(int userParamCount, int[] requiredCounts, int[] totalCounts) {
@@ -165,7 +165,7 @@ public class EventHandlerInvalidSignatureDiagnostic extends AbstractDiagnostic i
   private Optional<TextEdit> buildSignatureFix(DocumentContext documentContext,
                                                 MethodSymbol method,
                                                 MemberDescriptor contract) {
-    var contractParams = contract.signatures().get(0).parameters();
+    var contractParams = contract.signatures().getFirst().parameters();
     var methodParams = method.getParameters();
     var targetSize = contractParams.size();
     var scriptLanguage = documentContext.getScriptVariantLanguage();

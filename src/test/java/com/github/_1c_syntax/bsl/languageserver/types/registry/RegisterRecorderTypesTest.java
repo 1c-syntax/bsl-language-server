@@ -128,7 +128,7 @@ class RegisterRecorderTypesTest extends AbstractServerContextAwareTest {
     var member = member("РегистрБухгалтерииНаборЗаписей.РегистрБухгалтерии1", "Вставить");
 
     assertThat(member.signatures()).hasSize(1);
-    assertThat(member.signatures().get(0).returnTypes().refs())
+    assertThat(member.signatures().getFirst().returnTypes().refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly("РегистрБухгалтерииЗапись.РегистрБухгалтерии1");
   }
@@ -165,7 +165,7 @@ class RegisterRecorderTypesTest extends AbstractServerContextAwareTest {
     var member = member("РегистрБухгалтерииМенеджер.РегистрБухгалтерии1", "ВыбратьПоРегистратору");
 
     assertThat(member.signatures()).hasSize(1);
-    assertThat(member.signatures().get(0).parameters().get(0).types().refs())
+    assertThat(member.signatures().getFirst().parameters().getFirst().types().refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly("ДокументСсылка.Документ1");
   }
@@ -188,7 +188,7 @@ class RegisterRecorderTypesTest extends AbstractServerContextAwareTest {
     var member = member("РегистрБухгалтерииНаборЗаписей.РегистрБухгалтерии1", "Добавить");
 
     assertThat(member.signatures()).hasSize(1);
-    assertThat(member.signatures().get(0).returnTypes().refs())
+    assertThat(member.signatures().getFirst().returnTypes().refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly("РегистрБухгалтерииЗапись.РегистрБухгалтерии1");
   }

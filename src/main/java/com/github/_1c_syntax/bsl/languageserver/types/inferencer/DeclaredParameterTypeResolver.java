@@ -227,7 +227,7 @@ public class DeclaredParameterTypeResolver implements VariableTypeSource {
     if (contract == null || contract.signatures().isEmpty()) {
       return TypeSet.EMPTY;
     }
-    var params = contract.signatures().get(0).parameters();
+    var params = contract.signatures().getFirst().parameters();
     if (params.isEmpty()) {
       return TypeSet.EMPTY;
     }

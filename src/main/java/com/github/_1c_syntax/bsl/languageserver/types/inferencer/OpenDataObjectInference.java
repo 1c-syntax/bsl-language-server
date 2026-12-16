@@ -240,7 +240,7 @@ public class OpenDataObjectInference {
     if (args.isEmpty() || base.refs().isEmpty()) {
       return base;
     }
-    var keyLiteral = stringLiteralOf(args.get(0));
+    var keyLiteral = stringLiteralOf(args.getFirst());
     if (keyLiteral == null) {
       return base;
     }
@@ -280,7 +280,7 @@ public class OpenDataObjectInference {
     if (args.isEmpty() || base.refs().isEmpty()) {
       return base;
     }
-    var literal = stringLiteralOf(args.get(0));
+    var literal = stringLiteralOf(args.getFirst());
     if (literal == null) {
       return base;
     }
@@ -539,7 +539,7 @@ public class OpenDataObjectInference {
    */
   @Nullable
   static String literalKeyOf(List<? extends BSLParser.CallParamContext> params) {
-    var keyName = Optional.ofNullable(params.get(0).expression())
+    var keyName = Optional.ofNullable(params.getFirst().expression())
       .map(ExpressionTreeBuildingVisitor::buildExpressionTree)
       .map(OpenDataObjectInference::stringLiteralOf)
       .orElse(null);
@@ -615,7 +615,7 @@ public class OpenDataObjectInference {
     if (modifiers.size() != 1) {
       return null;
     }
-    var property = modifiers.get(0).accessProperty();
+    var property = modifiers.getFirst().accessProperty();
     if (property == null || property.IDENTIFIER() == null) {
       return null;
     }
@@ -650,7 +650,7 @@ public class OpenDataObjectInference {
   private static BSLParser.@Nullable FileContext safeGetAst(DocumentContext owner) {
     try {
       return owner.getAst();
-    } catch (DocumentContentUnavailableException e) {
+    } catch (DocumentContentUnavailableException _) {
       return null;
     }
   }

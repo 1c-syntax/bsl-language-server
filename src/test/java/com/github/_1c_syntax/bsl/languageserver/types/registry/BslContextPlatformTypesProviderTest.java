@@ -237,13 +237,13 @@ class BslContextPlatformTypesProviderTest {
     // Порядок: properties → methods.
     var members = List.copyOf(decl.members());
     assertThat(members).hasSize(2);
-    assertThat(members.get(0).name()).isEqualTo("Количество");
-    assertThat(members.get(0).kind()).isEqualTo(MemberKind.PROPERTY);
-    assertThat(members.get(0).returnType().qualifiedName()).isEqualTo("Число");
+    assertThat(members.getFirst().name()).isEqualTo("Количество");
+    assertThat(members.getFirst().kind()).isEqualTo(MemberKind.PROPERTY);
+    assertThat(members.getFirst().returnType().qualifiedName()).isEqualTo("Число");
     assertThat(members.get(1).name()).isEqualTo("Добавить");
     assertThat(members.get(1).kind()).isEqualTo(MemberKind.METHOD);
     assertThat(members.get(1).signatures()).hasSize(1);
-    var param = members.get(1).signatures().get(0).parameters().get(0);
+    var param = members.get(1).signatures().getFirst().parameters().getFirst();
     assertThat(param.name()).isEqualTo("Значение");
     assertThat(param.optional()).isFalse();
 
@@ -313,8 +313,8 @@ class BslContextPlatformTypesProviderTest {
     assertThat(event.returnTypes().refs()).isEmpty();
     // Сигнатура хранит только параметры.
     assertThat(event.signatures()).hasSize(1);
-    assertThat(event.signatures().get(0).parameters()).hasSize(1);
-    var param = event.signatures().get(0).parameters().get(0);
+    assertThat(event.signatures().getFirst().parameters()).hasSize(1);
+    var param = event.signatures().getFirst().parameters().getFirst();
     assertThat(param.name()).isEqualTo("Отказ");
   }
 
@@ -566,15 +566,15 @@ class BslContextPlatformTypesProviderTest {
     var ctors = decl.constructors();
     assertThat(ctors).hasSize(2);
     // 1. По умолчанию: без параметров.
-    assertThat(ctors.get(0).description()).isEqualTo("Создаёт пустой массив.");
-    assertThat(ctors.get(0).parameters()).isEmpty();
-    assertThat(ctors.get(0).returnType().qualifiedName())
+    assertThat(ctors.getFirst().description()).isEqualTo("Создаёт пустой массив.");
+    assertThat(ctors.getFirst().parameters()).isEmpty();
+    assertThat(ctors.getFirst().returnType().qualifiedName())
       .as("returnType конструктора — сам тип Массив")
       .isEqualTo("Массив");
     // 2. По размеру: один обязательный параметр с резолвом типа.
     assertThat(ctors.get(1).description()).isEqualTo("Создаёт массив с заданной вместимостью.");
     assertThat(ctors.get(1).parameters()).hasSize(1);
-    var param = ctors.get(1).parameters().get(0);
+    var param = ctors.get(1).parameters().getFirst();
     assertThat(param.name()).isEqualTo("ФиксированныйРазмер");
     assertThat(param.optional()).isFalse();
     assertThat(ctors.get(1).returnType().qualifiedName()).isEqualTo("Массив");
@@ -636,8 +636,8 @@ class BslContextPlatformTypesProviderTest {
     assertThat(member.signatures())
       .as("Оба варианта синтаксиса должны быть опубликованы")
       .hasSize(2);
-    assertThat(member.signatures().get(0).parameters()).hasSize(1);
-    assertThat(member.signatures().get(0).description()).isEqualTo("Поиск с начала строки.");
+    assertThat(member.signatures().getFirst().parameters()).hasSize(1);
+    assertThat(member.signatures().getFirst().description()).isEqualTo("Поиск с начала строки.");
     assertThat(member.signatures().get(1).parameters()).hasSize(2);
     assertThat(member.signatures().get(1).description())
       .isEqualTo("Поиск начиная с указанной позиции.");
@@ -816,7 +816,7 @@ class BslContextPlatformTypesProviderTest {
     var decl = new BslContextPlatformTypesProvider(holderOf(providerOf(type)))
       .getTypes().iterator().next();
 
-    var param = decl.members().iterator().next().signatures().get(0).parameters().get(0);
+    var param = decl.members().iterator().next().signatures().getFirst().parameters().getFirst();
     assertThat(param.optional()).isTrue();
     assertThat(param.defaultValue()).isEqualTo("Истина");
   }
@@ -944,7 +944,7 @@ class BslContextPlatformTypesProviderTest {
     var decl = new BslContextPlatformTypesProvider(holderOf(providerOf(type)))
       .getTypes().iterator().next();
 
-    var metadata = decl.constructors().get(0).metadata();
+    var metadata = decl.constructors().getFirst().metadata();
     assertThat(metadata.sinceVersion()).isEqualTo("8.3.10");
     assertThat(metadata.deprecatedSinceVersion()).isEqualTo("8.3.27");
     assertThat(metadata.recommendedReplacements()).containsExactly("НовыйОбъект");

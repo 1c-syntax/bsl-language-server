@@ -317,12 +317,12 @@ public class CognitiveComplexityComputer
 
     final List<Tree> children = Trees.getChildren(ctx);
     for (Tree tree : children) {
-      if (tree instanceof BSLParser.MemberContext memberContext) {
-        flattenMember(result, memberContext);
-      } else if (tree instanceof BSLParser.OperationContext operationContext) {
-        flattenOperation(result, operationContext);
-      } else {
-        // no-op
+      switch (tree) {
+        case BSLParser.MemberContext memberContext -> flattenMember(result, memberContext);
+        case BSLParser.OperationContext operationContext -> flattenOperation(result, operationContext);
+        case null, default -> {
+          // прочие дочерние узлы токенов не дают
+        }
       }
     }
 

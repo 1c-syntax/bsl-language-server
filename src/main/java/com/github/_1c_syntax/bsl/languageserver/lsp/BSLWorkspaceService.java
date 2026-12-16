@@ -55,7 +55,7 @@ import java.io.File;
 import java.net.URI;
 import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
-import java.nio.file.Paths;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -429,7 +429,7 @@ public class BSLWorkspaceService implements WorkspaceService {
   @Nullable
   private static File toFile(URI uri) {
     try {
-      return Paths.get(uri).toFile();
+      return Path.of(uri).toFile();
     } catch (IllegalArgumentException | FileSystemNotFoundException e) {
       LOGGER.debug("Не удалось преобразовать URI в путь файловой системы: {}", uri, e);
       return null;
@@ -504,7 +504,7 @@ public class BSLWorkspaceService implements WorkspaceService {
       return false;
     }
     try {
-      var path = Absolute.path(Paths.get(uri));
+      var path = Absolute.path(Path.of(uri));
       return PathExclusionUtils.isExcluded(path, patterns);
     } catch (IllegalArgumentException e) {
       LOGGER.debug("Не удалось вычислить путь для проверки исключений, путь не считается исключённым: {}", uri, e);

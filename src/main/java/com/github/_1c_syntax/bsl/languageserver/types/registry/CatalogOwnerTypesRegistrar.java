@@ -95,7 +95,7 @@ class CatalogOwnerTypesRegistrar {
     if (parameters.size() != 1) {
       return;
     }
-    var bindings = Map.of(parameters.get(0), mdName);
+    var bindings = Map.of(parameters.getFirst(), mdName);
     var specialized = typeRegistry.resolve(TypeRef.specialize(generic, bindings).qualifiedName())
       .orElse(null);
     if (specialized == null || specialized.equals(generic)) {

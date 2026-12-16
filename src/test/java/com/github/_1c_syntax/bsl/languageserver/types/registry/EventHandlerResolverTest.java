@@ -65,7 +65,7 @@ class EventHandlerResolverTest {
 
     assertThat(contract.kind()).isEqualTo(MemberKind.EVENT);
     assertThat(contract.name()).isEqualTo("ПриСозданииОбъекта");
-    var param = contract.signatures().get(0).parameters().get(0);
+    var param = contract.signatures().getFirst().parameters().getFirst();
     assertThat(param.variadic()).isTrue();
     assertThat(param.optional()).isTrue();
   }
@@ -84,12 +84,12 @@ class EventHandlerResolverTest {
     var doc = oscriptClassDoc();
 
     var contract = resolver.lookupContract(doc, "ОбработкаПолученияПредставления").orElseThrow();
-    var params = contract.signatures().get(0).parameters();
+    var params = contract.signatures().getFirst().parameters();
 
     assertThat(params).hasSize(2);
-    assertThat(params.get(0).bilingualName().ru()).isEqualTo("Представление");
-    assertThat(params.get(0).bilingualName().en()).isEqualTo("Presentation");
-    assertThat(params.get(0).types().refs()).singleElement()
+    assertThat(params.getFirst().bilingualName().ru()).isEqualTo("Представление");
+    assertThat(params.getFirst().bilingualName().en()).isEqualTo("Presentation");
+    assertThat(params.getFirst().types().refs()).singleElement()
       .extracting(TypeRef::qualifiedName).isEqualTo("Строка");
     assertThat(params.get(1).bilingualName().ru()).isEqualTo("СтандартнаяОбработка");
     assertThat(params.get(1).bilingualName().en()).isEqualTo("StandardProcessing");

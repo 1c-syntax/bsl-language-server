@@ -19,7 +19,7 @@ plugins {
     id("io.freefair.aspectj.post-compile-weaving") version "9.8.3"
     id("io.freefair.maven-central.validate-poms") version "9.8.3"
     id("com.github.ben-manes.versions") version "0.67.0"
-    id("org.springframework.boot") version "4.1.2"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
     id("io.sentry.jvm.gradle") version "6.29.0"
     id("io.github.1c-syntax.bslls-dev-tools") version "0.8.2"
@@ -184,8 +184,8 @@ dependencies {
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
     withSourcesJar()
     withJavadocJar()
 }
@@ -338,6 +338,8 @@ val semanticTokensSnapshots by tasks.registering(Test::class) {
 
 tasks.check {
     dependsOn(tasks.jacocoTestReport)
+    // JMH-бенчмарки больше нигде в CI не компилируются: без этого их поломка остаётся незамеченной.
+    dependsOn(tasks.named("compileJmhJava"))
     mustRunAfter(tasks.generateDiagnosticDocs)
 }
 

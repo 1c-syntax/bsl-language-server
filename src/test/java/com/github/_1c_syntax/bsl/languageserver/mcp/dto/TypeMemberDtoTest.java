@@ -70,7 +70,7 @@ class TypeMemberDtoTest {
     assertThat(dto.types()).containsExactly("Строка");
     assertThat(dto.description()).isEqualTo("Возвращает строку");
     assertThat(dto.signatures()).hasSize(1);
-    assertThat(dto.signatures().get(0).parameters()).hasSize(1);
+    assertThat(dto.signatures().getFirst().parameters()).hasSize(1);
     assertThat(dto.async()).isFalse();
     assertThat(dto.metadata()).isNull();
   }
@@ -108,7 +108,7 @@ class TypeMemberDtoTest {
 
     assertThat(dto.kind()).isEqualTo("EVENT");
     assertThat(dto.signatures()).hasSize(1);
-    assertThat(dto.signatures().get(0).parameters()).extracting("name").containsExactly("Отказ");
+    assertThat(dto.signatures().getFirst().parameters()).extracting("name").containsExactly("Отказ");
   }
 
   @Test

@@ -61,7 +61,7 @@ class UnparsedModuleCallTest extends AbstractServerContextAwareTest {
         КонецФункции
         """,
       context);
-    var method = documentContext.getSymbolTree().getMethods().get(0);
+    var method = documentContext.getSymbolTree().getMethods().getFirst();
 
     // when
     var computed = inferencer.computeReturnTypes(method);
@@ -88,7 +88,7 @@ class UnparsedModuleCallTest extends AbstractServerContextAwareTest {
         КонецФункции
         """,
       context);
-    var method = documentContext.getSymbolTree().getMethods().get(0);
+    var method = documentContext.getSymbolTree().getMethods().getFirst();
 
     // when
     var computed = inferencer.computeReturnTypes(method);

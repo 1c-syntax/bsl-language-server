@@ -161,12 +161,12 @@ class FormParametersHbkTest extends AbstractServerContextAwareTest {
       .isNotEmpty()
       .doesNotContain("OnChange");
     assertThat(handler.signatures()).isNotEmpty();
-    assertThat(handler.signatures().get(0).parameters())
+    assertThat(handler.signatures().getFirst().parameters())
       .as("платформа передаёт в обработчик сам элемент, но в синтакс-помощнике "
         + "этого параметра нет — он дописывается первым")
       .extracting(p -> p.bilingualName().ru())
       .containsExactly("Элемент");
-    assertThat(handler.signatures().get(0).parameters().get(0).types().refs())
+    assertThat(handler.signatures().getFirst().parameters().getFirst().types().refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly("ПолеФормы.ПолеВвода");
   }
@@ -179,7 +179,7 @@ class FormParametersHbkTest extends AbstractServerContextAwareTest {
     var handler = member(DOCUMENT_FORM, MemberKind.EVENT, "ПриЗаписиНаСервере");
     assertThat(handler).isNotNull();
 
-    var currentObject = handler.signatures().get(0).parameters().stream()
+    var currentObject = handler.signatures().getFirst().parameters().stream()
       .filter(parameter -> "ТекущийОбъект".equals(parameter.bilingualName().ru()))
       .findFirst()
       .orElseThrow();
@@ -384,7 +384,7 @@ class FormParametersHbkTest extends AbstractServerContextAwareTest {
       .filter(m -> m.matches("ПолучитьИдентификатор"))
       .findFirst()
       .orElseThrow();
-    assertThat(identifier.signatures().get(0).returnTypes().refs())
+    assertThat(identifier.signatures().getFirst().returnTypes().refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly("Число");
 
@@ -650,7 +650,7 @@ class FormParametersHbkTest extends AbstractServerContextAwareTest {
   private List<String> rowDataTypes(String formMdoRef, String tableName) {
     var table = itemMemberType(formMdoRef, tableName).qualifiedName();
     var currentData = member(table, MemberKind.PROPERTY, "ТекущиеДанные").returnTypes();
-    var rowData = member(table, MemberKind.METHOD, "ДанныеСтроки").signatures().get(0).returnTypes();
+    var rowData = member(table, MemberKind.METHOD, "ДанныеСтроки").signatures().getFirst().returnTypes();
     return Stream.of(currentData, rowData)
       .flatMap(types -> types.refs().stream())
       .map(ref -> typeRegistry.displayName(ref, Language.RU))

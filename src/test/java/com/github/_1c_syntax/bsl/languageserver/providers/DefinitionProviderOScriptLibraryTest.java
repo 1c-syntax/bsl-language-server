@@ -97,7 +97,7 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     assertThat(definitions)
       .as("go-to-definition на классе MyClass в выражении Новый должен вести в .os-файл")
       .isNotEmpty();
-    assertThat(definitions.get(0).getTargetUri()).contains("MyClass.os");
+    assertThat(definitions.getFirst().getTargetUri()).contains("MyClass.os");
   }
 
   @Test
@@ -119,7 +119,7 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     assertThat(definitions)
       .as("go-to-definition на методе экземпляра library-класса должен вести в .os-файл")
       .isNotEmpty();
-    assertThat(definitions.get(0).getTargetUri()).contains("MyClass.os");
+    assertThat(definitions.getFirst().getTargetUri()).contains("MyClass.os");
   }
 
   @Test
@@ -145,7 +145,7 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     assertThat(definitions)
       .as("go-to-definition на методе MyModule.ВывестиСообщение должен вести в файл библиотеки")
       .isNotEmpty();
-    assertThat(definitions.get(0).getTargetUri()).contains("MyModule.os");
+    assertThat(definitions.getFirst().getTargetUri()).contains("MyModule.os");
   }
 
   @Test
@@ -165,7 +165,7 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     assertThat(definitions)
       .as("go-to-definition на имени модуля библиотеки должен вести в файл модуля")
       .isNotEmpty();
-    assertThat(definitions.get(0).getTargetUri()).contains("MyModule.os");
+    assertThat(definitions.getFirst().getTargetUri()).contains("MyModule.os");
   }
 
   @Test
@@ -190,7 +190,7 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     // Сравниваем по ASCII-форме: Path.toUri()/Absolute.uri на Windows может
     // вернуть URI с литеральной кириллицей вместо percent-encoded (JDK quirk),
     // что давало OS-зависимый зелёный/красный тест.
-    assertThat(URI.create(definitions.get(0).getTargetUri()).toASCIIString())
+    assertThat(URI.create(definitions.getFirst().getTargetUri()).toASCIIString())
       .contains("%D0%92%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5%D0%A4%D0%B0%D0%B9%D0%BB%D1%8B.os");
   }
 
@@ -216,7 +216,7 @@ class DefinitionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     // Сравниваем по ASCII-форме: Path.toUri()/Absolute.uri на Windows может
     // вернуть URI с литеральной кириллицей вместо percent-encoded (JDK quirk),
     // что давало OS-зависимый зелёный/красный тест.
-    assertThat(URI.create(definitions.get(0).getTargetUri()).toASCIIString())
+    assertThat(URI.create(definitions.getFirst().getTargetUri()).toASCIIString())
       .contains("%D0%92%D1%80%D0%B5%D0%BC%D0%B5%D0%BD%D0%BD%D1%8B%D0%B5%D0%A4%D0%B0%D0%B9%D0%BB%D1%8B.os");
   }
 

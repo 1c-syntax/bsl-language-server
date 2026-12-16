@@ -275,6 +275,6 @@ class ConfigurationModuleMembersProviderTest extends AbstractServerContextAwareT
     // "Массив из Произвольный" → "Массив" → платформенный TypeRef
     assertThat(method.returnType().qualifiedName()).isEqualTo("Массив");
     assertThat(method.signatures()).isNotEmpty();
-    assertThat(method.signatures().get(0).returnType().qualifiedName()).isEqualTo("Массив");
+    assertThat(method.signatures().getFirst().returnType().qualifiedName()).isEqualTo("Массив");
   }
 }

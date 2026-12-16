@@ -145,11 +145,11 @@ class EventHandlerInvalidSignatureDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).hasSize(1);
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
     Assertions.assertThat(fixes).hasSize(1);
 
-    var edit = fixes.get(0).getEdit().getChanges()
-      .get(documentContext.getUri().toString()).get(0);
+    var edit = fixes.getFirst().getEdit().getChanges()
+      .get(documentContext.getUri().toString()).getFirst();
     Assertions.assertThat(edit.getNewText()).isEqualTo("Отказ, ПараметрыЗаписи");
   }
 
@@ -173,9 +173,9 @@ class EventHandlerInvalidSignatureDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).hasSize(1);
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
-    var edit = fixes.get(0).getEdit().getChanges()
-      .get(documentContext.getUri().toString()).get(0);
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
+    var edit = fixes.getFirst().getEdit().getChanges()
+      .get(documentContext.getUri().toString()).getFirst();
     Assertions.assertThat(edit.getNewText()).isEqualTo("СвойОтказ");
   }
 
@@ -206,9 +206,9 @@ class EventHandlerInvalidSignatureDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).hasSize(1);
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
-    var edit = fixes.get(0).getEdit().getChanges()
-      .get(documentContext.getUri().toString()).get(0);
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
+    var edit = fixes.getFirst().getEdit().getChanges()
+      .get(documentContext.getUri().toString()).getFirst();
     Assertions.assertThat(edit.getNewText()).isEqualTo("Cancel");
   }
 
@@ -224,9 +224,9 @@ class EventHandlerInvalidSignatureDiagnosticTest
     var src = "Процедура Handler()\nКонецПроцедуры\n";
     var documentContext = TestUtils.getDocumentContext(src);
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
-    var newText = fixes.get(0).getEdit().getChanges()
-      .get(documentContext.getUri().toString()).get(0).getNewText();
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
+    var newText = fixes.getFirst().getEdit().getChanges()
+      .get(documentContext.getUri().toString()).getFirst().getNewText();
     Assertions.assertThat(newText).isEqualTo("Параметр1");
   }
 
@@ -250,10 +250,10 @@ class EventHandlerInvalidSignatureDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).hasSize(1);
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
     Assertions.assertThat(fixes).hasSize(1);
-    var edit = fixes.get(0).getEdit().getChanges()
-      .get(documentContext.getUri().toString()).get(0);
+    var edit = fixes.getFirst().getEdit().getChanges()
+      .get(documentContext.getUri().toString()).getFirst();
     Assertions.assertThat(edit.getNewText()).isEqualTo("Отказ");
   }
 
@@ -270,7 +270,7 @@ class EventHandlerInvalidSignatureDiagnosticTest
     Assertions.assertThat(diagnostics).hasSize(1);
 
     // подменим range на бессмысленный
-    var diagnostic = diagnostics.get(0);
+    var diagnostic = diagnostics.getFirst();
     diagnostic.setRange(new Range(new Position(100, 0), new Position(100, 0)));
     var fixes = getQuickFixes(diagnostic, documentContext);
     Assertions.assertThat(fixes).isEmpty();

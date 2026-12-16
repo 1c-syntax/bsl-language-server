@@ -86,8 +86,8 @@ public class FlowLayoutBenchmark {
       var token = statement.getStart();
       everyStatement.add(new Position(token.getLine() - 1, token.getCharPositionInLine() + 1));
     }
-    firstStatement = everyStatement.get(0);
-    lastStatement = everyStatement.get(everyStatement.size() - 1);
+    firstStatement = everyStatement.getFirst();
+    lastStatement = everyStatement.getLast();
   }
 
   /**

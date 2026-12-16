@@ -255,7 +255,7 @@ public class ConfigurationTypesProvider {
     // Прогрев платформенных generic-типов запускаем параллельно чтению конфигурации
     // (независимые источники) на выделенном executor'е — не на общем ForkJoinPool.
     var platformTypesWarmup = CompletableFuture.runAsync(() -> {
-      try (var ignored = WorkspaceContextHolder.forUri(workspaceUri)) {
+      try (var _ = WorkspaceContextHolder.forUri(workspaceUri)) {
         typeRegistry.ensureInitialized();
       }
     }, platformTypesWarmupExecutor).exceptionally((Throwable e) -> {
@@ -766,7 +766,7 @@ public class ConfigurationTypesProvider {
       var parameters = typeRegistry.getTypeParameters(generic);
       if (parameters.size() == 1) {
         genericExpander.registerFamilySpecializations(familyCore,
-          Map.of(parameters.get(0), mdName));
+          Map.of(parameters.getFirst(), mdName));
       }
     }
   }
@@ -790,7 +790,7 @@ public class ConfigurationTypesProvider {
       if (parameters.size() != 1) {
         continue;
       }
-      var bindings = Map.of(parameters.get(0), mdName);
+      var bindings = Map.of(parameters.getFirst(), mdName);
       typeRegistry.resolve(TypeRef.specialize(generic, bindings).qualifiedName())
         .filter(specialized -> !specialized.equals(generic))
         .ifPresent(specialized -> typeRegistry.registerMemberSuppression(specialized, absent, FileType.BSL));
@@ -832,7 +832,7 @@ public class ConfigurationTypesProvider {
     if (valueNames.isEmpty()) {
       return;
     }
-    var typeBindings = Map.of(parameters.get(0), enumName);
+    var typeBindings = Map.of(parameters.getFirst(), enumName);
     var memberExpansions = Map.<String, List<String>>of(memberPlaceholderName(typeRegistry, generic), valueNames);
     typeRegistry.registerMemberExpansion(managerRef, generic, typeBindings, memberExpansions,
       FileType.BSL);

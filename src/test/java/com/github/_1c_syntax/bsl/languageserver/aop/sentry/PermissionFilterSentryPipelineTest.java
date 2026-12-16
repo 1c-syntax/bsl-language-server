@@ -132,7 +132,7 @@ class PermissionFilterSentryPipelineTest {
     // then: спросили один раз, ушли накопленные — по порядку, с первой ошибки.
     awaitSent(PermissionFilterBeforeSendCallback.MAX_POSTPONED_EVENTS);
     verify(languageClient, times(1)).showMessageRequest(any());
-    assertThat(allowed.get(0).getExceptions())
+    assertThat(allowed.getFirst().getExceptions())
       .extracting(SentryException::getValue)
       .contains("ошибка 0");
   }

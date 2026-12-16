@@ -128,8 +128,15 @@ class UsingServiceTagDiagnosticTest extends AbstractDiagnosticTest<UsingServiceT
     diagnosticInstance.configure(Map.of(
       "additionalServiceTags", "review\\b|\\[check\\]",
       "excludedServiceTags", "todo\\b"));
-    assertThat(diagnosticsFor("// todo: skip\n// todos: keep\n// review: check\n// reviewer: skip"
-      + "\n// [check] this\n// text review\n// FIXME: todo\n// @strict-types"))
+    assertThat(diagnosticsFor("""
+      // todo: skip
+      // todos: keep
+      // review: check
+      // reviewer: skip
+      // [check] this
+      // text review
+      // FIXME: todo
+      // @strict-types"""))
       .hasSize(5);
   }
 

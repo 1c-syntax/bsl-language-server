@@ -33,7 +33,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.List;
 
@@ -130,7 +129,7 @@ class PlatformContextProviderFactoryTest {
   void create_runsFromPlatformBin_whenBinPathConfigured() throws IOException {
     var configuration = mock(LanguageServerConfiguration.class);
     var options = mock(V8PlatformOptions.class);
-    Path binPath = Paths.get("/opt/1cv8/bin");
+    Path binPath = Path.of("/opt/1cv8/bin");
     when(configuration.getV8PlatformOptions()).thenReturn(options);
     when(options.isEnabled()).thenReturn(true);
     when(options.getBinPath()).thenReturn(binPath);

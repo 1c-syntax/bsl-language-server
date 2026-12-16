@@ -6,7 +6,7 @@ Using `BSL Language Server` has some limitations, listed bellow
 
 `BSL Language Server` is a console Java application and requires the presence of a Java virtual machine on the computer.
 
-The minimum supported version is Java 17, but as part of the build pipelines, a health check is performed when using more recent versions. Java versions 17, 21 and 23 are currently supported.
+The minimum supported version is Java 25: the application is compiled for this version, and an older Java virtual machine will not run it. The build pipelines check it on Java 25.
 
 JDK vendor is also interesting. Due to the changed licensing policy of Oracle, it is recommended to use open implementations of the `OpenJDK` virtual machine: AdoptOpenJDK, Liberica JDK.
 

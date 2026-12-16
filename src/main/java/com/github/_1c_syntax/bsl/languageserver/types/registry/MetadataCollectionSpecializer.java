@@ -468,7 +468,7 @@ public class MetadataCollectionSpecializer {
     }
     var fromHbk = property.collectionElementTypes();
     if (!fromHbk.isEmpty()) {
-      var name = fromHbk.get(0).name().getName();
+      var name = fromHbk.getFirst().name().getName();
       if (!name.isBlank()) {
         return new ResolvedCollection(baseName, name);
       }
@@ -621,7 +621,7 @@ public class MetadataCollectionSpecializer {
     if (mdos.isEmpty()) {
       return;
     }
-    var familyCore = mdos.get(0).getMdoType().fullName().getRu();
+    var familyCore = mdos.getFirst().getMdoType().fullName().getRu();
     var generics = typeRegistry.findAllGenericsByFamilyCore(familyCore).stream()
       .filter(generic -> typeRegistry.getTypeParameters(generic).size() == 1)
       .filter(generic -> typeRegistry.getMembers(generic, FileType.BSL).stream()
@@ -631,7 +631,7 @@ public class MetadataCollectionSpecializer {
       var mdoName = mdo.getName();
       var ownRef = typeRegistry.intern(TypeKind.PLATFORM, elementTypeRef.qualifiedName() + "." + mdoName);
       for (var generic : generics) {
-        var parameter = typeRegistry.getTypeParameters(generic).get(0);
+        var parameter = typeRegistry.getTypeParameters(generic).getFirst();
         var specializedName = TypeRef.specialize(generic, Map.of(parameter, mdoName)).qualifiedName();
         typeRegistry.resolve(specializedName)
           .ifPresent(specialized -> typeRegistry.registerMemberOverride(specialized,

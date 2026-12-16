@@ -69,7 +69,7 @@ class CognitiveComplexityCodeLensSupplierTest {
     // then
     Map<MethodSymbol, Integer> methodsComplexity = documentContext.getCognitiveComplexityData().methodsComplexity();
 
-    MethodSymbol firstMethod = documentContext.getSymbolTree().getMethods().get(0);
+    MethodSymbol firstMethod = documentContext.getSymbolTree().getMethods().getFirst();
     MethodSymbol secondMethod = documentContext.getSymbolTree().getMethods().get(1);
     int complexityFirstMethod = methodsComplexity.get(firstMethod);
     int complexitySecondMethod = methodsComplexity.get(secondMethod);

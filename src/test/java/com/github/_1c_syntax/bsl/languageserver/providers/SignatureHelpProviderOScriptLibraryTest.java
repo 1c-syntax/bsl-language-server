@@ -60,7 +60,7 @@ class SignatureHelpProviderOScriptLibraryTest extends AbstractServerContextAware
 
     assertThat(help).isNotNull();
     assertThat(help.getSignatures()).hasSize(1);
-    var sig = help.getSignatures().get(0);
+    var sig = help.getSignatures().getFirst();
     assertThat(sig.getLabel()).contains("MyClass(").contains("Имя");
     assertThat(sig.getParameters()).hasSize(1);
     assertThat(help.getActiveParameter()).isZero();
@@ -83,7 +83,7 @@ class SignatureHelpProviderOScriptLibraryTest extends AbstractServerContextAware
 
     assertThat(help).isNotNull();
     assertThat(help.getSignatures()).hasSize(1);
-    var sig = help.getSignatures().get(0);
+    var sig = help.getSignatures().getFirst();
     assertThat(sig.getLabel()).contains("ВывестиСообщение(").contains("Текст").contains("Уровень");
     assertThat(help.getActiveParameter()).isEqualTo(1);
   }
@@ -93,8 +93,10 @@ class SignatureHelpProviderOScriptLibraryTest extends AbstractServerContextAware
     initLib();
 
     // Создаём экземпляр класса и вызываем его метод.
-    var content = "Объект = Новый MyClass(\"Имя1\");\n"
-      + "Объект.ПолучитьСтроку(\"Префикс\");\n";
+    var content = """
+      Объект = Новый MyClass("Имя1");
+      Объект.ПолучитьСтроку("Префикс");
+      """;
     var dc = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content, context);
 
     var params = new SignatureHelpParams();
@@ -131,9 +133,11 @@ class SignatureHelpProviderOScriptLibraryTest extends AbstractServerContextAware
 
     // Объект объявлен типизированно через JsDoc — вызов через .Метод()
     // должен резолвиться через findLibraryModuleReceiver.
-    var content = "Перем Объект Экспорт;\n"
-      + "Объект = Новый MyClass(\"name\");\n"
-      + "Объект.ПолучитьСтроку(\"x\");\n";
+    var content = """
+      Перем Объект Экспорт;
+      Объект = Новый MyClass("name");
+      Объект.ПолучитьСтроку("x");
+      """;
     var dc = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content, context);
 
     var params = new SignatureHelpParams();

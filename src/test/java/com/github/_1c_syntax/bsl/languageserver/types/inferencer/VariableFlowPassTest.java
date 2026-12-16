@@ -117,8 +117,8 @@ class VariableFlowPassTest {
     assertThatThrownBy(pass::computeFacts).isInstanceOf(IllegalStateException.class)
       .hasMessage("Entry fact unavailable");
     assertThat(pass.computeFacts().leaving().types()).containsExactly(number, number, number);
-    assertThat(reads).containsExactly(variables.get(0), variables.get(1),
-      variables.get(0), variables.get(1), variables.get(2));
+    assertThat(reads).containsExactly(variables.getFirst(), variables.get(1),
+      variables.getFirst(), variables.get(1), variables.get(2));
   }
 
   @Test
