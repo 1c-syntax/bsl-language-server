@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797439896517,
+  "lastUpdate": 1797441968170,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48236,6 +48236,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 5.501097374306925",
             "extra": "mean: 158.5009601910909 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c328a66953d735b9e90ecedf745bc06d55bcf863",
+          "message": "Merge pull request #5094 from 1c-syntax/dependabot/gradle/gradle-wrapper-9.9.4\n\nchore(deps): bump gradle-wrapper from 9.9.3 to 9.9.4",
+          "timestamp": "2026-12-16T17:33:33+01:00",
+          "tree_id": "a17ff7a4f1729f9602bd2e15a6f3d69dd7ad8057",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/c328a66953d735b9e90ecedf745bc06d55bcf863"
+        },
+        "date": 1797441963119,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 311.52346475919086,
+            "unit": "sec",
+            "range": "stddev: 30.006271579275857",
+            "extra": "mean: 311.52346475919086 sec\nrounds: 3"
           }
         ]
       }
