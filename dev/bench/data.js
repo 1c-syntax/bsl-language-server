@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797445754338,
+  "lastUpdate": 1797454310123,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48298,6 +48298,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 4.899405173239522",
             "extra": "mean: 331.5522125562032 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d6f8cdea566f668d944535ea750a1aa41821965a",
+          "message": "Merge pull request #5099 from 1c-syntax/claude/fervent-newton-fsxb1h\n\nbuild: migrate to Java 25",
+          "timestamp": "2026-12-16T21:09:08+01:00",
+          "tree_id": "356f33b1de754d36464884e44ea08924d99a26e7",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/d6f8cdea566f668d944535ea750a1aa41821965a"
+        },
+        "date": 1797454305500,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 335.9709156354268,
+            "unit": "sec",
+            "range": "stddev: 3.0607306688109976",
+            "extra": "mean: 335.9709156354268 sec\nrounds: 3"
           }
         ]
       }
