@@ -27,7 +27,7 @@ plugins {
     id("org.jreleaser") version "1.27.0"
     id("org.sonarqube") version "7.6.0.18749"
     id("me.champeau.jmh") version "0.7.4"
-    id("com.gorylenko.gradle-git-properties") version "4.0.1"
+    id("com.gorylenko.gradle-git-properties") version "4.0.2"
 }
 
 repositories {
