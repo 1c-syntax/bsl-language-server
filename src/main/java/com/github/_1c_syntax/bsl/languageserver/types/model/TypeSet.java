@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -55,6 +56,7 @@ import java.util.function.UnaryOperator;
  * @param elementTypes типы элементов коллекций, ключ — ссылка на тип-коллекцию
  * @param localFields  поля «открытого» объекта данных, ключ — ссылка на тип-объект,
  *                     значение — {@link LocalField} (типы + описание) по именам полей
+ * @param hasUnknownAlternative есть ли ветвь, тип значения в которой неизвестен
  * <p>
  * Инвариант: {@code TypeSet} НЕ используется как ключ hash-коллекции
  * (везде в кэшах — значение), поэтому описание поля в составе
@@ -66,7 +68,8 @@ public record TypeSet(
   Map<TypeRef, Map<String, LocalField>> localFields,
   Map<TypeRef, LazyTypeSet> lazyElements,
   Map<TypeRef, Map<String, LazyField>> lazyFields,
-  Map<TypeRef, TypeSet> describedTypes
+  Map<TypeRef, TypeSet> describedTypes,
+  boolean hasUnknownAlternative
 ) {
 
   public static final TypeSet EMPTY = new TypeSet(Collections.emptySet());
@@ -83,6 +86,12 @@ public record TypeSet(
   public TypeSet(Set<TypeRef> refs) {
     this(refs, Collections.emptyMap(), Collections.emptyMap(),
       Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap());
+  }
+
+  public TypeSet(Set<TypeRef> refs, Map<TypeRef, TypeSet> elementTypes,
+                 Map<TypeRef, Map<String, LocalField>> localFields, Map<TypeRef, LazyTypeSet> lazyElements,
+                 Map<TypeRef, Map<String, LazyField>> lazyFields, Map<TypeRef, TypeSet> describedTypes) {
+    this(refs, elementTypes, localFields, lazyElements, lazyFields, describedTypes, false);
   }
 
   public static TypeSet of(TypeRef... refs) {
@@ -126,6 +135,10 @@ public record TypeSet(
    *         наборов сохраняются, при пересечении ref union-ятся per-key.
    */
   public TypeSet union(TypeSet other) {
+    return merge(other, false);
+  }
+
+  private TypeSet merge(TypeSet other, boolean alternatives) {
     // Объединение набора с самим собой — это он же. Проверка по ссылке, а не по равенству:
     // она бесплатна, а случай частый. При слиянии путей расчёта по потоку у переменной,
     // которой ни одна ветка не касалась, по обеим сторонам лежит один и тот же набор —
@@ -133,23 +146,42 @@ public record TypeSet(
     if (this == other) {
       return this;
     }
+    var unknownAlternative = hasUnknownAlternative || other.hasUnknownAlternative
+      || (alternatives && isEmpty() != other.isEmpty());
     if (other.isEmpty() && !other.hasDecorations()) {
-      return this;
+      return withUnknownAlternative(unknownAlternative);
     }
     if (this.isEmpty() && !this.hasDecorations()) {
-      return other;
+      return other.withUnknownAlternative(unknownAlternative);
     }
     var merged = new LinkedHashSet<>(this.refs);
     merged.addAll(other.refs);
 
+    BinaryOperator<TypeSet> mergeElements = alternatives ? TypeSet::unionAlternatives : TypeSet::union;
+    BinaryOperator<LocalField> mergeFields = alternatives ? LocalField::mergeAlternatives : LocalField::merge;
     return new TypeSet(
       merged,
-      TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, TypeSet::union),
-      TypeDecorations.mergedNested(this.localFields, other.localFields, LocalField::merge),
+      TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, mergeElements),
+      TypeDecorations.mergedNested(this.localFields, other.localFields, mergeFields),
       TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine),
       TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge),
-      TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union)
+      TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union),
+      unknownAlternative
     );
+  }
+
+  /**
+   * Объединить типы альтернатив исполнения. Если тип известен только для одной из них,
+   * сохраняем отдельно признак неполного вывода. Список известных типов при этом не меняется.
+   */
+  public TypeSet unionAlternatives(TypeSet other) {
+    return merge(other, true);
+  }
+
+  /** Сохранить признак неизвестной альтернативы при преобразовании результата вывода. */
+  public TypeSet withUnknownAlternative(boolean unknownAlternative) {
+    return hasUnknownAlternative == unknownAlternative ? this
+      : new TypeSet(refs, elementTypes, localFields, lazyElements, lazyFields, describedTypes, unknownAlternative);
   }
 
   /**
@@ -200,7 +232,8 @@ public record TypeSet(
       TypeDecorations.mapKeys(lazyElements, mapper, LazyTypeSet::combine, lazy -> mapLazy(lazy, mapper)),
       TypeDecorations.mapNestedKeys(lazyFields, mapper, LazyField::merge,
         field -> new LazyField(mapLazy(field.types(), mapper), field.description())),
-      mappedDescribed
+      mappedDescribed,
+      hasUnknownAlternative
     );
   }
 
@@ -218,7 +251,7 @@ public record TypeSet(
     var merged = new LinkedHashSet<>(this.refs);
     merged.add(ref);
     return new TypeSet(merged, this.elementTypes, this.localFields, this.lazyElements, this.lazyFields,
-      this.describedTypes);
+      this.describedTypes, hasUnknownAlternative);
   }
 
   /**
@@ -252,7 +285,7 @@ public record TypeSet(
       return this;
     }
     if (refs.size() == 1) {
-      return EMPTY;
+      return EMPTY.withUnknownAlternative(hasUnknownAlternative);
     }
     return filtered(kept -> !kept.equals(ref));
   }
@@ -271,7 +304,8 @@ public record TypeSet(
       TypeDecorations.filterByKey(localFields, keep),
       TypeDecorations.filterByKey(lazyElements, keep),
       TypeDecorations.filterByKey(lazyFields, keep),
-      TypeDecorations.filterByKey(describedTypes, keep)
+      TypeDecorations.filterByKey(describedTypes, keep),
+      hasUnknownAlternative
     );
   }
 
@@ -290,7 +324,7 @@ public record TypeSet(
     var merged = new LinkedHashMap<>(this.elementTypes);
     merged.merge(ref, element, TypeSet::union);
     return new TypeSet(newRefs, merged, this.localFields, this.lazyElements, this.lazyFields,
-      this.describedTypes);
+      this.describedTypes, hasUnknownAlternative);
   }
 
   /**
@@ -317,7 +351,7 @@ public record TypeSet(
     var merged = new LinkedHashMap<>(this.describedTypes);
     merged.merge(ref, described, TypeSet::union);
     return new TypeSet(newRefs, this.elementTypes, this.localFields, this.lazyElements, this.lazyFields,
-      merged);
+      merged, hasUnknownAlternative);
   }
 
   /**
@@ -352,7 +386,7 @@ public record TypeSet(
     var merged = new LinkedHashMap<>(this.lazyElements);
     merged.merge(ref, element, LazyTypeSet::combine);
     return new TypeSet(newRefs, this.elementTypes, this.localFields, merged, this.lazyFields,
-      this.describedTypes);
+      this.describedTypes, hasUnknownAlternative);
   }
 
   /**
@@ -388,7 +422,7 @@ public record TypeSet(
     var bucket = merged.computeIfAbsent(ref, k -> new LinkedHashMap<>());
     bucket.merge(name, new LocalField(types, description), LocalField::merge);
     return new TypeSet(newRefs, this.elementTypes, merged, this.lazyElements, this.lazyFields,
-      this.describedTypes);
+      this.describedTypes, hasUnknownAlternative);
   }
 
   /**
@@ -416,7 +450,7 @@ public record TypeSet(
     }
     merged.put(ref, bucket);
     return new TypeSet(newRefs, this.elementTypes, merged, this.lazyElements, this.lazyFields,
-      this.describedTypes);
+      this.describedTypes, hasUnknownAlternative);
   }
 
   /**
@@ -435,7 +469,7 @@ public record TypeSet(
     var bucket = merged.computeIfAbsent(ref, k -> new LinkedHashMap<>());
     bucket.merge(name, new LazyField(types, description), LazyField::merge);
     return new TypeSet(newRefs, this.elementTypes, this.localFields, this.lazyElements, merged,
-      this.describedTypes);
+      this.describedTypes, hasUnknownAlternative);
   }
 
   /**

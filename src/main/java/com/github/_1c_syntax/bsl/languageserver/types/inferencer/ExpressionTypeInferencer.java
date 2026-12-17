@@ -273,7 +273,7 @@ public class ExpressionTypeInferencer {
                                         InferredExpressionTypeIndex.ContextualQuery rootQuery) {
     var parts = new ArrayList<InferredExpressionTypeIndex.ContextualQuery>(contexts.size());
     var values = new ArrayList<TypeSet>(contexts.size());
-    var result = TypeSet.EMPTY;
+    TypeSet result = null;
     var complete = true;
     for (var context : ExecutionContext.copyOf(contexts)) {
       var query = inferredExpressionTypeIndex.contextualQuery(parent.documentContext.getUri(), ast, context);
@@ -287,12 +287,13 @@ public class ExpressionTypeInferencer {
       }
       parts.add(query);
       values.add(types);
-      result = result.union(types);
+      result = result == null ? types : result.unionAlternatives(types);
     }
+    var union = result == null ? TypeSet.EMPTY : result;
     if (complete && hasCurrentReturnInputs(parent)) {
-      inferredExpressionTypeIndex.putNeutralFromContexts(rootQuery, parts, values, result);
+      inferredExpressionTypeIndex.putNeutralFromContexts(rootQuery, parts, values, union);
     }
-    return result;
+    return union;
   }
 
   private TypeSet inferRootExpression(BslExpression expression, InferenceContext ctx,
@@ -847,11 +848,10 @@ public class ExpressionTypeInferencer {
 
   private TypeSet inferBinary(BinaryOperationNode node, InferenceContext ctx) {
     var op = node.getOperator();
-    if (op == BslOperator.DEREFERENCE) {
-      return inferDereference(node, ctx);
-    }
-    if (op == BslOperator.INDEX_ACCESS) {
-      return inferIndexAccess(node, ctx);
+    if (op == BslOperator.DEREFERENCE || op == BslOperator.INDEX_ACCESS) {
+      var left = inferInternal(node.getLeft(), ctx);
+      var accessed = op == BslOperator.DEREFERENCE ? inferDereference(node, ctx, left) : inferIndexAccess(node, ctx, left);
+      return accessed.withUnknownAlternative(accessed.hasUnknownAlternative() || left.hasUnknownAlternative());
     }
     if (isLogical(op) || isComparison(op)) {
       return TypeSet.of(BOOLEAN);
@@ -891,8 +891,7 @@ public class ExpressionTypeInferencer {
    * (т.е. {@code .Вставить(...)} в скоупе уже наполнил карту ключей). Иначе —
    * sequence-путь по умолчанию.
    */
-  private TypeSet inferIndexAccess(BinaryOperationNode node, InferenceContext ctx) {
-    var leftTypes = inferInternal(node.getLeft(), ctx);
+  private TypeSet inferIndexAccess(BinaryOperationNode node, InferenceContext ctx, TypeSet leftTypes) {
     if (leftTypes.isEmpty()) {
       return TypeSet.EMPTY;
     }
@@ -1003,8 +1002,7 @@ public class ExpressionTypeInferencer {
     }
   }
 
-  private TypeSet inferDereference(BinaryOperationNode node, InferenceContext ctx) {
-    var leftTypes = inferInternal(node.getLeft(), ctx);
+  private TypeSet inferDereference(BinaryOperationNode node, InferenceContext ctx, TypeSet leftTypes) {
     if (leftTypes.isEmpty()) {
       return TypeSet.EMPTY;
     }
@@ -1129,7 +1127,7 @@ public class ExpressionTypeInferencer {
   private TypeSet inferTernary(TernaryOperatorNode node, InferenceContext ctx) {
     var truthy = inferInternal(node.getTruePart(), ctx);
     var falsy = inferInternal(node.getFalsePart(), ctx);
-    return truthy.union(falsy);
+    return truthy.unionAlternatives(falsy);
   }
 
   // ---------------------------------------------------------------------------
@@ -1646,7 +1644,9 @@ public class ExpressionTypeInferencer {
       ctx.inheritMissingInputs(refining);
       ctx.failed |= refining.failed;
       ctx.depthCut |= refining.depthCut;
-      if (refined.isEmpty() || refined.equals(current)) {
+      // recursiveKnot использует типы и уточнения приближения. Изменение только признака полноты
+      // не меняет вход следующего прохода, а наружу нужно вернуть результат уточнения.
+      if (refined.isEmpty() || refined.equals(current.withUnknownAlternative(refined.hasUnknownAlternative()))) {
         return refined.isEmpty() ? current : refined;
       }
       current = refined;
@@ -1823,10 +1823,11 @@ public class ExpressionTypeInferencer {
    */
   private static TypeSet inferInContexts(Set<ExecutionContext> contexts, InferenceContext ctx,
                                          Function<InferenceContext, TypeSet> inference) {
-    var result = TypeSet.EMPTY;
+    TypeSet result = null;
     for (var context : ExecutionContext.copyOf(contexts)) {
       var nested = ctx.nested(ctx.documentContext, context);
-      result = result.union(inference.apply(nested));
+      var types = inference.apply(nested);
+      result = result == null ? types : result.unionAlternatives(types);
       ctx.inheritMissingInputs(nested);
       ctx.failed |= nested.failed;
       ctx.cycleCut |= nested.cycleCut;
@@ -1837,7 +1838,7 @@ public class ExpressionTypeInferencer {
       ctx.cutMethods.addAll(nested.cutMethods);
       ctx.flowBodiesRead.addAll(nested.flowBodiesRead);
     }
-    return result;
+    return result == null ? TypeSet.EMPTY : result;
   }
 
   /**

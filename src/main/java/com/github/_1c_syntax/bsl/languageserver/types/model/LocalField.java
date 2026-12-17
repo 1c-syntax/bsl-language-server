@@ -21,6 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.model;
 
+import java.util.function.BinaryOperator;
+
 /**
  * Поле «открытого» объекта данных ({@code Структура} / {@code ТаблицаЗначений}
  * с известным набором ключей/колонок): типы значения плюс текстовое описание из
@@ -55,7 +57,15 @@ public record LocalField(TypeSet types, String description) {
    * описание — первое непустое (детерминированно, приоритет у {@code first}).
    */
   public static LocalField merge(LocalField first, LocalField second) {
-    var mergedTypes = first.types.union(second.types);
+    return merge(first, second, TypeSet::union);
+  }
+
+  static LocalField mergeAlternatives(LocalField first, LocalField second) {
+    return merge(first, second, TypeSet::unionAlternatives);
+  }
+
+  private static LocalField merge(LocalField first, LocalField second, BinaryOperator<TypeSet> mergeTypes) {
+    var mergedTypes = mergeTypes.apply(first.types, second.types);
     var mergedDescription = first.description.isBlank() ? second.description : first.description;
     return new LocalField(mergedTypes, mergedDescription);
   }

@@ -164,8 +164,11 @@ public class GuardConditionNarrowing extends AbstractDocumentLifecycleClearableI
       if (type == null) {
         return TypeSet.of(UNDEFINED);
       }
-      // Набор заменяется целиком: проверка типа в коде утверждает про переменную больше,
-      // чем известно из присваиваний. Если тип уже был в наборе, он остаётся со своими уточнениями.
+      // Проверка доказывает тип переменной. Уточнения из неполного набора могут относиться
+      // только к известной альтернативе, поэтому сохраняем их лишь при полном выводе.
+      if (incoming.hasUnknownAlternative()) {
+        return TypeSet.of(ref);
+      }
       var retained = incoming.retaining(ref);
       return retained.isEmpty() ? TypeSet.of(ref) : retained;
     }
