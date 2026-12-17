@@ -24,6 +24,10 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMessage;
 import com.github._1c_syntax.bsl.languageserver.types.model.AccessMode;
+import com.github._1c_syntax.bsl.languageserver.types.model.BilingualString;
+import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
+import com.github._1c_syntax.bsl.languageserver.types.model.PlatformMetadata;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -33,6 +37,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.PATH_TO_METADATA;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -177,6 +183,44 @@ class AssignToReadOnlyPropertyDiagnosticTest extends AbstractDiagnosticTest<Assi
       .as("accessMode=READ маркеры в JSON-fallback должны населить индекс")
       .isTrue();
     assertThat(typeRegistry.isReadOnlyMemberName("Ссылка")).isTrue();
+  }
+
+  @Test
+  void detectsExpandedReadOnlyMemberBeforeSpecializationMaterialization() {
+    initServerContext(PATH_TO_METADATA);
+    context.getConfiguration();
+
+    var genericRef = typeRegistry.intern(TypeKind.PLATFORM, "ТестМенеджер.<Имя>");
+    var specializedRef = typeRegistry.intern(TypeKind.CONFIGURATION, "ТестМенеджер.Объект1");
+    var readOnlyMeta = new PlatformMetadata(
+      "", "", List.of(), Set.of(), AccessMode.READ, "", "", List.of(), List.of()
+    );
+    var template = MemberDescriptor.genericProperty("<Имя значения>", specializedRef, "")
+      .withBilingualName(BilingualString.of("<Имя значения>", "<Value name>"))
+      .withMetadata(readOnlyMeta);
+    typeRegistry.registerMemberSource(genericRef, () -> List.of(template), FileType.BSL);
+    typeRegistry.registerMemberExpansion(
+      specializedRef,
+      genericRef,
+      Map.of("Имя", "Объект1"),
+      Map.of("Имя значения", List.of("УникальноеЗначениеТолькоЧтение")),
+      FileType.BSL
+    );
+
+    assertThat(typeRegistry.isReadOnlyMemberName("УникальноеЗначениеТолькоЧтение"))
+      .as("имя развёрнутого read-only члена должно индексироваться до вызова getMembers")
+      .isTrue();
+
+    var snapshot = typeRegistry.expandedMembers(
+      genericRef,
+      Map.of("Имя", "Объект1"),
+      Map.of("Имя значения", List.of("УникальныйСнимокТолькоЧтение")),
+      FileType.BSL
+    );
+    assertThat(snapshot).hasSize(1);
+    assertThat(typeRegistry.isReadOnlyMemberName("УникальныйСнимокТолькоЧтение"))
+      .as("имя из expandedMembers должно сразу попадать в read-only индекс")
+      .isTrue();
   }
 
   private List<Diagnostic> getDiagnosticsAsCommonModule() {
