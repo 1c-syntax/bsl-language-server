@@ -24,14 +24,15 @@ package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
+import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex.FlowBodyKey;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
-import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Set;
 
@@ -63,7 +64,8 @@ class ContextualReturnCacheTest {
     var guard = new ContextualReturnCache.Guard(key, Set.of(method), Set.of(), 4);
     var otherStack = new ContextualReturnCache.Guard(key, Set.of(method, caller), Set.of(), 4);
     var otherDepth = new ContextualReturnCache.Guard(key, Set.of(method), Set.of(), 5);
-    var otherBody = new ContextualReturnCache.Guard(key, Set.of(method), Set.of(mock(BSLParser.CodeBlockContext.class)), 4);
+    var otherBody = new ContextualReturnCache.Guard(key, Set.of(method),
+      Set.of(new FlowBodyKey(URI.create("file:///other.bsl"), 1)), 4);
     var inputs = cache.approximationInputs(guard);
 
     assertThat(cache.approximationInputs(guard)).isSameAs(inputs);
@@ -186,8 +188,8 @@ class ContextualReturnCacheTest {
     var left = mock(MethodSymbol.class);
     var right = mock(MethodSymbol.class);
     var dependency = mock(MethodSymbol.class);
-    var leftBody = mock(BSLParser.CodeBlockContext.class);
-    var rightBody = mock(BSLParser.CodeBlockContext.class);
+    var leftBody = new FlowBodyKey(URI.create("file:///doc.bsl"), 10);
+    var rightBody = new FlowBodyKey(URI.create("file:///doc.bsl"), 20);
     var key = new ContextualReturnKey(method, ExecutionContext.SERVER);
     var original = new ContextualReturnCache.Guard(key, Set.of(method, root), Set.of(leftBody),
       Set.of(left), Set.of(), 4, false);
@@ -208,7 +210,7 @@ class ContextualReturnCacheTest {
     var cache = new ContextualReturnCache();
     var method = mock(MethodSymbol.class);
     var root = mock(MethodSymbol.class);
-    var body = mock(BSLParser.CodeBlockContext.class);
+    var body = new FlowBodyKey(URI.create("file:///doc.bsl"), 30);
     var key = new ContextualReturnKey(method, ExecutionContext.SERVER);
     var active = new ContextualReturnCache.Guard(key, Set.of(method, root), Set.of(body),
       Set.of(root), Set.of(), 4, false);

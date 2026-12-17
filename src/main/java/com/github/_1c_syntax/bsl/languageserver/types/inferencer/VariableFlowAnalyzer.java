@@ -213,6 +213,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     private final Runnable cellsChanged;
     private final Runnable cellRead;
+    private final Runnable cachedFlowRead;
     /** Проекция локального результата живёт только в запросе и не заменяет общие facts тела. */
     private @Nullable Map<ReturnedLocalFlow.Key, @Nullable Facts> independentReturnFacts;
 
@@ -233,7 +234,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     }
 
     FlowSession(Runnable cellsChanged, Runnable cellRead) {
+      this(cellsChanged, cellRead, () -> {});
+    }
+
+    FlowSession(Runnable cellsChanged, Runnable cellRead, Runnable cachedFlowRead) {
       this.cellRead = cellRead;
+      this.cachedFlowRead = cachedFlowRead;
       this.cellsChanged = () -> {
         if (independentReturnFacts != null) {
           independentReturnFacts.clear();
@@ -245,6 +251,11 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     /** Вход мог быть прочитан через готовое окружение без вызова cellOf в текущем вычислении. */
     void noteCellInput() {
       cellRead.run();
+    }
+
+    /** Использовано готовое кешированное окружение или ячейка без пересчёта зависимостей. */
+    void noteCachedFlowRead() {
+      cachedFlowRead.run();
     }
 
     private Set<VariableSymbol> completedCells() {
@@ -700,6 +711,9 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       : (inputs.preparingCells() && !settled.independentlyPrepared()))) {
       inputs.noteIncompleteCellInput().run();
     }
+    if (settled != null) {
+      session.noteCachedFlowRead();
+    }
     var current = settled == null ? session.cells.get(variable) : settled.types();
     return current == null ? inputs.declaredFact().apply(variable) : current;
   }
@@ -1025,17 +1039,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
   private Facts factsOf(DocumentContext documentContext, BSLParser.CodeBlockContext body,
     FlowLayout layout, FlowInputs inputs, @Nullable BooleanSupplier sharedRoot) {
-    Map<BSLParser.CodeBlockContext, Facts> byBody = null;
-    if (inputs.cacheable()) {
-      byBody = inputs.executionContext() == null
-        ? factsByUri.computeIfAbsent(documentContext.getUri(), uri -> new ConcurrentHashMap<>())
-        : contextualFactsByUri.computeIfAbsent(documentContext.getUri(), uri -> new ConcurrentHashMap<>())
-          .computeIfAbsent(inputs.executionContext(), context -> new ConcurrentHashMap<>());
-    }
+    var byBody = writableFactsBucket(documentContext.getUri(), inputs);
     if (byBody != null) {
       var cached = byBody.get(body);
       if (cached != null) {
         inputs.session().noteCellInput();
+        inputs.session().noteCachedFlowRead();
         return cached;
       }
     }
@@ -1044,17 +1053,37 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       var independent = modeIndependentFacts(documentContext, body, inputs);
       if (independent != null) {
         inputs.session().noteCellInput();
+        inputs.session().noteCachedFlowRead();
         return independent;
       }
       ensureRootCells(documentContext, body, inputs, sharedRoot);
       if (sharedRoot.getAsBoolean() && !inputs.session().computing() && !inputs.sawMissing().getAsBoolean()) {
         var target = byBody;
         inputs.session().noteCellInput();
-        return rootComputations.compute(documentContext.getUri(), body, inputs.executionContext(),
-          () -> target.get(body), () -> computeAndPublish(documentContext, body, layout, inputs, target, sharedRoot));
+        var computedHere = new java.util.concurrent.atomic.AtomicBoolean();
+        var facts = rootComputations.compute(documentContext.getUri(), body, inputs.executionContext(),
+          () -> target.get(body), () -> {
+            computedHere.set(true);
+            return computeAndPublish(documentContext, body, layout, inputs, target, sharedRoot);
+          });
+        if (!computedHere.get()) {
+          inputs.session().noteCachedFlowRead();
+        }
+        return facts;
       }
     }
     return computeAndPublish(documentContext, body, layout, inputs, byBody, sharedRoot);
+  }
+
+  private @Nullable Map<BSLParser.CodeBlockContext, Facts> writableFactsBucket(URI uri, FlowInputs inputs) {
+    if (!inputs.cacheable()) {
+      return null;
+    }
+    var context = inputs.executionContext();
+    return context == null
+      ? factsByUri.computeIfAbsent(uri, _ -> new ConcurrentHashMap<>())
+      : contextualFactsByUri.computeIfAbsent(uri, _ -> new ConcurrentHashMap<>())
+        .computeIfAbsent(context, _ -> new ConcurrentHashMap<>());
   }
 
   @Nullable Facts cachedFacts(URI uri, BSLParser.CodeBlockContext body, FlowInputs inputs) {
