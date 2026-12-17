@@ -49,23 +49,25 @@ class YodaConditionsDiagnosticTest extends AbstractDiagnosticTest<YodaConditions
   void test() {
     List<Diagnostic> diagnostics = getDiagnostics();
 
-    assertThat(diagnostics).hasSize(15);
+    assertThat(diagnostics).hasSize(17);
     assertThat(diagnostics, true)
-      .hasRange(3, 9, 3, 18)
-      .hasRange(8, 9, 8, 21)
-      .hasRange(13, 9, 13, 26)
-      .hasRange(18, 9, 18, 22)
-      .hasRange(23, 9, 23, 19)
-      .hasRange(28, 9, 28, 18)
-      .hasRange(32, 9, 32, 19)
-      .hasRange(36, 9, 36, 18)
-      .hasRange(40, 9, 40, 19)
-      .hasRange(44, 9, 44, 19)
-      .hasRange(49, 10, 49, 19)
-      .hasRange(49, 24, 49, 33)
-      .hasRange(68, 9, 68, 26)
-      .hasRange(72, 9, 72, 19)
-      .hasRange(76, 9, 76, 35);
+      .hasRange(3, 11, 3, 12)
+      .hasRange(8, 14, 8, 15)
+      .hasRange(13, 20, 13, 21)
+      .hasRange(18, 16, 18, 17)
+      .hasRange(23, 12, 23, 13)
+      .hasRange(28, 11, 28, 12)
+      .hasRange(32, 11, 32, 13)
+      .hasRange(36, 11, 36, 12)
+      .hasRange(40, 11, 40, 13)
+      .hasRange(44, 11, 44, 13)
+      .hasRange(49, 12, 49, 13)
+      .hasRange(49, 26, 49, 27)
+      .hasRange(68, 11, 68, 12)
+      .hasRange(72, 11, 72, 12)
+      .hasRange(76, 11, 76, 12)
+      .hasRange(81, 11, 81, 12)
+      .hasRange(85, 11, 85, 12);
   }
 
   /**

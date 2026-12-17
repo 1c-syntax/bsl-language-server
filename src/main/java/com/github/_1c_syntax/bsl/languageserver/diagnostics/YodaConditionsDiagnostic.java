@@ -25,14 +25,11 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticM
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
-import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.BinaryOperationNode;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.BslExpression;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.BslOperator;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionNodeType;
-import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.TernaryOperatorNode;
 import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.UnaryOperationNode;
-import org.antlr.v4.runtime.Token;
 
 import java.util.EnumSet;
 import java.util.Set;
@@ -67,7 +64,7 @@ public class YodaConditionsDiagnostic extends AbstractExpressionTreeDiagnostic {
 
   /**
    * Проверяет бинарную операцию на «йода-синтаксис»: литерал слева, не литерал справа.
-   * Замечание ставится на всё выражение сравнения, после чего обход продолжается,
+   * Замечание ставится на оператор сравнения, после чего обход продолжается,
    * чтобы поймать сравнения, вложенные в логические связки и аргументы вызовов.
    *
    * @param node узел бинарной операции дерева выражений
@@ -105,40 +102,11 @@ public class YodaConditionsDiagnostic extends AbstractExpressionTreeDiagnostic {
   }
 
   /**
-   * Регистрирует замечание на всё выражение сравнения — от первого токена левого
-   * операнда до последнего токена правого операнда.
+   * Регистрирует замечание на оператор сравнения.
    *
    * @param node узел бинарной операции, на которую добавляется замечание
    */
   private void addDiagnostic(BinaryOperationNode node) {
-    var startToken = Trees.getTokens(node.getLeft().getRepresentingAst())
-      .stream()
-      .findFirst()
-      .orElseThrow();
-
-    var endToken = getLastToken(node.getRight());
-
-    diagnosticStorage.addDiagnostic(startToken, endToken);
-  }
-
-  /**
-   * Возвращает последний токен выражения. У операций и тернарного оператора
-   * {@code representingAst} указывает на сам оператор или на всё выражение,
-   * поэтому для них спускаемся к последнему смысловому операнду.
-   *
-   * @param expression узел дерева выражений
-   * @return последний токен полного выражения
-   */
-  private static Token getLastToken(BslExpression expression) {
-    if (expression instanceof BinaryOperationNode binaryOperation) {
-      return getLastToken(binaryOperation.getRight());
-    }
-    if (expression instanceof UnaryOperationNode unaryOperation) {
-      return getLastToken(unaryOperation.getOperand());
-    }
-    if (expression instanceof TernaryOperatorNode ternaryOperator) {
-      return getLastToken(ternaryOperator.getFalsePart());
-    }
-    return Trees.getTokens(expression.getRepresentingAst()).getLast();
+    diagnosticStorage.addDiagnostic(node.getRepresentingAst());
   }
 }
