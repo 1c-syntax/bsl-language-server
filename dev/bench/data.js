@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797454310123,
+  "lastUpdate": 1797502944833,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48329,6 +48329,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 3.0607306688109976",
             "extra": "mean: 335.9709156354268 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d8bdb2ce4b8bdaaf901a2f3b8159808b89393589",
+          "message": "Merge pull request #5095 from 1c-syntax/dependabot/gradle/org.eclipse.jgit-org.eclipse.jgit-8.0.0.202612020050-r\n\nchore(deps): bump org.eclipse.jgit:org.eclipse.jgit from 7.8.1.202611041320-r to 8.0.0.202612020050-r",
+          "timestamp": "2026-12-17T10:52:26+01:00",
+          "tree_id": "daffca0ea7100ac846d4f6f1c8934b5716cb424e",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/d8bdb2ce4b8bdaaf901a2f3b8159808b89393589"
+        },
+        "date": 1797502941292,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 316.68770639101666,
+            "unit": "sec",
+            "range": "stddev: 10.595681534464742",
+            "extra": "mean: 316.68770639101666 sec\nrounds: 3"
           }
         ]
       }
