@@ -27,9 +27,9 @@ import com.github._1c_syntax.bsl.languageserver.cfg.WhileLoopVertex;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SymbolTree;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.VariableKind;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Facts;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
-import com.github._1c_syntax.bsl.parser.BSLLexer;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.jspecify.annotations.Nullable;
@@ -37,6 +37,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,8 +54,11 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     if (inputs.readModuleVariables() == null) {
       return analyzer.compute(document, body, layout, inputs);
     }
-    var choice = writerInputs.computeIfAbsent(body, key -> Optional.ofNullable(select(
-      document.getSymbolTree(), key, layout, analyzer.variablesOf(document, key, layout, inputs), requested, inputs)));
+    var choice = writerInputs.computeIfAbsent(body, (BSLParser.CodeBlockContext key) -> {
+      var variables = analyzer.variablesOf(document, key, layout, inputs);
+      var graph = analyzer.writerGraphOf(document, key, layout, variables, inputs);
+      return Optional.ofNullable(select(variables, graph, requested, inputs));
+    });
     if (choice.isEmpty()) {
       return analyzer.compute(document, body, layout, inputs);
     }
@@ -66,43 +70,134 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     return analyzer.computeFacts(document, body, layout, inputs, selected.variables());
   }
 
-  private static @Nullable CellWriterInputs select(SymbolTree tree, BSLParser.CodeBlockContext body, FlowLayout layout,
-                                           FlowVariables variables, List<VariableSymbol> requested, FlowInputs inputs) {
-    var visible = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
-    visible.addAll(variables.visibleVariables());
+  static Facts computeTarget(VariableFlowAnalyzer analyzer, DocumentContext document, BSLParser.CodeBlockContext body,
+                             FlowLayout layout, VariableSymbol target, FlowInputs inputs) {
+    if (inputs.readModuleVariables() == null) {
+      return analyzer.compute(document, body, layout, inputs);
+    }
+    var variables = analyzer.variablesOf(document, body, layout, inputs);
+    if (!variables.indexes().containsKey(target) || variables.variables().size() <= 1) {
+      return analyzer.compute(document, body, layout, inputs);
+    }
+    var graph = analyzer.writerGraphOf(document, body, layout, variables, inputs);
+    var selected = selectTarget(variables, graph, target, inputs);
+    if (selected == null) {
+      return analyzer.compute(document, body, layout, inputs);
+    }
+    updateContextSensitivity(selected.variables().variables(), inputs);
+    analyzer.ensureCellsFor(document, selected.readCells(), inputs, null);
+    var flowVariables = inputs.session().cellsComputing()
+      ? selected.variables().forCells(inputs.session().completedCells())
+      : selected.variables();
+    return analyzer.computeFacts(document, body, layout, inputs, flowVariables);
+  }
+
+  private static void updateContextSensitivity(List<VariableSymbol> variables, FlowInputs inputs) {
+    if (!inputs.session().contextTracking) {
+      return;
+    }
+    for (var variable : variables) {
+      if ((variable.getKind() == VariableKind.PARAMETER && !inputs.session().contextFreeDeclarations)
+        || variable.getKind() == VariableKind.MODULE
+        || variable.getKind() == VariableKind.GLOBAL
+        || inputs.sharedWithOtherBodies().test(variable)) {
+        inputs.session().contextSensitive = true;
+        return;
+      }
+    }
+  }
+
+  static List<VariableSymbol> readCellsForWriter(VariableFlowAnalyzer analyzer, DocumentContext document,
+                                                 BSLParser.CodeBlockContext body, List<VariableSymbol> requested,
+                                                 FlowInputs inputs,
+                                                 Map<BSLParser.CodeBlockContext, Optional<CellWriterInputs>> writerInputs) {
+    var layout = analyzer.layoutOf(document, body);
+    var choice = writerInputs.computeIfAbsent(body, (BSLParser.CodeBlockContext key) -> {
+      var variables = analyzer.variablesOf(document, key, layout, inputs);
+      var graph = analyzer.writerGraphOf(document, key, layout, variables, inputs);
+      return Optional.ofNullable(select(variables, graph, requested, inputs));
+    });
+    if (choice.isPresent()) {
+      return choice.orElseThrow().readCells();
+    }
+    return analyzer.variablesOf(document, body, layout, inputs).readModuleVariables().stream()
+      .filter(inputs.sharedWithOtherBodies()).toList();
+  }
+
+  private static @Nullable CellWriterInputs selectTarget(FlowVariables variables, BodyVariableGraph graph,
+                                                         VariableSymbol target, FlowInputs inputs) {
+    if (!variables.indexes().containsKey(target)) {
+      return null;
+    }
+    var selected = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
+    var pending = new ArrayDeque<VariableSymbol>();
+    selected.add(target);
+    pending.add(target);
+    if (!expandDependencies(variables, graph, selected, pending)) {
+      return null;
+    }
+    var projected = variables.forVariables(selected);
+    var readCells = projected.variables().stream()
+      .filter(inputs.sharedWithOtherBodies())
+      .filter(variable -> variable == target || variables.readModuleVariables().contains(variable))
+      .toList();
+    return new CellWriterInputs(projected, readCells);
+  }
+
+  static BodyVariableGraph buildGraph(SymbolTree tree, BSLParser.CodeBlockContext body, FlowLayout layout,
+                                      FlowVariables variables, FlowInputs inputs) {
+    return new BodyVariableGraph(tree, body, layout, variables, inputs);
+  }
+
+  private static @Nullable CellWriterInputs select(FlowVariables variables, BodyVariableGraph graph,
+                                                   List<VariableSymbol> requested, FlowInputs inputs) {
     var selected = Collections.newSetFromMap(new IdentityHashMap<VariableSymbol, Boolean>());
     var pending = new ArrayDeque<VariableSymbol>();
     for (var variable : requested) {
-      if (visible.contains(variable) && selected.add(variable)) {
+      if (graph.containsVisible(variable) && selected.add(variable)) {
         pending.add(variable);
       }
     }
     if (pending.isEmpty()) {
       return null;
     }
-
-    var dependencies = dependencies(layout, variables, inputs);
-    var examined = Collections.newSetFromMap(new IdentityHashMap<ParserRuleContext, Boolean>());
-    addReferencedVariables(tree, body, controlReads(body, layout), examined, visible, selected, pending);
-    while (!pending.isEmpty()) {
-      var variable = pending.removeFirst();
-      if (!variables.indexes().containsKey(variable)) {
-        return null;
+    for (var variable : graph.controlReads()) {
+      if (selected.add(variable)) {
+        pending.addLast(variable);
       }
-      addReferencedVariables(tree, body, dependencies.getOrDefault(variable, List.of()), examined, visible,
-        selected, pending);
     }
-    if (selected.size() == variables.variables().size()) {
+    if (!expandDependencies(variables, graph, selected, pending)) {
       return null;
     }
-
     var projected = variables.forVariables(selected);
     var readCells = projected.variables().stream()
       .filter(inputs.sharedWithOtherBodies()).filter(variables.readModuleVariables()::contains).toList();
     return new CellWriterInputs(projected, readCells);
   }
 
-  private static Map<VariableSymbol, List<ParserRuleContext>> dependencies(FlowLayout layout,
+  private static boolean expandDependencies(
+    FlowVariables variables,
+    BodyVariableGraph graph,
+    Set<VariableSymbol> selected,
+    Deque<VariableSymbol> pending
+  ) {
+    var totalVariables = variables.variables().size();
+    while (!pending.isEmpty()) {
+      var variable = pending.removeFirst();
+      var index = variables.indexes().get(variable);
+      if (index == null || selected.size() == totalVariables) {
+        return false;
+      }
+      for (var dependency : graph.dependenciesOf(variable, index)) {
+        if (selected.add(dependency)) {
+          pending.addLast(dependency);
+        }
+      }
+    }
+    return selected.size() < totalVariables;
+  }
+
+  static Map<VariableSymbol, List<ParserRuleContext>> dependencies(FlowLayout layout,
     FlowVariables variables, FlowInputs inputs) {
     Map<VariableSymbol, List<ParserRuleContext>> result = new IdentityHashMap<>();
     variables.changesByStatement().forEach((statement, changes) ->
@@ -122,7 +217,7 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
   }
 
   /** Заголовки циклов и самостоятельные вызовы читают входы при выполнении тела. */
-  private static List<ParserRuleContext> controlReads(BSLParser.CodeBlockContext body, FlowLayout layout) {
+  static List<ParserRuleContext> controlReads(BSLParser.CodeBlockContext body, FlowLayout layout) {
     var result = new ArrayList<>(Trees.<ParserRuleContext>findAllRuleNodes(body, BSLParser.RULE_callStatement));
     for (var vertex : layout.orderedVertices()) {
       switch (vertex) {
@@ -135,23 +230,5 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
       }
     }
     return result;
-  }
-
-  /** Учитываются переменные в операторах, включая получателей и индексы. */
-  private static void addReferencedVariables(SymbolTree tree, BSLParser.CodeBlockContext body,
-    List<ParserRuleContext> statements, Set<ParserRuleContext> examined, Set<VariableSymbol> visible,
-    Set<VariableSymbol> selected, ArrayDeque<VariableSymbol> pending) {
-    for (var statement : statements) {
-      if (!examined.add(statement)) {
-        continue;
-      }
-      for (var token : Trees.findAllTokenNodes(statement, BSLLexer.IDENTIFIER)) {
-        if (!FlowVariables.isVariableIdentifier(token)) {
-          continue;
-        }
-        tree.getVariableSymbolInScope(body, token.getText()).filter(visible::contains).filter(selected::add)
-          .ifPresent(pending::addLast);
-      }
-    }
   }
 }

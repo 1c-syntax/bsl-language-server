@@ -28,6 +28,7 @@ import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionCon
 import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraphIndex;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SymbolTree;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
@@ -37,6 +38,8 @@ import com.github._1c_syntax.bsl.languageserver.index.SourceBoundRecords;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
+import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.BslExpression;
+import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.parser.BSLParser.CodeBlockContext;
 import lombok.RequiredArgsConstructor;
@@ -121,6 +124,9 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
   /** Переменные и места их изменений не зависят от режима или текущих приближений типов. */
   private final SourceBoundRecords<SymbolTree, Map<BSLParser.CodeBlockContext, FlowVariables>> variablesByUri =
     new SourceBoundRecords<>();
+  /** Граф зависимостей видимых переменных тела для отбора входов писателей ячеек. */
+  private final SourceBoundRecords<SymbolTree, Map<BSLParser.CodeBlockContext, BodyVariableGraph>>
+    writerGraphsByUri = new SourceBoundRecords<>();
   private final Map<URI, Map<BSLParser.CodeBlockContext, Facts>> factsByUri = new ConcurrentHashMap<>();
   /** Только завершённые внешние расчёты без зависимости от выбранного режима. */
   private final Map<URI, Map<BSLParser.CodeBlockContext, ModeIndependentFacts>> modeIndependentFactsByUri =
@@ -130,7 +136,35 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
   private record ModeIndependentFacts(Facts facts, long generation) {
   }
 
-  record SettledCell(TypeSet types, boolean independentlyPrepared) {}
+  record SettledCellDependencies(
+    Set<MethodSymbol> consulted,
+    Set<URI> uris,
+    Set<MethodSymbol> missingMethods,
+    BooleanSupplier valid
+  ) {
+    boolean isValid() {
+      return valid.getAsBoolean();
+    }
+  }
+
+  record SettledCell(
+    TypeSet types,
+    boolean independentlyPrepared,
+    boolean incomplete,
+    @Nullable SettledCellDependencies dependencies
+  ) {
+    SettledCell(TypeSet types, boolean independentlyPrepared) {
+      this(types, independentlyPrepared, false, null);
+    }
+
+    SettledCell(TypeSet types, boolean independentlyPrepared, boolean incomplete) {
+      this(types, independentlyPrepared, incomplete, null);
+    }
+
+    boolean isCurrent() {
+      return dependencies == null || dependencies.isValid();
+    }
+  }
 
   /**
    * Окружения по документу, режиму и телу. Создаются только для запрошенных режимов,
@@ -152,6 +186,11 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * посчитаны: после правки документа прежние не отдаются.
    */
   private final SourceBoundRecords<SymbolTree, Map<VariableSymbol, SettledCell>> cellsByUri = new SourceBoundRecords<>();
+  /** Временные корневые ячейки вложенных запросов при доразрешении возвратов (не попадают в {@code cellsOf}). */
+  private final SourceBoundRecords<SymbolTree, Map<ExecutionContext, Map<VariableSymbol, SettledCell>>>
+    transientContextualCellsByUri = new SourceBoundRecords<>();
+  private final SourceBoundRecords<SymbolTree, Map<VariableSymbol, SettledCell>> transientCellsByUri =
+    new SourceBoundRecords<>();
 
   /**
    * Места изменения переменной, уже спрошенные у вызывающего.
@@ -163,6 +202,21 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    */
   private final SourceBoundRecords<SymbolTree, Map<VariableSymbol, Changes>> changesByUri =
     new SourceBoundRecords<>();
+  private final SourceBoundRecords<SymbolTree, Map<BSLParser.ExpressionContext, Optional<BslExpression>>>
+    expressionsByUri = new SourceBoundRecords<>();
+
+  @Nullable BslExpression expressionTree(DocumentContext owner, BSLParser.@Nullable ExpressionContext expression) {
+    if (expression == null) {
+      return null;
+    }
+    if (DiagnosticDeclarationSession.current() != null) {
+      return DiagnosticDeclarationSession.expressionTree(expression);
+    }
+    return expressionsByUri
+      .get(owner.getUri(), owner.getSymbolTreeNoLock(), tree -> new ConcurrentHashMap<>())
+      .computeIfAbsent(expression, key -> Optional.ofNullable(ExpressionTreeBuildingVisitor.buildExpressionTree(key)))
+      .orElse(null);
+  }
 
   /** Включить отслеживание только для колбэков инференсера, знающих о зависимости от режима. */
   void startContextTracking(FlowSession session) {
@@ -213,8 +267,39 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     private final Runnable cellsChanged;
     private final Runnable cellRead;
+    private final CellCounters counters = new CellCounters();
     /** Проекция локального результата живёт только в запросе и не заменяет общие facts тела. */
     private @Nullable Map<ReturnedLocalFlow.Key, @Nullable Facts> independentReturnFacts;
+    /** Сессионная мемоизация целевых facts для некэшируемых обращений при неизменных ячейках. */
+    private @Nullable Map<BSLParser.CodeBlockContext, Map<VariableSymbol, LocalTargetEntry>> localTargetFacts;
+    private long localTargetFactsVersion = -1L;
+    /** Неопубликованные ячейки, посчитанные под конкретным стеком рекурсии, изолированы от соседних вызовов. */
+    private @Nullable Map<Object, Map<VariableSymbol, ScopedUnpublishedCell>> scopedCells;
+
+    private static final class CellCounters {
+      private long cellVersion;
+      private long cellReads;
+      private long activeEstimateReads;
+      private long incompleteCellReads;
+      private @Nullable Set<VariableSymbol> recordedDirectCellReads;
+      private long recordedDirectCellCalls;
+
+      private CellCounters() {
+        // Нулевые счётчики создаются вместе с FlowSession.
+      }
+    }
+
+    private record ScopedUnpublishedCell(TypeSet types, boolean incompleteInputs) {
+    }
+
+    private record LocalTargetEntry(
+      Object visitedKey,
+      Facts facts,
+      boolean readCell,
+      boolean contextSensitive,
+      boolean incompleteCell
+    ) {
+    }
 
     /** Создать сессию без внешних результатов, зависящих от её приближений. */
     public FlowSession() {
@@ -235,8 +320,12 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     FlowSession(Runnable cellsChanged, Runnable cellRead) {
       this.cellRead = cellRead;
       this.cellsChanged = () -> {
+        counters.cellVersion++;
         if (independentReturnFacts != null) {
           independentReturnFacts.clear();
+        }
+        if (localTargetFacts != null) {
+          localTargetFacts.clear();
         }
         cellsChanged.run();
       };
@@ -244,10 +333,15 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
     /** Вход мог быть прочитан через готовое окружение без вызова cellOf в текущем вычислении. */
     void noteCellInput() {
+      counters.cellReads++;
       cellRead.run();
     }
 
-    private Set<VariableSymbol> completedCells() {
+    long cellReads() {
+      return counters.cellReads;
+    }
+
+    Set<VariableSymbol> completedCells() {
       return cellsDone == null ? Collections.emptySet() : cellsDone;
     }
 
@@ -255,7 +349,11 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       if (cellsDone == null) {
         cellsDone = Collections.newSetFromMap(new IdentityHashMap<>(0));
       }
-      return cellsDone.add(variable);
+      if (cellsDone.add(variable)) {
+        counters.cellVersion++;
+        return true;
+      }
+      return false;
     }
 
     private boolean hasIncompleteCellInputs(VariableSymbol variable) {
@@ -269,33 +367,172 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       incompleteCellInputs.addAll(variables);
     }
 
-    private void publishCells(Map<VariableSymbol, SettledCell> settled, FlowInputs inputs,
-                              @Nullable BooleanSupplier complete) {
-      if (cellsIncomplete || inputs.sawMissing().getAsBoolean() || (complete != null && !complete.getAsBoolean())) {
-        markIncompleteCellInputs(growingCells);
+    void markCellsIncomplete() {
+      cellsIncomplete = true;
+      counters.cellVersion++;
+    }
+
+    void copyActiveCellsTo(FlowSession target) {
+      if (!cellsComputing) {
         return;
       }
-      if (inputs.cacheable()) {
-        growingCells.forEach(variable ->
-          settled.putIfAbsent(variable, new SettledCell(cells.get(variable), inputs.preparingCells())));
+      target.cells.putAll(cells);
+      if (cellsDone != null) {
+        target.cellsDone = Collections.newSetFromMap(new IdentityHashMap<>(cellsDone.size()));
+        target.cellsDone.addAll(cellsDone);
+      }
+      if (incompleteCellInputs != null) {
+        target.incompleteCellInputs = Collections.newSetFromMap(new IdentityHashMap<>(incompleteCellInputs.size()));
+        target.incompleteCellInputs.addAll(incompleteCellInputs);
+      }
+      target.cellsIncomplete = true;
+      target.cellsComputing = true;
+    }
+
+    @Nullable
+    LocalTargetEntry findLocalTargetFacts(
+      BSLParser.CodeBlockContext body,
+      VariableSymbol variable,
+      Object visitedKey
+    ) {
+      if (localTargetFacts == null || localTargetFactsVersion != counters.cellVersion) {
+        return null;
+      }
+      var byVariable = localTargetFacts.get(body);
+      if (byVariable == null) {
+        return null;
+      }
+      var entry = byVariable.get(variable);
+      return entry != null && entry.visitedKey().equals(visitedKey) ? entry : null;
+    }
+
+    void storeLocalTargetFacts(
+      BSLParser.CodeBlockContext body,
+      VariableSymbol variable,
+      LocalTargetEntry entry
+    ) {
+      if (localTargetFacts == null || localTargetFactsVersion != counters.cellVersion) {
+        localTargetFacts = new IdentityHashMap<>();
+        localTargetFactsVersion = counters.cellVersion;
+      }
+      localTargetFacts.computeIfAbsent(body, key -> new IdentityHashMap<>()).put(variable, entry);
+    }
+
+    private void replayLocalTargetHit(LocalTargetEntry hit, FlowInputs inputs) {
+      if (hit.readCell()) {
+        noteCellInput();
+      }
+      if (hit.contextSensitive() && contextTracking) {
+        contextSensitive = true;
+      }
+      if (hit.incompleteCell()) {
+        counters.incompleteCellReads++;
+        inputs.noteIncompleteCellInput().run();
       }
     }
 
-    private boolean preparePendingCells(FlowInputs inputs, List<VariableSymbol> pending,
-                                        Map<VariableSymbol, SettledCell> settled) {
+    private void publishCells(Map<VariableSymbol, SettledCell> targetCells, FlowInputs inputs,
+                              @Nullable BooleanSupplier complete) {
+      var incomplete = cellsIncomplete || inputs.sawMissing().getAsBoolean()
+        || (complete != null && !complete.getAsBoolean());
+      if (incomplete) {
+        markIncompleteCellInputs(growingCells);
+        if (inputs.cacheable() && inputs.allowIncompleteRootCache() && inputs.canCacheIncompleteRoot().getAsBoolean()) {
+          writeSettledCells(targetCells, inputs, false, true);
+        }
+        return;
+      }
+      if (inputs.cacheable()) {
+        writeSettledCells(targetCells, inputs, inputs.preparingCells(), false);
+      }
+    }
+
+    private void writeSettledCells(
+      Map<VariableSymbol, SettledCell> targetCells,
+      FlowInputs inputs,
+      boolean independentlyPrepared,
+      boolean incomplete
+    ) {
+      var dependencies = inputs.settledCellDependencies() == null ? null : inputs.settledCellDependencies().get();
+      growingCells.forEach(variable ->
+        targetCells.compute(variable, (key, previous) -> previous != null && previous.isCurrent()
+          ? previous : new SettledCell(cells.get(variable), independentlyPrepared, incomplete, dependencies)));
+    }
+
+    private boolean preparePendingCells(DocumentContext documentContext, FlowInputs inputs,
+                                        List<VariableSymbol> pending, VariableFlowAnalyzer analyzer) {
       var prepare = inputs.prepareCells();
       if (prepare == null || inputs.cacheable() || computing()) {
         return false;
       }
       prepare.accept(pending);
+      return removeSettledPending(documentContext, inputs, pending, analyzer);
+    }
+
+    private boolean removeSettledPending(DocumentContext documentContext, FlowInputs inputs,
+                                         List<VariableSymbol> pending, VariableFlowAnalyzer analyzer) {
       var done = cellsDone;
-      if (done != null && pending.removeIf(variable -> settled.containsKey(variable) && done.remove(variable))) {
+      if (done != null && pending.removeIf(variable -> analyzer.findSettledCell(documentContext, inputs, variable) != null
+        && done.remove(variable))) {
         cellsChanged.run();
       }
       return pending.isEmpty();
     }
 
-    private void finishCellComputation(boolean outerComputing, List<VariableSymbol> pending, boolean finished) {
+    @Nullable ScopedUnpublishedCell findScopedCell(Object scopeKey, VariableSymbol variable) {
+      if (scopedCells == null) {
+        return null;
+      }
+      var byVariable = scopedCells.get(scopeKey);
+      return byVariable == null ? null : byVariable.get(variable);
+    }
+
+    private void storeScopedCells(
+      Object scopeKey,
+      FlowInputs inputs,
+      boolean converged,
+      @Nullable BooleanSupplier complete
+    ) {
+      var incomplete = !converged
+        || cellsIncomplete
+        || inputs.sawMissing().getAsBoolean()
+        || (complete != null && !complete.getAsBoolean());
+      if (incomplete) {
+        inputs.noteIncompleteCellInput().run();
+      }
+      if (scopedCells == null) {
+        scopedCells = new HashMap<>();
+      }
+      var target = scopedCells.computeIfAbsent(scopeKey, key -> new IdentityHashMap<>());
+      for (var variable : growingCells) {
+        var value = cells.get(variable);
+        if (value != null) {
+          target.put(variable, new ScopedUnpublishedCell(value, incomplete));
+        }
+      }
+    }
+
+    private void removeTemporaryCells(Collection<VariableSymbol> variables) {
+      for (var variable : variables) {
+        cells.remove(variable);
+        if (cellsDone != null) {
+          cellsDone.remove(variable);
+        }
+      }
+    }
+
+    private void finishCellComputation(
+      boolean outerComputing,
+      boolean outerCellsIncomplete,
+      List<VariableSymbol> pending,
+      boolean finished,
+      @Nullable Object scopeKey,
+      FlowInputs inputs
+    ) {
+      if (scopeKey != null) {
+        finishScopedCellComputation(outerComputing, outerCellsIncomplete, pending, finished, inputs);
+        return;
+      }
       if (!finished) {
         markIncompleteCellInputs(pending);
       }
@@ -304,6 +541,26 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         if (!finished) {
           markIncompleteCellInputs(growingCells);
         }
+        growingCells.clear();
+      }
+      cellsChanged.run();
+    }
+
+    private void finishScopedCellComputation(
+      boolean outerComputing,
+      boolean outerCellsIncomplete,
+      List<VariableSymbol> pending,
+      boolean finished,
+      FlowInputs inputs
+    ) {
+      if (!finished) {
+        inputs.noteIncompleteCellInput().run();
+        removeTemporaryCells(pending);
+      }
+      cellsComputing = outerComputing;
+      if (!outerComputing) {
+        cellsIncomplete = outerCellsIncomplete;
+        removeTemporaryCells(growingCells);
         growingCells.clear();
       }
       cellsChanged.run();
@@ -434,22 +691,23 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * @param beforeStatement   окружение перед каждым оператором тела.
    * @param changesByStatement изменения типов по операторам, в которых они стоят.
    */
-  record Facts(
-    Map<VariableSymbol, Integer> indexes,
-    Map<ParserRuleContext, FlowEnvironment> beforeStatement,
-    Map<ParserRuleContext, List<Change>> changesByStatement,
-    FlowEnvironment leaving
-  ) {
+  record Facts(Map<VariableSymbol, Integer> indexes, Map<ParserRuleContext, FlowEnvironment> beforeStatement,
+               Map<ParserRuleContext, List<Change>> changesByStatement, FlowEnvironment leaving,
+               boolean incompleteCells) {
+    Facts(Map<VariableSymbol, Integer> indexes, Map<ParserRuleContext, FlowEnvironment> beforeStatement,
+          Map<ParserRuleContext, List<Change>> changesByStatement, FlowEnvironment leaving) {
+      this(indexes, beforeStatement, changesByStatement, leaving, false);
+    }
 
-    /** Номер переменной в окружении; {@code null}, если расчёт по потоку к ней неприменим. */
-    @Nullable
-    Integer indexOf(VariableSymbol variable) {
+    Facts withIncompleteCells() {
+      return incompleteCells ? this : new Facts(indexes, beforeStatement, changesByStatement, leaving, true);
+    }
+
+    @Nullable Integer indexOf(VariableSymbol variable) {
       return indexes.get(variable);
     }
 
-    /** Изменение типа переменной в этом операторе; {@code null}, если его тут нет. */
-    @Nullable
-    Change changeOf(ParserRuleContext statement, VariableSymbol variable) {
+    @Nullable Change changeOf(ParserRuleContext statement, VariableSymbol variable) {
       for (var change : changesByStatement.getOrDefault(statement, List.of())) {
         if (change.variable() == variable) {
           return change;
@@ -691,17 +949,79 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
    * @param read            используется ли значение ячейки как вход текущего расчёта.
    * @return тип на входе в тело.
    */
+  private static @Nullable SettledCell currentSettledCell(
+    Map<VariableSymbol, SettledCell> settled,
+    VariableSymbol variable
+  ) {
+    var cell = settled.get(variable);
+    if (cell == null) {
+      return null;
+    }
+    if (cell.isCurrent()) {
+      return cell;
+    }
+    settled.remove(variable, cell);
+    return null;
+  }
+
   TypeSet cellOf(DocumentContext documentContext, VariableSymbol variable, FlowInputs inputs, boolean read) {
     var session = inputs.session();
     session.noteCellInput();
-    var settled = cellsOf(documentContext, inputs.executionContext()).get(variable);
+    if (session.counters.recordedDirectCellReads != null) {
+      session.counters.recordedDirectCellCalls++;
+      session.counters.recordedDirectCellReads.add(variable);
+    }
+    var settled = findSettledCell(documentContext, inputs, variable);
+    if (settled != null) {
+      return readSettledCell(settled, session, inputs, read);
+    }
+    var current = session.cells.get(variable);
+    if (current != null) {
+      if (read && session.hasIncompleteCellInputs(variable)) {
+        session.counters.incompleteCellReads++;
+        inputs.noteIncompleteCellInput().run();
+      }
+      return current;
+    }
+    var scopeKey = inputs.unpublishedCellsScopeKey();
+    var scoped = scopeKey == null ? null : session.findScopedCell(scopeKey, variable);
+    if (scoped != null) {
+      if (read && scoped.incompleteInputs()) {
+        session.counters.incompleteCellReads++;
+        inputs.noteIncompleteCellInput().run();
+      }
+      return scoped.types();
+    }
+    return inputs.declaredFact().apply(variable);
+  }
+
+  private static TypeSet readSettledCell(
+    SettledCell settled,
+    FlowSession session,
+    FlowInputs inputs,
+    boolean read
+  ) {
+    if (read && settled.dependencies() != null && inputs.replayCellDependencies() != null) {
+      inputs.replayCellDependencies().accept(settled.dependencies());
+    }
     // Готовая обычная ячейка не подтверждает независимость от других документов.
-    if (read && (settled == null ? session.hasIncompleteCellInputs(variable)
-      : (inputs.preparingCells() && !settled.independentlyPrepared()))) {
+    if (read && (settled.incomplete() || (inputs.preparingCells() && !settled.independentlyPrepared()))) {
+      session.counters.incompleteCellReads++;
       inputs.noteIncompleteCellInput().run();
     }
-    var current = settled == null ? session.cells.get(variable) : settled.types();
-    return current == null ? inputs.declaredFact().apply(variable) : current;
+    return settled.types();
+  }
+
+  private @Nullable SettledCell findSettledCell(
+    DocumentContext documentContext,
+    FlowInputs inputs,
+    VariableSymbol variable
+  ) {
+    var settled = currentSettledCell(cellsOf(documentContext, inputs.executionContext()), variable);
+    if (settled != null || inputs.preparingCells()) {
+      return settled;
+    }
+    return currentSettledCell(transientCellsOf(documentContext, inputs.executionContext()), variable);
   }
 
   /**
@@ -717,6 +1037,17 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         tree -> new ConcurrentHashMap<>());
     }
     return contextualCellsByUri
+      .get(documentContext.getUri(), documentContext.getSymbolTreeNoLock(), tree -> new ConcurrentHashMap<>())
+      .computeIfAbsent(context, ignored -> new ConcurrentHashMap<>());
+  }
+
+  private Map<VariableSymbol, SettledCell> transientCellsOf(DocumentContext documentContext,
+                                                            @Nullable ExecutionContext context) {
+    if (context == null) {
+      return transientCellsByUri.get(documentContext.getUri(), documentContext.getSymbolTreeNoLock(),
+        tree -> new ConcurrentHashMap<>());
+    }
+    return transientContextualCellsByUri
       .get(documentContext.getUri(), documentContext.getSymbolTreeNoLock(), tree -> new ConcurrentHashMap<>())
       .computeIfAbsent(context, ignored -> new ConcurrentHashMap<>());
   }
@@ -762,20 +1093,21 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     // этой проверки круги гонялись бы заново на каждый запрос типа: своя память о них
     // заводится на один вывод, а запросов на документ тысячи. Посчитанное кладётся туда
     // же, откуда прочитано, — к дереву символов, по которому шёл расчёт.
-    var settled = cellsOf(documentContext, inputs.executionContext());
-    var pending = new ArrayList<VariableSymbol>(shared.size());
-    for (var variable : shared) {
-      if (!settled.containsKey(variable) && session.markCellDone(variable)) {
-        pending.add(variable);
-      }
-    }
-    if (pending.isEmpty() || session.preparePendingCells(inputs, pending, settled)) {
+    var scopeKey = inputs.unpublishedCellsScopeKey();
+    var pending = collectPendingCells(documentContext, shared, inputs, scopeKey);
+    if (pending.isEmpty()
+      || session.preparePendingCells(documentContext, inputs, pending, this)
+      || computeRootPendingCells(documentContext, inputs, pending)) {
       return;
     }
+    var targetCells = inputs.transientCellCache()
+      ? transientCellsOf(documentContext, inputs.executionContext())
+      : cellsOf(documentContext, inputs.executionContext());
     // Признак возвращается к прежнему значению, а не гасится: круги по одной переменной
     // могут запуститься из кругов по другой, и снятие признака открыло бы внешним кругам
     // дорогу запускать себя заново.
     var outerComputing = session.cellsComputing;
+    var outerCellsIncomplete = session.cellsIncomplete;
     session.cellsComputing = true;
     session.cellsChanged.run();
     var finished = false;
@@ -785,16 +1117,89 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       }
       session.growingCells.addAll(pending);
       if (!outerComputing) {
-        if (session.growingCells.size() != pending.size()) {
-          session.growingCells.sort(Comparator.comparing(VariableSymbol::getName, String.CASE_INSENSITIVE_ORDER));
-        }
-        session.cellsIncomplete |= !grow(documentContext, session.growingCells, inputs);
-        session.publishCells(settled, inputs, complete);
+        finishOuterCellGrowth(documentContext, pending.size(), targetCells, inputs, complete, scopeKey);
       }
       finished = true;
     } finally {
-      session.finishCellComputation(outerComputing, pending, finished);
+      session.finishCellComputation(outerComputing, outerCellsIncomplete, pending, finished, scopeKey, inputs);
     }
+  }
+
+  private List<VariableSymbol> collectPendingCells(
+    DocumentContext documentContext,
+    List<VariableSymbol> shared,
+    FlowInputs inputs,
+    @Nullable Object scopeKey
+  ) {
+    var session = inputs.session();
+    var pending = new ArrayList<VariableSymbol>(shared.size());
+    for (var variable : shared) {
+      if (findSettledCell(documentContext, inputs, variable) == null
+        && (scopeKey == null || session.findScopedCell(scopeKey, variable) == null)
+        && session.markCellDone(variable)) {
+        pending.add(variable);
+      }
+    }
+    return pending;
+  }
+
+  private void finishOuterCellGrowth(
+    DocumentContext documentContext,
+    int initialPendingSize,
+    Map<VariableSymbol, SettledCell> targetCells,
+    FlowInputs inputs,
+    @Nullable BooleanSupplier complete,
+    @Nullable Object scopeKey
+  ) {
+    var session = inputs.session();
+    if (session.growingCells.size() != initialPendingSize) {
+      session.growingCells.sort(Comparator.comparing(VariableSymbol::getName, String.CASE_INSENSITIVE_ORDER));
+    }
+    var converged = grow(documentContext, session.growingCells, inputs, complete);
+    if (scopeKey == null) {
+      session.cellsIncomplete |= !converged;
+      session.publishCells(targetCells, inputs, complete);
+    } else {
+      session.storeScopedCells(scopeKey, inputs, converged, complete);
+    }
+  }
+
+  private boolean computeRootPendingCells(
+    DocumentContext documentContext,
+    FlowInputs inputs,
+    List<VariableSymbol> pending
+  ) {
+    var computeRoot = inputs.computeRootCells();
+    if (computeRoot == null || inputs.preparingCells() || inputs.session().cellsComputing
+      || inputs.sawMissing().getAsBoolean()) {
+      return false;
+    }
+    var tree = documentContext.getSymbolTreeNoLock();
+    var requested = List.copyOf(pending);
+    rootComputations.computeCells(documentContext.getUri(), tree, inputs.executionContext(),
+      () -> allSettled(documentContext, tree, inputs, requested),
+      () -> {
+        computeRoot.accept(requested);
+        return Boolean.TRUE;
+      });
+    return inputs.session().removeSettledPending(documentContext, inputs, pending, this);
+  }
+
+  private @Nullable Boolean allSettled(
+    DocumentContext documentContext,
+    SymbolTree tree,
+    FlowInputs inputs,
+    List<VariableSymbol> requested
+  ) {
+    if (documentContext.getSymbolTreeNoLock() != tree) {
+      return null;
+    }
+    for (var variable : requested) {
+      if (findSettledCell(documentContext, inputs, variable) == null) {
+        return null;
+      }
+    }
+    return Boolean.TRUE;
   }
 
   /** Общие переменные, к которым обращается тело; их перечень берётся из структуры текущего AST. */
@@ -818,45 +1223,206 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     return shared;
   }
 
+  private static final class GrowState {
+    private final Map<CodeBlockContext, Optional<CellWriterInputs>> writerInputs = new IdentityHashMap<>();
+    private final Map<CodeBlockContext, Set<VariableSymbol>> readsByBody = new IdentityHashMap<>();
+    private Set<VariableSymbol> grownLastPass = Collections.emptySet();
+    private List<CodeBlockContext> bodies = List.of();
+    private int cellCount;
+    private int passes;
+
+    private GrowState() {
+      // Начальное состояние итеративного обхода писателей.
+    }
+  }
+
   /** Круги по телам, меняющим эти переменные, пока хоть одна ячейка растёт. */
-  private boolean grow(DocumentContext documentContext, List<VariableSymbol> shared, FlowInputs inputs) {
-    var session = inputs.session();
-    var bodies = changedBodiesOf(documentContext, shared, inputs);
-    Map<CodeBlockContext, Optional<CellWriterInputs>> writerInputs = new IdentityHashMap<>();
-    var cellCount = shared.size();
-    var passes = 0;
-    while (passes < Math.max(MAX_PASSES, shared.size() + 1) && !bodies.isEmpty()) {
-      var grown = false;
-      for (var index = 0; index < bodies.size() && shared.size() == cellCount; index++) {
-        var body = bodies.get(index);
-        if (inputs.compilationContexts().apply(body).map(Set::isEmpty).orElse(false)) {
-          continue;
-        }
-        // Окружения не запоминаются: они посчитаны по промежуточному приближению входа
-        // и через круг устареют.
-        var facts = CellWriterInputs.compute(this, documentContext, body, shared, inputs, writerInputs);
-        // После открытия нового входа его писатели должны попасть в следующий проход;
-        // преждевременный вклад текущего тела не сохраняется.
-        grown |= shared.size() == cellCount && growCells(shared, session, facts);
+  private boolean grow(DocumentContext documentContext, List<VariableSymbol> shared, FlowInputs inputs,
+                       @Nullable BooleanSupplier complete) {
+    var state = new GrowState();
+    state.bodies = expandGrowingCells(documentContext, shared, inputs, state.writerInputs, complete);
+    if (preparationAborted(inputs, complete)) {
+      return false;
+    }
+    state.cellCount = shared.size();
+    while (state.passes < Math.max(MAX_PASSES, shared.size() + 1) && !state.bodies.isEmpty()) {
+      Set<VariableSymbol> grownThisPass = Collections.newSetFromMap(new IdentityHashMap<>());
+      if (!runGrowPass(documentContext, shared, inputs, state, grownThisPass, complete)) {
+        return false;
       }
-      if (shared.size() != cellCount) {
-        shared.sort(Comparator.comparing(VariableSymbol::getName, String.CASE_INSENSITIVE_ORDER));
-        cellCount = shared.size();
-        bodies = changedBodiesOf(documentContext, shared, inputs);
-        writerInputs.clear();
-        passes = 0;
-      } else if (!grown) {
+      if (shared.size() != state.cellCount) {
+        resetGrowState(documentContext, shared, inputs, state, complete);
+      } else if (grownThisPass.isEmpty()) {
         return true;
       } else {
-        passes++;
+        state.grownLastPass = grownThisPass;
+        state.passes++;
       }
     }
-    return bodies.isEmpty();
+    return state.bodies.isEmpty();
+  }
+
+  private void resetGrowState(
+    DocumentContext documentContext,
+    List<VariableSymbol> shared,
+    FlowInputs inputs,
+    GrowState state,
+    @Nullable BooleanSupplier complete
+  ) {
+    shared.sort(Comparator.comparing(VariableSymbol::getName, String.CASE_INSENSITIVE_ORDER));
+    state.writerInputs.clear();
+    state.readsByBody.clear();
+    state.grownLastPass = Collections.emptySet();
+    state.bodies = expandGrowingCells(documentContext, shared, inputs, state.writerInputs, complete);
+    state.cellCount = shared.size();
+    state.passes = 0;
+  }
+
+  private boolean runGrowPass(
+    DocumentContext documentContext,
+    List<VariableSymbol> shared,
+    FlowInputs inputs,
+    GrowState state,
+    Set<VariableSymbol> grownThisPass,
+    @Nullable BooleanSupplier complete
+  ) {
+    var session = inputs.session();
+    for (var index = 0; index < state.bodies.size() && shared.size() == state.cellCount; index++) {
+      if (preparationAborted(inputs, complete)) {
+        return false;
+      }
+      var body = state.bodies.get(index);
+      if (shouldSkipWriterBody(body, state.passes, inputs, state.readsByBody, state.grownLastPass)) {
+        continue;
+      }
+      // Окружения не запоминаются: они посчитаны по промежуточному приближению входа
+      // и через круг устареют.
+      var facts = computeWriterBody(
+        documentContext, body, shared, state.cellCount, inputs, state.writerInputs, state.readsByBody);
+      // После открытия нового входа его писатели должны попасть в следующий проход;
+      // преждевременный вклад текущего тела не сохраняется.
+      if (shared.size() == state.cellCount) {
+        growCells(shared, session, facts, grownThisPass);
+      }
+    }
+    return !preparationAborted(inputs, complete);
+  }
+
+  private static boolean shouldSkipWriterBody(
+    CodeBlockContext body,
+    int passes,
+    FlowInputs inputs,
+    Map<CodeBlockContext, Set<VariableSymbol>> readsByBody,
+    Set<VariableSymbol> grownLastPass
+  ) {
+    if (inputs.compilationContexts().apply(body).map(Set::isEmpty).orElse(false)) {
+      return true;
+    }
+    return passes > 0 && isUnchangedWriter(body, readsByBody, grownLastPass);
+  }
+
+  private static boolean preparationAborted(FlowInputs inputs, @Nullable BooleanSupplier complete) {
+    return inputs.preparingCells()
+      && (inputs.session().cellsIncomplete || inputs.sawMissing().getAsBoolean()
+      || (complete != null && !complete.getAsBoolean()));
+  }
+
+  private static boolean isUnchangedWriter(
+    CodeBlockContext body,
+    Map<CodeBlockContext, Set<VariableSymbol>> readsByBody,
+    Set<VariableSymbol> grownLastPass
+  ) {
+    var knownReads = readsByBody.get(body);
+    return knownReads != null && Collections.disjoint(knownReads, grownLastPass);
+  }
+
+  private Facts computeWriterBody(
+    DocumentContext documentContext,
+    CodeBlockContext body,
+    List<VariableSymbol> shared,
+    int cellCount,
+    FlowInputs inputs,
+    Map<CodeBlockContext, Optional<CellWriterInputs>> writerInputs,
+    Map<CodeBlockContext, Set<VariableSymbol>> readsByBody
+  ) {
+    var session = inputs.session();
+    var previousReads = session.counters.recordedDirectCellReads;
+    var previousCalls = session.counters.recordedDirectCellCalls;
+    Set<VariableSymbol> directReads = Collections.newSetFromMap(new IdentityHashMap<>());
+    var totalBefore = inputs.totalCellReads().getAsLong();
+    session.counters.recordedDirectCellReads = directReads;
+    session.counters.recordedDirectCellCalls = 0L;
+    try {
+      return CellWriterInputs.compute(this, documentContext, body, shared, inputs, writerInputs);
+    } finally {
+      var directCalls = session.counters.recordedDirectCellCalls;
+      session.counters.recordedDirectCellReads = previousReads;
+      session.counters.recordedDirectCellCalls = previousCalls;
+      if (shared.size() == cellCount && (inputs.totalCellReads().getAsLong() - totalBefore) == directCalls) {
+        readsByBody.put(body, directReads);
+      } else {
+        readsByBody.remove(body);
+      }
+    }
+  }
+
+  /** Замыкает список растущих ячеек по графу зависимостей писателей до запуска проходов по потоку. */
+  private List<BSLParser.CodeBlockContext> expandGrowingCells(
+    DocumentContext documentContext,
+    List<VariableSymbol> shared,
+    FlowInputs inputs,
+    Map<CodeBlockContext, Optional<CellWriterInputs>> writerInputs,
+    @Nullable BooleanSupplier complete
+  ) {
+    if (inputs.readModuleVariables() == null) {
+      return changedBodiesOf(documentContext, shared, inputs);
+    }
+    while (true) {
+      var bodies = changedBodiesOf(documentContext, shared, inputs);
+      var added = false;
+      for (var body : bodies) {
+        if (preparationAborted(inputs, complete)) {
+          return bodies;
+        }
+        added |= addMissingReadCells(documentContext, body, shared, inputs, writerInputs);
+      }
+      if (!added) {
+        return bodies;
+      }
+      shared.sort(Comparator.comparing(VariableSymbol::getName, String.CASE_INSENSITIVE_ORDER));
+      writerInputs.clear();
+    }
+  }
+
+  private boolean addMissingReadCells(
+    DocumentContext documentContext,
+    BSLParser.CodeBlockContext body,
+    List<VariableSymbol> shared,
+    FlowInputs inputs,
+    Map<CodeBlockContext, Optional<CellWriterInputs>> writerInputs
+  ) {
+    if (inputs.compilationContexts().apply(body).map(Set::isEmpty).orElse(false)) {
+      return false;
+    }
+    var session = inputs.session();
+    var added = false;
+    for (var readCell : CellWriterInputs.readCellsForWriter(this, documentContext, body, shared, inputs, writerInputs)) {
+      if (findSettledCell(documentContext, inputs, readCell) == null && session.markCellDone(readCell)) {
+        session.replaceCell(readCell, inputs.declaredFact().apply(readCell));
+        shared.add(readCell);
+        added = true;
+      }
+    }
+    return added;
   }
 
   /** Добавить выходные типы тела к текущим приближениям общих ячеек. */
-  private static boolean growCells(List<VariableSymbol> shared, FlowSession session, Facts facts) {
-    var grown = false;
+  private static void growCells(
+    List<VariableSymbol> shared,
+    FlowSession session,
+    Facts facts,
+    Set<VariableSymbol> grownThisPass
+  ) {
     for (var i = 0; i < shared.size(); i++) {
       var variable = shared.get(i);
       var index = facts.indexOf(variable);
@@ -864,9 +1430,14 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
         continue;
       }
       var united = session.cells.get(variable).union(facts.leaving().get(index));
-      grown |= session.replaceCell(variable, united);
+      var capped = FlowDecorationCap.cap(united);
+      if (capped != united) {
+        session.markCellsIncomplete();
+      }
+      if (session.replaceCell(variable, capped)) {
+        grownThisPass.add(variable);
+      }
     }
-    return grown;
   }
 
   /** Тела, в которых эти переменные меняются, — по одному на тело и без повторов. */
@@ -901,11 +1472,15 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     modeIndependentFactsByUri.remove(uri);
     layoutsByUri.remove(uri);
     variablesByUri.remove(uri);
+    writerGraphsByUri.remove(uri);
     factsByUri.remove(uri);
     contextualFactsByUri.remove(uri);
     cellsByUri.remove(uri);
     contextualCellsByUri.remove(uri);
+    transientCellsByUri.remove(uri);
+    transientContextualCellsByUri.remove(uri);
     changesByUri.remove(uri);
+    expressionsByUri.remove(uri);
   }
 
   /** Настройки обесценивают окружения и привязки переменных; раскладка неизменённого AST сохраняется. */
@@ -915,10 +1490,13 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     modeFactsGeneration.incrementAndGet();
     modeIndependentFactsByUri.clear();
     variablesByUri.clear();
+    writerGraphsByUri.clear();
     factsByUri.clear();
     contextualFactsByUri.clear();
     cellsByUri.clear();
     contextualCellsByUri.clear();
+    transientCellsByUri.clear();
+    transientContextualCellsByUri.clear();
   }
 
   /**
@@ -954,9 +1532,10 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     inputs.activeBodyRead().accept(body);
     var active = inputs.session().active.get(body);
     if (active != null) {
+      inputs.session().counters.activeEstimateReads++;
       return active.estimateAt(useStatement, variable);
     }
-    var facts = factsOf(documentContext, body, layout, inputs, sharedRoot);
+    var facts = resolveStatementFacts(documentContext, body, layout, variable, inputs, sharedRoot);
     var index = facts.indexOf(variable);
     if (index == null) {
       return null;
@@ -973,6 +1552,71 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     return change.definition()
       ? inputs.assigned().at(variable, useStatement, change.position())
       : inputs.mutations().apply(variable, change.position(), before);
+  }
+
+  private Facts resolveStatementFacts(
+    DocumentContext documentContext,
+    BSLParser.CodeBlockContext body,
+    FlowLayout layout,
+    VariableSymbol variable,
+    FlowInputs inputs,
+    @Nullable BooleanSupplier sharedRoot
+  ) {
+    if (inputs.cacheable() && !inputs.session().cellsComputing) {
+      return factsOf(documentContext, body, layout, inputs, sharedRoot);
+    }
+    var cached = cachedFacts(documentContext.getUri(), body, inputs);
+    if (cached != null) {
+      inputs.session().noteCellInput();
+      if (cached.incompleteCells()) {
+        inputs.session().counters.incompleteCellReads++;
+        inputs.noteIncompleteCellInput().run();
+      }
+      return cached;
+    }
+    return computeOrReuseLocalTarget(documentContext, body, layout, variable, inputs);
+  }
+
+  private Facts computeOrReuseLocalTarget(
+    DocumentContext documentContext,
+    BSLParser.CodeBlockContext body,
+    FlowLayout layout,
+    VariableSymbol variable,
+    FlowInputs inputs
+  ) {
+    var session = inputs.session();
+    var memoKeySupplier = inputs.localTargetMemoKey();
+    var visitedKey = memoKeySupplier == null ? null : memoKeySupplier.get();
+    var hit = visitedKey == null ? null : session.findLocalTargetFacts(body, variable, visitedKey);
+    if (hit != null) {
+      session.replayLocalTargetHit(hit, inputs);
+      return hit.facts();
+    }
+    var cellVersionBefore = session.counters.cellVersion;
+    var cellReadsBefore = session.counters.cellReads;
+    var activeEstimateReadsBefore = session.counters.activeEstimateReads;
+    var incompleteBefore = session.counters.incompleteCellReads;
+    var abortStampBefore = inputs.localTargetAbortStamp().getAsInt();
+    var contextSensitiveBefore = session.contextSensitive;
+    var computed = CellWriterInputs.computeTarget(this, documentContext, body, layout, variable, inputs);
+    if (visitedKey != null
+      && session.counters.cellVersion == cellVersionBefore
+      && session.counters.activeEstimateReads == activeEstimateReadsBefore
+      && abortStampBefore == inputs.localTargetAbortStamp().getAsInt()
+      && !computed.incompleteCells()) {
+      session.storeLocalTargetFacts(
+        body,
+        variable,
+        new FlowSession.LocalTargetEntry(
+          visitedKey,
+          computed,
+          session.counters.cellReads != cellReadsBefore,
+          session.contextSensitive && !contextSensitiveBefore,
+          session.counters.incompleteCellReads != incompleteBefore
+        )
+      );
+    }
+    return computed;
   }
 
   /**
@@ -1025,36 +1669,73 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
   private Facts factsOf(DocumentContext documentContext, BSLParser.CodeBlockContext body,
     FlowLayout layout, FlowInputs inputs, @Nullable BooleanSupplier sharedRoot) {
-    Map<BSLParser.CodeBlockContext, Facts> byBody = null;
-    if (inputs.cacheable()) {
-      byBody = inputs.executionContext() == null
-        ? factsByUri.computeIfAbsent(documentContext.getUri(), uri -> new ConcurrentHashMap<>())
-        : contextualFactsByUri.computeIfAbsent(documentContext.getUri(), uri -> new ConcurrentHashMap<>())
-          .computeIfAbsent(inputs.executionContext(), context -> new ConcurrentHashMap<>());
-    }
+    var byBody = writableFactsBucket(documentContext.getUri(), inputs);
     if (byBody != null) {
       var cached = byBody.get(body);
       if (cached != null) {
         inputs.session().noteCellInput();
+        if (cached.incompleteCells()) {
+          inputs.session().counters.incompleteCellReads++;
+          inputs.noteIncompleteCellInput().run();
+        }
         return cached;
       }
     }
-    if (sharedRoot != null && sharedRoot.getAsBoolean() && byBody != null && !inputs.session().computing()
-      && !inputs.sawMissing().getAsBoolean()) {
-      var independent = modeIndependentFacts(documentContext, body, inputs);
-      if (independent != null) {
-        inputs.session().noteCellInput();
-        return independent;
-      }
-      ensureRootCells(documentContext, body, inputs, sharedRoot);
-      if (sharedRoot.getAsBoolean() && !inputs.session().computing() && !inputs.sawMissing().getAsBoolean()) {
-        var target = byBody;
-        inputs.session().noteCellInput();
-        return rootComputations.compute(documentContext.getUri(), body, inputs.executionContext(),
-          () -> target.get(body), () -> computeAndPublish(documentContext, body, layout, inputs, target, sharedRoot));
+    if (byBody != null && canComputeSharedRootFacts(inputs, sharedRoot)) {
+      var shared = computeSharedRootFacts(documentContext, body, layout, inputs, byBody, sharedRoot);
+      if (shared != null) {
+        return shared;
       }
     }
+    if (sharedRoot == null && inputs.cacheable() && inputs.allowIncompleteRootCache()
+      && !inputs.session().computing() && !inputs.sawMissing().getAsBoolean()) {
+      ensureRootCells(documentContext, body, inputs, inputs.canCacheIncompleteRoot());
+    }
     return computeAndPublish(documentContext, body, layout, inputs, byBody, sharedRoot);
+  }
+
+  private @Nullable Map<BSLParser.CodeBlockContext, Facts> writableFactsBucket(URI uri, FlowInputs inputs) {
+    if (!inputs.cacheable()) {
+      return null;
+    }
+    var context = inputs.executionContext();
+    return context == null
+      ? factsByUri.computeIfAbsent(uri, key -> new ConcurrentHashMap<>())
+      : contextualFactsByUri.computeIfAbsent(uri, key -> new ConcurrentHashMap<>())
+        .computeIfAbsent(context, key -> new ConcurrentHashMap<>());
+  }
+
+  private static boolean canComputeSharedRootFacts(FlowInputs inputs, @Nullable BooleanSupplier sharedRoot) {
+    return sharedRoot != null
+      && sharedRoot.getAsBoolean()
+      && !inputs.session().computing()
+      && !inputs.sawMissing().getAsBoolean();
+  }
+
+  private @Nullable Facts computeSharedRootFacts(
+    DocumentContext documentContext,
+    BSLParser.CodeBlockContext body,
+    FlowLayout layout,
+    FlowInputs inputs,
+    Map<BSLParser.CodeBlockContext, Facts> target,
+    BooleanSupplier sharedRoot
+  ) {
+    var independent = modeIndependentFacts(documentContext, body, inputs);
+    if (independent != null) {
+      inputs.session().noteCellInput();
+      return independent;
+    }
+    ensureRootCells(documentContext, body, inputs, sharedRoot);
+    if (!canComputeSharedRootFacts(inputs, sharedRoot)) {
+      return null;
+    }
+    inputs.session().noteCellInput();
+    var facts = rootComputations.compute(documentContext.getUri(), body, inputs.executionContext(),
+      () -> target.get(body), () -> computeAndPublish(documentContext, body, layout, inputs, target, sharedRoot));
+    if (facts.incompleteCells()) {
+      inputs.noteIncompleteCellInput().run();
+    }
+    return facts;
   }
 
   @Nullable Facts cachedFacts(URI uri, BSLParser.CodeBlockContext body, FlowInputs inputs) {
@@ -1076,18 +1757,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
       return;
     }
     var tree = documentContext.getSymbolTreeNoLock();
-    Supplier<@Nullable Boolean> cached = () -> {
-      if (documentContext.getSymbolTreeNoLock() != tree) {
-        return null;
-      }
-      var settled = cellsOf(documentContext, inputs.executionContext());
-      for (var variable : shared) {
-        if (!settled.containsKey(variable)) {
-          return null;
-        }
-      }
-      return Boolean.TRUE;
-    };
+    Supplier<@Nullable Boolean> cached = () -> allSettled(documentContext, tree, inputs, shared);
     rootComputations.computeCells(documentContext.getUri(), tree, inputs.executionContext(), cached, () -> {
       ensureCellsFor(documentContext, shared, inputs, complete);
       return Boolean.TRUE;
@@ -1113,17 +1783,41 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     }
     if (inputs.session().cellsComputing || inputs.session().cellsIncomplete || inputs.sawMissing().getAsBoolean()
       || (sharedRoot != null && !sharedRoot.getAsBoolean())) {
+      if (canPublishIncompleteRootFacts(inputs, sharedRoot)) {
+        var previous = byBody.putIfAbsent(body, computed.withIncompleteCells());
+        return previous == null ? computed : previous;
+      }
       return computed;
     }
     var previous = byBody.putIfAbsent(body, computed);
+    publishModeIndependentFacts(documentContext, body, inputs, sharedRoot, computed);
+    return previous == null ? computed : previous;
+  }
+
+  private void publishModeIndependentFacts(
+    DocumentContext documentContext,
+    BSLParser.CodeBlockContext body,
+    FlowInputs inputs,
+    @Nullable BooleanSupplier sharedRoot,
+    Facts computed
+  ) {
     if (sharedRoot != null && sharedRoot.getAsBoolean() && independentInputsCurrent(inputs)
-      && inputs.compilationContexts().apply(body).map(contexts -> contexts.contains(inputs.executionContext())).orElse(false)
+      && inputs.compilationContexts().apply(body)
+        .map(contexts -> contexts.contains(inputs.executionContext())).orElse(false)
       && !containsPreprocessor(body)) {
       var value = new ModeIndependentFacts(computed, inputs.session().contextGeneration);
       modeIndependentFactsByUri.computeIfAbsent(documentContext.getUri(), ignored -> new ConcurrentHashMap<>())
-        .compute(body, (ignored, current) -> current == null || current.generation() < value.generation() ? value : current);
+        .compute(body, (ignored, current) -> current == null || current.generation() < value.generation()
+          ? value : current);
     }
-    return previous == null ? computed : previous;
+  }
+
+  private static boolean canPublishIncompleteRootFacts(FlowInputs inputs, @Nullable BooleanSupplier sharedRoot) {
+    return !inputs.session().cellsComputing
+      && sharedRoot != null
+      && inputs.allowIncompleteRootCache()
+      && inputs.canCacheIncompleteRoot().getAsBoolean()
+      && sharedRoot.getAsBoolean();
   }
 
   private @Nullable Facts modeIndependentFacts(DocumentContext document, BSLParser.CodeBlockContext body,
@@ -1232,7 +1926,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
   /** Структура переменных тела для текущего дерева символов, общая для всех режимов расчёта. */
   FlowVariables variablesOf(DocumentContext documentContext, BSLParser.CodeBlockContext body,
                             FlowLayout layout, FlowInputs inputs) {
-    var byBody = variablesByUri.get(documentContext.getUri(), documentContext.getSymbolTree(),
+    var byBody = variablesByUri.get(documentContext.getUri(), documentContext.getSymbolTreeNoLock(),
       tree -> new ConcurrentHashMap<>());
     var cached = byBody.get(body);
     if (cached != null) {
@@ -1240,6 +1934,19 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     }
     var computed = FlowVariables.collect(body, layout, inputs,
       variable -> changesOf(documentContext, variable, inputs));
+    var previous = byBody.putIfAbsent(body, computed);
+    return previous == null ? computed : previous;
+  }
+
+  BodyVariableGraph writerGraphOf(DocumentContext documentContext, BSLParser.CodeBlockContext body,
+                                                   FlowLayout layout, FlowVariables variables, FlowInputs inputs) {
+    var symbolTree = documentContext.getSymbolTreeNoLock();
+    var byBody = writerGraphsByUri.get(documentContext.getUri(), symbolTree, tree -> new ConcurrentHashMap<>());
+    var cached = byBody.get(body);
+    if (cached != null) {
+      return cached;
+    }
+    var computed = CellWriterInputs.buildGraph(symbolTree, body, layout, variables, inputs);
     var previous = byBody.putIfAbsent(body, computed);
     return previous == null ? computed : previous;
   }
