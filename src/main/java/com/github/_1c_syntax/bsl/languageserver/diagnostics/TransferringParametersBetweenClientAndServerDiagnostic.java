@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ParameterDefinition;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
@@ -33,9 +34,14 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticT
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.references.model.OccurrenceType;
 import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
+import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
+import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.languageserver.utils.RelatedInformation;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
+import com.github._1c_syntax.bsl.mdo.CommonModule;
+import com.github._1c_syntax.bsl.mdo.support.ApplicationRunMode;
 import com.github._1c_syntax.bsl.parser.BSLParser;
+import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.Token;
 import org.eclipse.lsp4j.DiagnosticRelatedInformation;
@@ -51,6 +57,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -73,6 +80,7 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
   private static final String DEFAULT_CACHED_VALUE_NAMES = "";
 
   private final ReferenceIndex referenceIndex;
+  private final CompilationContextResolver compilationContextResolver;
 
   @DiagnosticParameter(
     type = String.class,
@@ -93,10 +101,13 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
     }
   }
 
-  // Не учитываются вложенные вызовы. Только прямые - клиентский метод вызывает серверный метод напрямую
-
   @Override
   protected void check() {
+    if (isManagedServerCallModule()) {
+      checkServerCallExports();
+      return;
+    }
+
     calcIssues()
       .forEach(paramReference -> paramReference.parameterDefinitions().forEach(parameterDefinition ->
         diagnosticStorage.addDiagnostic(parameterDefinition.getRange(),
@@ -105,6 +116,46 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
       );
   }
 
+  private boolean isManagedServerCallModule() {
+    return documentContext.getModuleType() == ModuleType.CommonModule
+      && documentContext.getMdObject()
+        .filter(CommonModule.class::isInstance)
+        .map(CommonModule.class::cast)
+        .filter(module -> module.isServer() && module.isServerCall()
+          && !module.isGlobal() && !module.isClientManagedApplication())
+        .isPresent()
+      && documentContext.getServerContext().getConfiguration().getMergedConfiguration().getDefaultRunMode()
+        == ApplicationRunMode.MANAGED_APPLICATION;
+  }
+
+  private void checkServerCallExports() {
+    var serverContexts = compilationContextResolver.automaticContexts(documentContext).stream()
+      .filter(ExecutionContext.MANAGED_CLIENTS::contains)
+      .map(CompilationContextResolver::serverFor)
+      .collect(Collectors.toSet());
+
+    documentContext.getSymbolTree().getMethods().stream()
+      .filter(MethodSymbol::isExport)
+      .filter(method -> compilationContextResolver.declarationContexts(method)
+        .filter(contexts -> !Collections.disjoint(contexts, serverContexts))
+        .isPresent())
+      .forEach(method -> {
+        var parameters = calcNotAssignedParams(method, ref -> isServerCallAssignment(method, ref, serverContexts));
+        parameters.forEach(parameter -> diagnosticStorage.addDiagnostic(parameter.getRange(),
+          info.getResourceString("serverCallMessage", parameter.getName(), method.getName())));
+      });
+  }
+
+  private boolean isServerCallAssignment(MethodSymbol method, Reference ref, Set<ExecutionContext> serverContexts) {
+    return documentContext.getUri().equals(ref.uri())
+      && Ranges.containsRange(method.getRange(), ref.selectionRange())
+      && compilationContextResolver.contextAt(documentContext, ref.selectionRange().getStart())
+        .map(CompilationContextResolver.MethodContext::contexts)
+        .filter(contexts -> !Collections.disjoint(contexts, serverContexts))
+        .isPresent();
+  }
+
+  // Для локальных методов учитываются только прямые вызовы с клиента.
   private Stream<ParamReference> calcIssues() {
     return documentContext.getSymbolTree().getMethods().stream()
       .filter(TransferringParametersBetweenClientAndServerDiagnostic::isEqualCompilerDirectives)
@@ -125,18 +176,14 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
   }
 
   private List<ParameterDefinition> calcNotAssignedParams(MethodSymbol method) {
-    var parameterDefinitions = getMethodParamsByRef(method);
-    if (parameterDefinitions.isEmpty()) {
-      return Collections.emptyList();
-    }
-    return calcNotAssignedParams(method, parameterDefinitions);
+    return calcNotAssignedParams(method, ref -> true);
   }
 
   private List<ParameterDefinition> calcNotAssignedParams(MethodSymbol method,
-                                                          List<ParameterDefinition> parameterDefinitions) {
-    return parameterDefinitions.stream()
+                                                          Predicate<Reference> assignmentScope) {
+    return getMethodParamsByRef(method).stream()
       .filter(parameterDefinition -> !isCachedValueParameter(parameterDefinition))
-      .filter(parameterDefinition -> isAssignedParam(method, parameterDefinition))
+      .filter(parameterDefinition -> isUnassignedParam(method, parameterDefinition, assignmentScope))
       .toList();
   }
 
@@ -178,10 +225,11 @@ public class TransferringParametersBetweenClientAndServerDiagnostic extends Abst
       .anyMatch(directive -> directive == CompilerDirectiveKind.AT_CLIENT);
   }
 
-  private boolean isAssignedParam(MethodSymbol method, ParameterDefinition parameterDefinition) {
+  private boolean isUnassignedParam(MethodSymbol method, ParameterDefinition parameterDefinition,
+                                    Predicate<Reference> assignmentScope) {
     return getVariableByParameter(method, parameterDefinition)
       .noneMatch(variableSymbol -> referenceIndex.getReferencesTo(variableSymbol).stream()
-        .anyMatch(ref -> ref.occurrenceType() == OccurrenceType.DEFINITION));
+        .anyMatch(ref -> ref.occurrenceType() == OccurrenceType.DEFINITION && assignmentScope.test(ref)));
   }
 
   private static Stream<VariableSymbol> getVariableByParameter(MethodSymbol method,
