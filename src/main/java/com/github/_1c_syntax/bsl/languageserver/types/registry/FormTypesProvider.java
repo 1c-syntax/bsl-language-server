@@ -362,6 +362,14 @@ public class FormTypesProvider {
   }
 
   /**
+   * Проверяет, обозначает ли разрешённое платформенное свойство саму управляемую форму.
+   */
+  public static boolean isCurrentFormProperty(MemberDescriptor property) {
+    return property.kind() == MemberKind.PROPERTY && property.standardLibrary()
+      && (THIS_OBJECT.equals(property.bilingualName()) || THIS_FORM.equals(property.bilingualName()));
+  }
+
+  /**
    * Подставляет имя объекта-владельца в generic-плейсхолдеры типов параметров.
    * Плейсхолдер у параметра ровно один ({@code <Имя справочника>}), кроме таблиц
    * внешних источников данных — там их два, и однозначной подстановки нет,

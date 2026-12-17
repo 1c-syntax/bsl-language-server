@@ -21,25 +21,46 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.CompilerDirectiveKind;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMetadata;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticScope;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
+import com.github._1c_syntax.bsl.languageserver.types.DereferenceLocator;
+import com.github._1c_syntax.bsl.languageserver.types.TypeService;
+import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
+import com.github._1c_syntax.bsl.languageserver.types.model.Availability;
+import com.github._1c_syntax.bsl.languageserver.types.registry.FormTypesProvider;
+import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
+import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.TerminalSymbolNode;
+import com.github._1c_syntax.bsl.mdo.Form;
+import com.github._1c_syntax.bsl.mdo.storage.form.FormElementType;
+import com.github._1c_syntax.bsl.mdo.storage.form.FormEventHandler;
+import com.github._1c_syntax.bsl.mdo.storage.form.FormEventHandlerOwner;
+import com.github._1c_syntax.bsl.mdo.support.FormType;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.CaseInsensitivePattern;
+import lombok.RequiredArgsConstructor;
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.tree.TerminalNode;
+import org.eclipse.lsp4j.Diagnostic;
+import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
- * Диагностика для проверки вызовов серверных процедур в событиях форм.
- * <br/>
- * Проверяет, что в событиях ПриАктивизацииСтроки и НачалоВыбора не вызываются
- * серверные процедуры, что может привести к проблемам в работе формы.
- * 
- * @see <a href="https://infostart.ru/1c/articles/1225834/">Статья на Инфостарте</a>
+ * Проверяет прямые вызовы контекстных серверных методов формы из событий,
+ * для которых Синтакс-помощник запрещает такие вызовы.
+ *
+ * @see <a href="https://its.1c.ru/db/pubv8devui/content/282/hdoc">Проверка серверных вызовов в обработчиках событий</a>
  */
 @DiagnosticMetadata(
   type = DiagnosticType.ERROR,
@@ -53,104 +74,177 @@ import java.util.regex.Pattern;
     DiagnosticTag.DESIGN
   }
 )
+@RequiredArgsConstructor
 public class ServerCallsInFormEventsDiagnostic extends AbstractListenerDiagnostic {
 
-  /**
-   * Регулярное выражение для поиска запрещенных событий форм.
-   * Проверяет русские и английские названия событий ПриАктивизацииСтроки и НачалоВыбора.
-   * Поддерживает регистронезависимый поиск.
-   */
-  private static final Pattern FORBIDDEN_EVENT_SUFFIX = CaseInsensitivePattern.compile( 
+  private static final Pattern LEGACY_EVENT_SUFFIX = CaseInsensitivePattern.compile(
     ".*(ПриАктивизацииСтроки|OnActivateRow|НачалоВыбора|OnStartChoice)$"
   );
 
-  /**
-   * Флаг, указывающий на нахождение внутри запрещенного события формы.
-   * Автоматически сбрасывается при выходе из узла процедуры
-   */
-  private boolean isInForbiddenEvent;
+  // Канонические имена из метаданных. Запрет подтверждён в Синтакс-помощнике 8.3.27 и 8.5.1.
+  private static final Set<String> FORM_EVENTS = Set.of(
+    "BeforeWrite", "AfterWrite", "ActivationProcessing", "BeforeStart", "BeforeExecute"
+  );
+  private static final Map<FormElementType, Set<String>> ELEMENT_EVENTS = Map.of(
+    FormElementType.TABLE, Set.of(
+      "BeforeAddRow", "BeforeRowChange", "BeforeEditEnd", "BeforeExpand", "BeforeCollapse", "BeforeDeleteRow",
+      "OnActivateField", "OnActivateRow", "OnActivateCell", "OnStartEdit", "OnEditEnd", "OnCurrentParentChange",
+      "OnHover"
+    ),
+    FormElementType.INPUT_FIELD, Set.of(
+      "AutoComplete", "EditTextChange", "StartChoice", "StartListChoice", "ChoiceProcessing", "TextEditEnd"
+    ),
+    FormElementType.CALENDAR_FIELD, Set.of("OnActivateDate", "OnPeriodOutput"),
+    FormElementType.SPREAD_SHEET_DOCUMENT_FIELD, Set.of("OnActivate"),
+    FormElementType.GRAPHICAL_SCHEMA_FIELD, Set.of("OnActivate")
+  );
+  private static final Set<Availability> FORM_CLIENTS = Set.of(
+    Availability.THIN_CLIENT, Availability.WEB_CLIENT, Availability.THICK_CLIENT,
+    Availability.MOBILE_CLIENT, Availability.MOBILE_APPLICATION_CLIENT
+  );
+  private static final Set<Availability> DESKTOP_CLIENTS = Set.of(
+    Availability.THIN_CLIENT, Availability.WEB_CLIENT, Availability.THICK_CLIENT);
+  private static final Set<Availability> CALENDAR_CLIENTS = Set.of(Availability.THIN_CLIENT, Availability.THICK_CLIENT);
+  private static final Set<String> DESKTOP_EVENTS = Set.of("BeforeStart", "BeforeExecute", "OnHover");
+  private static final RestrictedEvent UNRESTRICTED = new RestrictedEvent("", Set.of());
 
-  /**
-   * Конструктор по умолчанию.
-   */
-  public ServerCallsInFormEventsDiagnostic() {
-    super();
+  private record RestrictedEvent(String name, Set<Availability> clients) {
   }
 
-  /**
-   * Обрабатывает вход в процедуру или функцию.
-   * <br/>
-   * Проверяет, является ли процедура или функция событием ПриАктивизацииСтроки или НачалоВыбора,
-   * и устанавливает флаг для отслеживания контекста.
-   * 
-   * @param ctx контекст процедуры или функции
-   */
+  private final CompilationContextResolver compilationContextResolver;
+  private final TypeService typeService;
+  private Map<String, RestrictedEvent> eventsByHandler = Map.of();
+  private boolean legacyEvent;
+  private @Nullable RestrictedEvent boundEvent;
+
+  @Override
+  public List<Diagnostic> getDiagnostics(DocumentContext documentContext) {
+    eventsByHandler = documentContext.getMdObject()
+      .filter(Form.class::isInstance).map(Form.class::cast)
+      .filter(form -> form.getFormType() == FormType.MANAGED)
+      .map(ServerCallsInFormEventsDiagnostic::restrictedEventsByHandler)
+      .orElseGet(Map::of);
+    return super.getDiagnostics(documentContext);
+  }
+
   @Override
   public void enterSub(BSLParser.SubContext ctx) {
-    var methodSymbol = documentContext.getSymbolTree().getMethodSymbol(ctx);
-    if (methodSymbol.isPresent()) {
-      var methodName = methodSymbol.get().getName();
-      
-      // Проверяем, является ли это событием ПриАктивизацииСтроки или НачалоВыбора
-      if (FORBIDDEN_EVENT_SUFFIX.matcher(methodName).matches()) {
-        isInForbiddenEvent = true;
+    documentContext.getSymbolTree().getMethodSymbol(ctx).ifPresent(method -> {
+      var name = method.getName();
+      legacyEvent = LEGACY_EVENT_SUFFIX.matcher(name).matches();
+      var event = eventsByHandler.get(name);
+      if (event != null && hasUniqueDeclaration(name)) {
+        boundEvent = event;
       }
-    }
+    });
   }
 
-  /**
-   * Обрабатывает выход из процедуры или функции.
-   * <br/>
-   * Автоматически сбрасывает флаг отслеживания контекста при выходе из любого узла процедуры.
-   * Это обеспечивает корректную работу диагностики даже при вложенных процедурах.
-   * 
-   * @param ctx контекст процедуры или функции
-   */
   @Override
   public void exitSub(BSLParser.SubContext ctx) {
-    isInForbiddenEvent = false;
+    legacyEvent = false;
+    boundEvent = null;
   }
 
-  /**
-   * Обрабатывает вход в вызов глобального метода.
-   * <br/>
-   * Проверяет, вызывается ли серверная процедура из событий ПриАктивизацииСтроки
-   * или НачалоВыбора, и добавляет диагностическое сообщение при обнаружении нарушения.
-   * 
-   * @param ctx контекст вызова глобального метода
-   */
   @Override
   public void enterGlobalMethodCall(BSLParser.GlobalMethodCallContext ctx) {
-    if (isInForbiddenEvent) {
-      var methodName = ctx.methodName().getText();
-      if (methodName != null && isServerMethod(methodName)) {
-        diagnosticStorage.addDiagnostic(ctx,
-          info.getMessage(methodName));
-      }
+    var event = boundEvent;
+    if ((!legacyEvent && event == null) || ctx.methodName() == null) {
+      return;
+    }
+    var methodName = ctx.methodName().getText();
+    documentContext.getSymbolTree().getMethodSymbol(methodName)
+      .filter(method -> method.getCompilerDirectiveKind().orElse(null) == CompilerDirectiveKind.AT_SERVER)
+      .ifPresent(method -> {
+        if (legacyEvent) {
+          diagnosticStorage.addDiagnostic(ctx, info.getMessage(methodName));
+        } else if (event != null && hasUniqueDeclaration(methodName) && isServerTransition(ctx, method, event)) {
+          var message = info.getResourceString("contextServerCallMessage", event.name(), methodName);
+          diagnosticStorage.addDiagnostic(ctx, message);
+        }
+      });
+  }
+
+  @Override
+  public void enterMethodCall(BSLParser.MethodCallContext ctx) {
+    var event = boundEvent;
+    var name = ctx.methodName() == null ? null : ctx.methodName().IDENTIFIER();
+    if (event == null || name == null || !hasUniqueDeclaration(name.getText())) {
+      return;
+    }
+    var dereference = DereferenceLocator.locate(name);
+    if (dereference == null || !(dereference.getLeft() instanceof TerminalSymbolNode left)
+      || !(left.getRepresentingAst() instanceof TerminalNode receiver)) {
+      return;
+    }
+    var receivers = typeService.accessTargetsAt(documentContext, receiver, null);
+    if (receivers.size() != 1 || !FormTypesProvider.isCurrentFormProperty(receivers.getFirst().descriptor())) {
+      return;
+    }
+    var owner = receivers.getFirst().owner();
+    var targets = typeService.accessTargetsAt(documentContext, name, null);
+    if (owner == null || targets.size() != 1 || !owner.equals(targets.getFirst().owner())) {
+      return;
+    }
+    if (targets.getFirst().descriptor().getSourceSymbol().orElse(null) instanceof MethodSymbol method
+      && method.getOwner().getUri().equals(documentContext.getUri())
+      && method.getCompilerDirectiveKind().orElse(null) == CompilerDirectiveKind.AT_SERVER
+      && isServerTransition(ctx, method, event)) {
+      var qualifiedName = receiver.getText() + "." + name.getText();
+      var message = info.getResourceString("qualifiedContextServerCallMessage", event.name(), qualifiedName);
+      diagnosticStorage.addDiagnostic(Ranges.create(receiver.getSymbol(), ctx.getStop()), message);
     }
   }
 
-  /**
-   * Проверяет, является ли метод серверным.
-   * <br/>
-   * Метод считается серверным, если он имеет директиву компиляции &НаСервере
-   * или &AtServer.
-   * Методы имеющие директиву компиляции &НаСервереБезКонтекста или &AtServerNoContext
-   * исключены из проверки, так как их вызов разрешён из обрабатываемых событий формы
-   * 
-   * @param methodName имя метода для проверки
-   * @return true, если метод имеет серверную директиву компиляции &НаСервере,
-   * иначе false
-   */
-  private boolean isServerMethod(String methodName) {
-    var methodSymbolOpt = documentContext.getSymbolTree().getMethodSymbol(methodName);
-    
-    if (methodSymbolOpt.isEmpty()) {
+  private boolean hasUniqueDeclaration(String methodName) {
+    return compilationContextResolver.declarations(documentContext).getOrDefault(methodName, List.of()).size() == 1;
+  }
+
+  private boolean isServerTransition(ParserRuleContext call, MethodSymbol method, RestrictedEvent event) {
+    var caller = compilationContextResolver.contextAt(documentContext, Ranges.create(call).getStart());
+    var declaration = compilationContextResolver.declarationContexts(method);
+    if (caller.isEmpty() || declaration.isEmpty()) {
       return false;
     }
-    
-    var methodSymbol = methodSymbolOpt.get();
-    var directiveOpt = methodSymbol.getCompilerDirectiveKind();
-    return directiveOpt.map(d -> d == CompilerDirectiveKind.AT_SERVER).orElse(false);
+    var transitions = compilationContextResolver.serverCallContexts(method, declaration.orElseThrow());
+    var clients = compilationContextResolver.platformContexts(event.clients());
+    return caller.orElseThrow().contexts().stream()
+      .anyMatch(context -> clients.contains(context) && transitions.contains(context));
+  }
+
+  private static Map<String, RestrictedEvent> restrictedEventsByHandler(Form form) {
+    var data = form.getData();
+    var result = new TreeMap<String, RestrictedEvent>(String.CASE_INSENSITIVE_ORDER);
+    collectBindings(data.getEventHandlers(), FORM_EVENTS, null, result);
+    for (var element : data.getPlainElements()) {
+      if (element instanceof FormEventHandlerOwner owner) {
+        var type = element.getType();
+        collectBindings(owner.getEventHandlers(), ELEMENT_EVENTS.getOrDefault(type, Set.of()), type, result);
+      }
+    }
+    data.getCommands().forEach(command -> result.put(command.getAction(), UNRESTRICTED));
+    result.values().removeIf(event -> event == UNRESTRICTED);
+    return result;
+  }
+
+  private static void collectBindings(List<FormEventHandler> bindings, Set<String> restricted,
+                                      @Nullable FormElementType type, Map<String, RestrictedEvent> result) {
+    for (var binding : bindings) {
+      var name = binding.event();
+      var uniqueEvent = restricted.contains(name)
+        && bindings.stream().filter(other -> name.equals(other.event())).count() == 1;
+      var event = uniqueEvent ? new RestrictedEvent(name, clientContexts(name, type)) : UNRESTRICTED;
+      // Один обработчик может обслуживать несколько владельцев с одинаковым запретом.
+      result.merge(binding.handler(), event, (first, second) -> first.equals(second) ? first : UNRESTRICTED);
+    }
+  }
+
+  private static Set<Availability> clientContexts(String event, @Nullable FormElementType type) {
+    if (type == FormElementType.CALENDAR_FIELD) {
+      return CALENDAR_CLIENTS;
+    }
+    if (type == FormElementType.GRAPHICAL_SCHEMA_FIELD || DESKTOP_EVENTS.contains(event)) {
+      return DESKTOP_CLIENTS;
+    }
+    return FORM_CLIENTS;
   }
 }
