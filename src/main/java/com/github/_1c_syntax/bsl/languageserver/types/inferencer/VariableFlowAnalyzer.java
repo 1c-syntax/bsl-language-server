@@ -1081,9 +1081,9 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
     }
     var context = inputs.executionContext();
     return context == null
-      ? factsByUri.computeIfAbsent(uri, key -> new ConcurrentHashMap<>())
-      : contextualFactsByUri.computeIfAbsent(uri, key -> new ConcurrentHashMap<>())
-        .computeIfAbsent(context, key -> new ConcurrentHashMap<>());
+      ? factsByUri.computeIfAbsent(uri, _ -> new ConcurrentHashMap<>())
+      : contextualFactsByUri.computeIfAbsent(uri, _ -> new ConcurrentHashMap<>())
+        .computeIfAbsent(context, _ -> new ConcurrentHashMap<>());
   }
 
   @Nullable Facts cachedFacts(URI uri, BSLParser.CodeBlockContext body, FlowInputs inputs) {

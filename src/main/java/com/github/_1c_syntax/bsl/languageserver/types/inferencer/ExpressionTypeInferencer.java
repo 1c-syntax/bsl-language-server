@@ -962,11 +962,9 @@ public class ExpressionTypeInferencer {
     if (member.kind() != expectedKind || !member.matches(memberName)) {
       return TypeSet.EMPTY;
     }
-    if (ctx.contextualReturns.preparingCells) {
-      var source = member.getSourceSymbol().orElse(null);
-      if (source instanceof SourceDefinedSymbol symbol) {
-        notePreparedMemberInput(symbol, ctx);
-      }
+    var source = member.getSourceSymbol().orElse(null);
+    if (source instanceof SourceDefinedSymbol symbol) {
+      noteMemberInput(symbol, ctx);
     }
     // Для метода проектного модуля (в т.ч. вызванного межмодульно как
     // ОбщийМодуль.Метод()) берём полный тип возврата из индекса символов —
@@ -993,13 +991,21 @@ public class ExpressionTypeInferencer {
     return result;
   }
 
-  private void notePreparedMemberInput(SourceDefinedSymbol symbol, InferenceContext ctx) {
+  private void noteMemberInput(SourceDefinedSymbol symbol, InferenceContext ctx) {
     if (symbol.getOwner() != ctx.documentContext) {
       ctx.dependencies.add(symbol.getOwner().getUri());
       return;
     }
     if (symbol instanceof VariableSymbol variable && commentTypeResolver.hasExternalTypeLinks(variable)) {
+      noteExternalCommentLink(ctx);
+    }
+  }
+
+  private static void noteExternalCommentLink(InferenceContext ctx) {
+    if (ctx.contextualReturns.preparingCells) {
       ctx.noteMissingData();
+    } else {
+      ctx.contextualReturns.noteUnshareableRead();
     }
   }
 
@@ -1195,8 +1201,8 @@ public class ExpressionTypeInferencer {
       ctx.dependencies.add(owner.getUri());
       return;
     }
-    if (ctx.contextualReturns.preparingCells && symbolTypeIndex.returnMayReadAnotherDocument(method)) {
-      ctx.noteMissingData();
+    if (symbolTypeIndex.returnMayReadAnotherDocument(method)) {
+      noteExternalCommentLink(ctx);
     }
   }
 
@@ -1507,6 +1513,9 @@ public class ExpressionTypeInferencer {
     var revision = ctx.contextualReturns.revision();
     var cellReads = ctx.contextualReturns.cellReads();
     var unshareableReads = ctx.contextualReturns.unshareableReads();
+    if (symbolTypeIndex.returnMayReadAnotherDocument(method)) {
+      ctx.contextualReturns.noteUnshareableRead();
+    }
     var nested = ctx.nested(method.getOwner(), target);
     var evaluated = evaluateContextualReturnBody(method, target, nested, sameFlow, sharedQuery != null);
     inheritNestedContextualState(ctx, nested);
@@ -2064,22 +2073,27 @@ public class ExpressionTypeInferencer {
     // слияния и при возврате к объединению по области видимости. У переменной модуля за
     // ответом стоит обход индекса ссылок, поэтому он запоминается на время запроса.
     Map<VariableSymbol, TypeSet> declaredByVariable = new HashMap<>();
+    Set<VariableSymbol> externalLinkVariables = new HashSet<>(0);
     var sharedDeclarations = workspacePopulated ? DiagnosticDeclarationSession.current() : null;
     return (VariableSymbol target) -> {
       var cached = declaredByVariable.get(target);
       if (cached != null) {
+        if (externalLinkVariables.contains(target)) {
+          noteExternalCommentLink(ctx);
+        }
         return cached;
       }
-      return declaredFact(target, ctx, declaredByVariable, sharedDeclarations);
+      return declaredFact(target, ctx, declaredByVariable, externalLinkVariables, sharedDeclarations);
     };
   }
 
   private TypeSet declaredFact(VariableSymbol target, InferenceContext ctx,
                                Map<VariableSymbol, TypeSet> declaredByVariable,
+                               Set<VariableSymbol> externalLinkVariables,
                                @Nullable DiagnosticDeclarationSession sharedDeclarations) {
-    if (ctx.contextualReturns.preparingCells
-      && variableTypeSources.stream().anyMatch(source -> source.hasExternalTypeLinks(target))) {
-      ctx.noteMissingData();
+    if (variableTypeSources.stream().anyMatch(source -> source.hasExternalTypeLinks(target))) {
+      externalLinkVariables.add(target);
+      noteExternalCommentLink(ctx);
     }
     var revision = sharedDeclarations == null ? 0 : inferredExpressionTypeIndex.inputRevision();
     if (sharedDeclarations != null) {
@@ -2660,8 +2674,11 @@ public class ExpressionTypeInferencer {
     if (ctx.contextualReturns.preparingCells) {
       return commentTypeResolver.ofAssignment(owner, assignment, ctx::noteMissingData, true, ctx.assignmentComments());
     }
-    Runnable onIncomplete = workspacePopulated ? null : ctx::noteMissingData;
-    return commentTypeResolver.ofAssignment(owner, assignment, onIncomplete, ctx.assignmentComments());
+    if (workspacePopulated) {
+      return commentTypeResolver.ofAssignment(owner, assignment, ctx.contextualReturns::noteUnshareableRead, true,
+        ctx.assignmentComments());
+    }
+    return commentTypeResolver.ofAssignment(owner, assignment, ctx::noteMissingData, ctx.assignmentComments());
   }
 
   /**

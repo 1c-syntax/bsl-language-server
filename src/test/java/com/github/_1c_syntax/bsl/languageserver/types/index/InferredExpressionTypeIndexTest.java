@@ -238,7 +238,7 @@ class InferredExpressionTypeIndexTest extends AbstractServerContextAwareTest {
       .toList();
     assertThat(callExprs).hasSize(2);
 
-    var firstExpr = ExpressionTreeBuildingVisitor.buildExpressionTree(callExprs.get(0));
+    var firstExpr = ExpressionTreeBuildingVisitor.buildExpressionTree(callExprs.getFirst());
     var secondExpr = ExpressionTreeBuildingVisitor.buildExpressionTree(callExprs.get(1));
     assertThat(firstExpr).isNotNull();
     assertThat(secondExpr).isNotNull();
@@ -398,5 +398,147 @@ class InferredExpressionTypeIndexTest extends AbstractServerContextAwareTest {
     assertThat(wrapperTree).isNotNull();
     assertThat(inferencer.infer(wrapperTree, callerDoc, ExecutionContext.SERVER))
       .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Строка")));
+  }
+
+  @Test
+  void externalCommentLinksInColdFlowDoNotPublishStaleSharedReturn() {
+    var root = Path.of("src/test/resources/metadata/commonModuleCalls");
+    initServerContext(root, false);
+    var foreignUri = root.resolve("CommonModules/СерверныйМодуль/Ext/Module.bsl").toUri();
+    var callerUri = root.resolve("CommonModules/КлиентСерверныйМодуль/Ext/Module.bsl").toUri();
+    var foreignDoc = TestUtils.getDocumentContext(foreignUri, """
+      // Возвращаемое значение:
+      //  Число - число
+      Функция ПолучитьЗначение() Экспорт
+          Возврат 1;
+      КонецФункции
+      """, context);
+    var callerDoc = TestUtils.getDocumentContext(callerUri, """
+      Функция ЧерезКомментарийПрисваивания()
+          Результат = 1; // см. СерверныйМодуль.ПолучитьЗначение
+          Возврат Результат;
+      КонецФункции
+
+      Функция ОберткаПрисваивания()
+          Возврат ЧерезКомментарийПрисваивания();
+      КонецФункции
+
+      // Параметры:
+      //  Парам - см. СерверныйМодуль.ПолучитьЗначение - вход
+      Функция ЧерезКомментарийПараметра(Парам = Неопределено)
+          Возврат Парам;
+      КонецФункции
+
+      Функция ОберткаПараметра()
+          Возврат ЧерезКомментарийПараметра();
+      КонецФункции
+
+      Процедура Проверка()
+          Выбор1 = ?(Истина, ЧерезКомментарийПрисваивания(), 0);
+          Выбор2 = ?(Истина, ЧерезКомментарийПараметра(), 0);
+          Итог1 = ОберткаПрисваивания();
+          Итог2 = ОберткаПараметра();
+      КонецПроцедуры
+      """, context);
+    eventPublisher.publishEvent(new ServerContextPopulatedEvent(context));
+
+    var assignMethod = callerDoc.getSymbolTree().getMethods().stream()
+      .filter(method -> "ЧерезКомментарийПрисваивания".equals(method.getName()))
+      .findFirst()
+      .orElseThrow();
+    var paramMethod = callerDoc.getSymbolTree().getMethods().stream()
+      .filter(method -> "ЧерезКомментарийПараметра".equals(method.getName()))
+      .findFirst()
+      .orElseThrow();
+    var choice1Var = callerDoc.getSymbolTree().getVariables().stream()
+      .filter(variable -> "Выбор1".equals(variable.getName()))
+      .findFirst()
+      .orElseThrow();
+    var choice2Var = callerDoc.getSymbolTree().getVariables().stream()
+      .filter(variable -> "Выбор2".equals(variable.getName()))
+      .findFirst()
+      .orElseThrow();
+
+    assertThat(inferencer.inferVariableAt(Reference.of(
+      choice1Var, choice1Var,
+      new Location(callerDoc.getUri().toString(), choice1Var.getSelectionRange()),
+      OccurrenceType.DEFINITION
+    ), ExecutionContext.SERVER)).isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Число")));
+    assertThat(inferencer.inferVariableAt(Reference.of(
+      choice2Var, choice2Var,
+      new Location(callerDoc.getUri().toString(), choice2Var.getSelectionRange()),
+      OccurrenceType.DEFINITION
+    ), ExecutionContext.SERVER)).isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Число")));
+
+    assertThat(index.contextualMethodQuery(callerDoc.getUri(), assignMethod, ExecutionContext.SERVER).cached())
+      .isNull();
+    assertThat(index.contextualMethodQuery(callerDoc.getUri(), paramMethod, ExecutionContext.SERVER).cached())
+      .isNull();
+
+    context.rebuildDocument(foreignDoc, """
+      // Возвращаемое значение:
+      //  Строка - строка
+      Функция ПолучитьЗначение() Экспорт
+          Возврат "строка";
+      КонецФункции
+      """, 2);
+
+    var assignWrapperCall = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(callerDoc.getAst(), BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "ОберткаПрисваивания()".equals(expr.getText()))
+      .findFirst()
+      .orElseThrow();
+    var paramWrapperCall = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(callerDoc.getAst(), BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "ОберткаПараметра()".equals(expr.getText()))
+      .findFirst()
+      .orElseThrow();
+    var assignTree = ExpressionTreeBuildingVisitor.buildExpressionTree(assignWrapperCall);
+    var paramTree = ExpressionTreeBuildingVisitor.buildExpressionTree(paramWrapperCall);
+    assertThat(assignTree).isNotNull();
+    assertThat(paramTree).isNotNull();
+
+    assertThat(inferencer.infer(assignTree, callerDoc, ExecutionContext.SERVER).refs())
+      .containsExactlyInAnyOrder(
+        new TypeRef(TypeKind.PRIMITIVE, "Число"),
+        new TypeRef(TypeKind.PRIMITIVE, "Строка")
+      );
+    assertThat(inferencer.infer(paramTree, callerDoc, ExecutionContext.SERVER))
+      .isEqualTo(TypeSet.of(new TypeRef(TypeKind.PRIMITIVE, "Строка")));
+  }
+
+  @Test
+  void localCommentTypesRemainEligibleForSharedPublication() {
+    var doc = TestUtils.getDocumentContext(URI.create("file:///local-comment-settled.bsl"), """
+      Функция ЛокальноТипизированная()
+          #Если Сервер Тогда
+              Результат = 1; // Строка
+              Возврат Результат;
+          #Иначе
+              Возврат Истина;
+          #КонецЕсли
+      КонецФункции
+
+      Процедура Проверка()
+          Итог = ЛокальноТипизированная();
+      КонецПроцедуры
+      """);
+    eventPublisher.publishEvent(new ServerContextPopulatedEvent(doc.getServerContext()));
+    var method = doc.getSymbolTree().getMethods().getFirst();
+    var callExpr = Trees.<BSLParser.ExpressionContext>findAllRuleNodes(doc.getAst(), BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "ЛокальноТипизированная()".equals(expr.getText()))
+      .findFirst()
+      .orElseThrow();
+    var exprTree = ExpressionTreeBuildingVisitor.buildExpressionTree(callExpr);
+    assertThat(exprTree).isNotNull();
+
+    assertThat(inferencer.infer(exprTree, doc, ExecutionContext.SERVER).refs())
+      .containsExactlyInAnyOrder(
+        new TypeRef(TypeKind.PRIMITIVE, "Число"),
+        new TypeRef(TypeKind.PRIMITIVE, "Строка")
+      );
+    assertThat(index.contextualMethodQuery(doc.getUri(), method, ExecutionContext.SERVER).cached())
+      .isNotNull();
   }
 }

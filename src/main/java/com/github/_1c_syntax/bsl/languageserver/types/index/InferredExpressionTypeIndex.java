@@ -227,7 +227,7 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
    */
   public ContextualMethodQuery contextualMethodQuery(URI uri, MethodSymbol method, ExecutionContext context) {
     var revision = contextualRevision;
-    var bucket = contextualMethodsByUri.computeIfAbsent(uri, ignored -> new ConcurrentHashMap<>());
+    var bucket = contextualMethodsByUri.computeIfAbsent(uri, _ -> new ConcurrentHashMap<>());
     return new ContextualMethodQuery(uri, new ContextualMethodKey(method, context), bucket, revision);
   }
 
@@ -255,7 +255,7 @@ public class InferredExpressionTypeIndex extends AbstractDocumentLifecycleCleara
    */
   public NeutralQuery neutralQuery(URI uri, ParseTree node) {
     var revision = contextualRevision;
-    var bucket = typesByUri.computeIfAbsent(uri, ignored -> new ConcurrentHashMap<>());
+    var bucket = typesByUri.computeIfAbsent(uri, _ -> new ConcurrentHashMap<>());
     return new NeutralQuery(uri, node, bucket, revision);
   }
 
