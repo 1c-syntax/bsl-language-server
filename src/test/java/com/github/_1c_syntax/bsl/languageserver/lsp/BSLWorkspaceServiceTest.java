@@ -1045,23 +1045,21 @@ class BSLWorkspaceServiceTest {
     var existingUri = Absolute.uri(existingFile.toURI());
     var fragmentUriString = existingUri + "#1";
     var fragmentUri = Uris.normalize(fragmentUriString);
+    var sentinelFile = createTestFile("sentinel_after_fragment.bsl");
+    var sentinelUri = Absolute.uri(sentinelFile.toURI());
     var ctx = workspaceServerContext();
 
+    // Sentinel в том же батче гарантирует, что исключение при обработке fragment-событий
+    // прервёт цикл до создания sentinelUri и тест упадёт.
     var params = new DidChangeWatchedFilesParams(List.of(
       new FileEvent(fragmentUriString, FileChangeType.Created),
       new FileEvent(fragmentUriString, FileChangeType.Changed),
-      new FileEvent(fragmentUriString, FileChangeType.Deleted)
+      new FileEvent(fragmentUriString, FileChangeType.Deleted),
+      new FileEvent(sentinelUri.toString(), FileChangeType.Created)
     ));
 
     // when-then
     assertThatCode(() -> workspaceService.didChangeWatchedFiles(params)).doesNotThrowAnyException();
-
-    // ждём асинхронный цикл через контрольное событие создания реального файла
-    var sentinelFile = createTestFile("sentinel_after_fragment.bsl");
-    var sentinelUri = Absolute.uri(sentinelFile.toURI());
-    workspaceService.didChangeWatchedFiles(new DidChangeWatchedFilesParams(List.of(
-      new FileEvent(sentinelUri.toString(), FileChangeType.Created)
-    )));
     await().until(() -> ctx.getDocument(sentinelUri) != null);
 
     assertThat(ctx.getDocument(fragmentUri)).isNull();

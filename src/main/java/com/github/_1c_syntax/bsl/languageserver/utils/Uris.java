@@ -93,18 +93,21 @@ public final class Uris {
    * @return {@code true}, если задан {@code rawQuery} или {@code rawFragment}
    */
   public boolean hasQueryOrFragment(URI uri) {
-    return uri.getRawQuery() != null || uri.getRawFragment() != null;
+    if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
+      return true;
+    }
+    return uri.isOpaque() && uri.getRawSchemeSpecificPart().indexOf('?') >= 0;
   }
 
   /**
-   * Проверить, указывает ли URI на обычный файл файловой системы (схема {@code file} без
-   * {@code query} и {@code fragment}).
+   * Проверить, указывает ли URI на обычный файл файловой системы (иерархическая схема {@code file}
+   * без {@code query} и {@code fragment}).
    *
    * @param uri URI для проверки
-   * @return {@code true}, если схема равна {@code file} и отсутствуют {@code query} и {@code fragment}
+   * @return {@code true}, если URI иерархический со схемой {@code file} и без {@code query} и {@code fragment}
    */
   public boolean isPlainFileUri(URI uri) {
-    return FILE_SCHEME.equals(uri.getScheme()) && !hasQueryOrFragment(uri);
+    return FILE_SCHEME.equals(uri.getScheme()) && !uri.isOpaque() && !hasQueryOrFragment(uri);
   }
 
   private int findQueryIndex(String uri, int limit) {

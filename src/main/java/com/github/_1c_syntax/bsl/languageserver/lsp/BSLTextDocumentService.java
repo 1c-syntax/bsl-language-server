@@ -1112,7 +1112,11 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     String newContent,
     Integer version
   ) {
-    var serverContext = getContextForDocument(documentContext.getUri().toString());
+    var serverContext = documentContext.getServerContext();
+    if (!serverContext.isDocumentOpened(documentContext)
+      || serverContext.getDocumentNoLock(documentContext.getUri()) != documentContext) {
+      return;
+    }
     serverContext.rebuildDocument(
       documentContext,
       newContent,

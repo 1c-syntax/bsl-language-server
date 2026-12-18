@@ -147,4 +147,25 @@ class UrisTest {
     assertThat(normalized.getRawQuery()).isNull();
     assertThat(normalized.getRawFragment()).isEqualTo("section?foo=1");
   }
+
+  @Test
+  void opaqueUrisWithQueryAndRelativeFileUrisAreHandledConsistently() {
+    var rawQuery = "untitled:Untitled-1?foo=bar";
+    var fromString = Uris.normalize(rawQuery);
+    var fromUri = Uris.normalize(URI.create(rawQuery));
+
+    assertThat(fromString).isEqualTo(URI.create(rawQuery));
+    assertThat(fromUri).isEqualTo(fromString);
+    assertThat(Uris.hasQueryOrFragment(fromUri)).isTrue();
+    assertThat(Uris.normalize(fromString)).isEqualTo(fromString);
+
+    var rawQueryAndFragment = "untitled:Untitled-1?foo=bar#2";
+    var bothFromString = Uris.normalize(rawQueryAndFragment);
+    var bothFromUri = Uris.normalize(URI.create(rawQueryAndFragment));
+    assertThat(bothFromString).isEqualTo(URI.create(rawQueryAndFragment));
+    assertThat(bothFromUri).isEqualTo(bothFromString);
+    assertThat(Uris.normalize(bothFromString)).isEqualTo(bothFromString);
+
+    assertThat(Uris.isPlainFileUri(URI.create("file:relative.bsl"))).isFalse();
+  }
 }

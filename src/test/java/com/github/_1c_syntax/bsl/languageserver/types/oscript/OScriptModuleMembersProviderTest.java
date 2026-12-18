@@ -240,4 +240,21 @@ class OScriptModuleMembersProviderTest {
     // класса могут найти его члены (включая встроенные) как self-члены.
     verify(globalScopeProvider).indexModuleType(uri, ref);
   }
+
+  @Test
+  void virtualFragmentOsDocumentDoesNotTakeOverUserTypeByBaseName() {
+    // given — виртуальный .os-буфер с #fragment от существующего файла
+    var fragmentUri = URI.create("file:///КлассБезБиблиотеки.os#1");
+    var documentContext = mock(DocumentContext.class);
+    when(documentContext.getFileType()).thenReturn(FileType.OS);
+    when(documentContext.getUri()).thenReturn(fragmentUri);
+    when(documentContext.getModuleType()).thenReturn(ModuleType.OScriptClass);
+
+    // when
+    provider.register(documentContext);
+
+    // then — виртуальный фрагмент не перехватывает и не перерегистрирует имя типа в реестре
+    verify(typeRegistry, never()).registerUserType(any(), any(), any());
+    verify(globalScopeProvider, never()).indexModuleType(any(), any());
+  }
 }
