@@ -29,6 +29,7 @@ import com.github._1c_syntax.bsl.languageserver.providers.CommandProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.SymbolProvider;
 import com.github._1c_syntax.bsl.languageserver.utils.BSLFiles;
 import com.github._1c_syntax.bsl.languageserver.utils.PathExclusionUtils;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -98,7 +99,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var fileEvent : params.getChanges()) {
-          var uri = Absolute.uri(fileEvent.getUri());
+          var uri = Uris.normalize(fileEvent.getUri());
           runInWorkspaceContext(uri, () -> {
             switch (fileEvent.getType()) {
               case Deleted -> handleDeletedFileEvent(uri);
@@ -127,7 +128,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var file : params.getFiles()) {
-          var uri = Absolute.uri(file.getUri());
+          var uri = Uris.normalize(file.getUri());
           runInWorkspaceContext(uri, () -> handleCreatedFileEvent(uri));
         }
       },
@@ -150,7 +151,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var file : params.getFiles()) {
-          var uri = Absolute.uri(file.getUri());
+          var uri = Uris.normalize(file.getUri());
           runInWorkspaceContext(uri, () -> handleDeletedFileEvent(uri));
         }
       },
@@ -173,8 +174,8 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var file : params.getFiles()) {
-          var oldUri = Absolute.uri(file.getOldUri());
-          var newUri = Absolute.uri(file.getNewUri());
+          var oldUri = Uris.normalize(file.getOldUri());
+          var newUri = Uris.normalize(file.getNewUri());
           runInWorkspaceContext(oldUri, () -> handleDeletedFileEvent(oldUri));
           runInWorkspaceContext(newUri, () -> handleCreatedFileEvent(newUri));
         }
@@ -369,6 +370,9 @@ public class BSLWorkspaceService implements WorkspaceService {
    * @param uri URI созданного файла
    */
   private void handleCreatedFileEvent(URI uri) {
+    if (!Uris.isPlainFileUri(uri)) {
+      return;
+    }
     var context = getContextForDocument(uri);
 
     var file = toFile(uri);
@@ -461,6 +465,9 @@ public class BSLWorkspaceService implements WorkspaceService {
    * @param uri URI измененного файла
    */
   private void handleChangedFileEvent(URI uri) {
+    if (!Uris.isPlainFileUri(uri)) {
+      return;
+    }
     if (isGone(toFile(uri))) {
       // Файл успели удалить, пока событие ждало очереди: для контекста это удаление.
       handleDeletedFileEvent(uri);

@@ -58,7 +58,7 @@ import com.github._1c_syntax.bsl.languageserver.providers.SignatureHelpProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.TypeHierarchyProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
-import com.github._1c_syntax.utils.Absolute;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -708,8 +708,8 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
   @Override
   public void didOpen(DidOpenTextDocumentParams params) {
     var textDocumentItem = params.getTextDocument();
-    var uri = Absolute.uri(textDocumentItem.getUri());
-    var serverContext = getContextForDocument(textDocumentItem.getUri());
+    var uri = Uris.normalize(textDocumentItem.getUri());
+    var serverContext = serverContextProvider.resolveContextForDocument(uri);
     var lock = serverContext.getDocumentLock(uri);
     lock.writeLock().lock();
 
@@ -863,6 +863,9 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
   private static boolean isFileDeleted(URI uri) {
     if (!"file".equals(uri.getScheme())) {
       return false;
+    }
+    if (Uris.hasQueryOrFragment(uri)) {
+      return true;
     }
     try {
       return Files.notExists(Path.of(uri));
@@ -1204,7 +1207,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
    * @return контекст сервера
    */
   private ServerContext getContextForDocument(String uriString) {
-    var uri = Absolute.uri(uriString);
+    var uri = Uris.normalize(uriString);
     return serverContextProvider.resolveContextForDocument(uri);
   }
 }

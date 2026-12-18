@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.CreateFilesParams;
@@ -1035,6 +1036,35 @@ class BSLWorkspaceServiceTest {
     assertThat(ctx.getDocument(oldFormModuleUri)).isNull();
     assertThat(ctx.getDocument(newObjectModuleUri)).isNotNull();
     assertThat(ctx.getDocument(newFormModuleUri)).isNotNull();
+  }
+
+  @Test
+  void testDidChangeWatchedFiles_FragmentUriDoesNotThrowOrAddGhostDocument() throws IOException {
+    // given
+    var existingFile = createTestFile("existing_module.bsl");
+    var existingUri = Absolute.uri(existingFile.toURI());
+    var fragmentUriString = existingUri + "#1";
+    var fragmentUri = Uris.normalize(fragmentUriString);
+    var ctx = workspaceServerContext();
+
+    var params = new DidChangeWatchedFilesParams(List.of(
+      new FileEvent(fragmentUriString, FileChangeType.Created),
+      new FileEvent(fragmentUriString, FileChangeType.Changed),
+      new FileEvent(fragmentUriString, FileChangeType.Deleted)
+    ));
+
+    // when-then
+    assertThatCode(() -> workspaceService.didChangeWatchedFiles(params)).doesNotThrowAnyException();
+
+    // ждём асинхронный цикл через контрольное событие создания реального файла
+    var sentinelFile = createTestFile("sentinel_after_fragment.bsl");
+    var sentinelUri = Absolute.uri(sentinelFile.toURI());
+    workspaceService.didChangeWatchedFiles(new DidChangeWatchedFilesParams(List.of(
+      new FileEvent(sentinelUri.toString(), FileChangeType.Created)
+    )));
+    await().until(() -> ctx.getDocument(sentinelUri) != null);
+
+    assertThat(ctx.getDocument(fragmentUri)).isNull();
   }
 
   private ServerContext workspaceServerContext() {

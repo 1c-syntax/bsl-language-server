@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.context;
 
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.junit.jupiter.api.BeforeEach;
@@ -265,5 +266,42 @@ class ServerContextProviderTest {
     var documentUri = URI.create("untitled:Untitled-1");
     assertThatThrownBy(() -> serverContextProvider.resolveContextForDocument(documentUri))
       .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void testFragmentAndQueryFileUrisDoNotThrowAndStayIsolated(@TempDir Path workspaceRoot, @TempDir Path outsideRoot) {
+    // given
+    var workspaceUri = Absolute.uri(workspaceRoot.toUri()).toString();
+    var workspaceFolder = new WorkspaceFolder(workspaceUri, "workspace");
+    var workspaceContext = serverContextProvider.addWorkspace(workspaceFolder);
+    workspaceContext.awaitPreparation();
+
+    var baseFileUri = Absolute.uri(workspaceRoot.resolve("Module.bsl").toUri());
+    var fragmentUriString = baseFileUri + "#1";
+    var queryFragmentUriString = baseFileUri + "?ref=HEAD#L10";
+    var outsideFragmentUri = URI.create(Absolute.uri(outsideRoot.resolve("Notes.md").toUri()) + "#2");
+
+    // when-then — поиск несуществующих fragment/query URI не бросает исключений
+    assertThat(serverContextProvider.getDocumentUnsafe(fragmentUriString)).isEmpty();
+    assertThat(serverContextProvider.getDocumentUnsafe(URI.create(queryFragmentUriString))).isEmpty();
+
+    // маршрутизация в workspace и фолбэк в primary
+    assertThat(serverContextProvider.resolveContextForDocument(URI.create(fragmentUriString)))
+      .isSameAs(workspaceContext);
+    assertThat(serverContextProvider.resolveContextForDocument(outsideFragmentUri))
+      .isSameAs(workspaceContext);
+
+    // регистрация базового файла и fragment-поддокумента не перезаписывают друг друга
+    var baseDoc = workspaceContext.addDocument(baseFileUri);
+    var normalizedFragmentUri = Uris.normalize(fragmentUriString);
+    var fragmentDoc = workspaceContext.addDocument(normalizedFragmentUri);
+
+    assertThat(fragmentDoc).isNotSameAs(baseDoc);
+    assertThat(serverContextProvider.getDocumentUnsafe(baseFileUri.toString())).contains(baseDoc);
+    assertThat(serverContextProvider.getDocumentUnsafe(fragmentUriString)).contains(fragmentDoc);
+    assertThat(serverContextProvider.getDocumentUnsafe(normalizedFragmentUri)).contains(fragmentDoc);
+
+    // cleanup
+    serverContextProvider.removeWorkspace(workspaceFolder);
   }
 }

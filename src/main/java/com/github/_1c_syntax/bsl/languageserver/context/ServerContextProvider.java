@@ -29,6 +29,7 @@ import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocu
 import com.github._1c_syntax.bsl.languageserver.events.WorkspaceAddedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceBeanScope;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.lsp4j.WorkspaceFolder;
@@ -253,7 +254,7 @@ public class ServerContextProvider {
    * @return контекст сервера, содержащий документ, или пустой Optional, если не найден
    */
   public Optional<ServerContext> getServerContextUnsafe(URI documentUri) {
-    var normalizedUri = Absolute.uri(documentUri);
+    var normalizedUri = Uris.normalize(documentUri);
     return getServerContext(normalizedUri);
   }
 
@@ -298,7 +299,7 @@ public class ServerContextProvider {
    *         (провайдер используется до {@code initialize()} или после {@code shutdown()})
    */
   public ServerContext resolveContextForDocument(URI documentUri) {
-    var normalizedUri = Absolute.uri(documentUri);
+    var normalizedUri = Uris.normalize(documentUri);
     return getServerContext(normalizedUri).orElseGet(this::getPrimaryContext);
   }
 
@@ -340,7 +341,7 @@ public class ServerContextProvider {
    * @return Контекст документа, если найден
    */
   public Optional<DocumentContext> getDocumentUnsafe(String uri) {
-    var normalizedUri = Absolute.uri(uri);
+    var normalizedUri = Uris.normalize(uri);
     return getDocument(normalizedUri);
   }
 
@@ -354,7 +355,7 @@ public class ServerContextProvider {
    * @return Контекст документа, если найден
    */
   public Optional<DocumentContext> getDocumentUnsafe(URI uri) {
-    var normalizedUri = Absolute.uri(uri);
+    var normalizedUri = Uris.normalize(uri);
     return getDocument(normalizedUri);
   }
 
@@ -395,7 +396,7 @@ public class ServerContextProvider {
    * брать per-document RWLock (см. документацию к {@link #getDocumentNoLock(URI)}).
    */
   public Optional<DocumentContext> getDocumentUnsafeNoLock(URI uri) {
-    var normalizedUri = Absolute.uri(uri);
+    var normalizedUri = Uris.normalize(uri);
     return getDocumentNoLock(normalizedUri);
   }
 

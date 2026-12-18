@@ -53,11 +53,11 @@ import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvid
 import com.github._1c_syntax.bsl.languageserver.types.scope.UseDirectiveScanner;
 import com.github._1c_syntax.bsl.languageserver.utils.FuzzyMatcher;
 import com.github._1c_syntax.bsl.languageserver.utils.Keywords;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import com.github._1c_syntax.bsl.parser.description.TypeDescription;
 import com.github._1c_syntax.bsl.support.CompatibilityMode;
 import com.github._1c_syntax.bsl.types.ScriptVariant;
-import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.ClientCapabilities;
 import org.eclipse.lsp4j.Command;
@@ -717,7 +717,7 @@ public final class CompletionProvider {
     // Библиотека-«пакет» редактируемого файла: если сам документ является
     // зарегистрированной library-записью, его соседи по тому же корню видны
     // в completion без #Использовать (как implicit, так и explicit).
-    var ownLibOrigin = oScriptLibraryIndex.findByUri(Absolute.uri(documentContext.getUri()))
+    var ownLibOrigin = oScriptLibraryIndex.findByUri(Uris.normalize(documentContext.getUri()))
       .map(OScriptLibraryIndex.LibraryEntry::libOrigin)
       .filter(o -> o != null && !o.isBlank())
       .map(o -> o.toLowerCase(Locale.ROOT));
