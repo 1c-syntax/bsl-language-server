@@ -99,7 +99,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var fileEvent : params.getChanges()) {
-          var uri = Uris.normalize(fileEvent.getUri());
+          var uri = Absolute.uri(fileEvent.getUri());
           runInWorkspaceContext(uri, () -> {
             switch (fileEvent.getType()) {
               case Deleted -> handleDeletedFileEvent(uri);
@@ -128,7 +128,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var file : params.getFiles()) {
-          var uri = Uris.normalize(file.getUri());
+          var uri = Absolute.uri(file.getUri());
           runInWorkspaceContext(uri, () -> handleCreatedFileEvent(uri));
         }
       },
@@ -151,7 +151,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var file : params.getFiles()) {
-          var uri = Uris.normalize(file.getUri());
+          var uri = Absolute.uri(file.getUri());
           runInWorkspaceContext(uri, () -> handleDeletedFileEvent(uri));
         }
       },
@@ -174,8 +174,8 @@ public class BSLWorkspaceService implements WorkspaceService {
     CompletableFuture.runAsync(
       () -> {
         for (var file : params.getFiles()) {
-          var oldUri = Uris.normalize(file.getOldUri());
-          var newUri = Uris.normalize(file.getNewUri());
+          var oldUri = Absolute.uri(file.getOldUri());
+          var newUri = Absolute.uri(file.getNewUri());
           runInWorkspaceContext(oldUri, () -> handleDeletedFileEvent(oldUri));
           runInWorkspaceContext(newUri, () -> handleCreatedFileEvent(newUri));
         }
@@ -369,7 +369,7 @@ public class BSLWorkspaceService implements WorkspaceService {
    *
    * @param uri URI созданного файла
    */
-  private void handleCreatedFileEvent(URI uri) {
+  void handleCreatedFileEvent(URI uri) {
     if (!Uris.isPlainFileUri(uri)) {
       return;
     }
@@ -464,7 +464,7 @@ public class BSLWorkspaceService implements WorkspaceService {
    *
    * @param uri URI измененного файла
    */
-  private void handleChangedFileEvent(URI uri) {
+  void handleChangedFileEvent(URI uri) {
     if (!Uris.isPlainFileUri(uri)) {
       return;
     }

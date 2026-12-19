@@ -59,6 +59,7 @@ import com.github._1c_syntax.bsl.languageserver.providers.TypeHierarchyProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.languageserver.utils.Uris;
+import com.github._1c_syntax.utils.Absolute;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -708,8 +709,8 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
   @Override
   public void didOpen(DidOpenTextDocumentParams params) {
     var textDocumentItem = params.getTextDocument();
-    var uri = Uris.normalize(textDocumentItem.getUri());
-    var serverContext = serverContextProvider.resolveContextForDocument(uri);
+    var uri = Absolute.uri(textDocumentItem.getUri());
+    var serverContext = getContextForDocument(textDocumentItem.getUri());
     var lock = serverContext.getDocumentLock(uri);
     lock.writeLock().lock();
 
@@ -860,7 +861,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
    * @return {@code true}, если файла по URI точно нет; для URI не из файловой системы
    *     и для пути, который не удалось проверить, — {@code false}.
    */
-  private static boolean isFileDeleted(URI uri) {
+  static boolean isFileDeleted(URI uri) {
     if (!"file".equals(uri.getScheme())) {
       return false;
     }
@@ -1107,7 +1108,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     return contentLength;
   }
 
-  private void processDocumentChange(
+  void processDocumentChange(
     DocumentContext documentContext,
     String newContent,
     Integer version
@@ -1211,7 +1212,7 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
    * @return контекст сервера
    */
   private ServerContext getContextForDocument(String uriString) {
-    var uri = Uris.normalize(uriString);
+    var uri = Absolute.uri(uriString);
     return serverContextProvider.resolveContextForDocument(uri);
   }
 }

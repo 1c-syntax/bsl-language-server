@@ -26,7 +26,6 @@ import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
-import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.CreateFilesParams;
@@ -1039,30 +1038,38 @@ class BSLWorkspaceServiceTest {
   }
 
   @Test
-  void testDidChangeWatchedFiles_FragmentUriDoesNotThrowOrAddGhostDocument() throws IOException {
+  void testWatchedFileHandlersSkipVirtualFragmentAndNonFileUris() throws IOException {
     // given
     var existingFile = createTestFile("existing_module.bsl");
     var existingUri = Absolute.uri(existingFile.toURI());
-    var fragmentUriString = existingUri + "#1";
-    var fragmentUri = Uris.normalize(fragmentUriString);
-    var sentinelFile = createTestFile("sentinel_after_fragment.bsl");
+    var fragmentUri = URI.create(existingUri + "#1");
+    var queryUri = URI.create(existingUri + "?ver=1");
+    var notebookUriString = "vscode-notebook-cell:/work/nb.ipynb";
+    var notebookUri = Absolute.uri(notebookUriString);
+    var sentinelFile = createTestFile("sentinel_after_virtual.bsl");
     var sentinelUri = Absolute.uri(sentinelFile.toURI());
     var ctx = workspaceServerContext();
 
-    // Sentinel в том же батче гарантирует, что исключение при обработке fragment-событий
-    // прервёт цикл до создания sentinelUri и тест упадёт.
+    // when-then — прямые вызовы обработчиков на file-URI с query/fragment не падают и не создают документы
+    assertThatCode(() -> workspaceService.handleCreatedFileEvent(fragmentUri)).doesNotThrowAnyException();
+    assertThatCode(() -> workspaceService.handleChangedFileEvent(fragmentUri)).doesNotThrowAnyException();
+    assertThatCode(() -> workspaceService.handleCreatedFileEvent(queryUri)).doesNotThrowAnyException();
+    assertThatCode(() -> workspaceService.handleChangedFileEvent(queryUri)).doesNotThrowAnyException();
+    assertThat(ctx.getDocument(fragmentUri)).isNull();
+    assertThat(ctx.getDocument(queryUri)).isNull();
+
+    // Sentinel в том же батче гарантирует, что не-file событие не прерывает цикл обработки
     var params = new DidChangeWatchedFilesParams(List.of(
-      new FileEvent(fragmentUriString, FileChangeType.Created),
-      new FileEvent(fragmentUriString, FileChangeType.Changed),
-      new FileEvent(fragmentUriString, FileChangeType.Deleted),
+      new FileEvent(notebookUriString, FileChangeType.Created),
+      new FileEvent(notebookUriString, FileChangeType.Changed),
+      new FileEvent(notebookUriString, FileChangeType.Deleted),
       new FileEvent(sentinelUri.toString(), FileChangeType.Created)
     ));
 
-    // when-then
     assertThatCode(() -> workspaceService.didChangeWatchedFiles(params)).doesNotThrowAnyException();
     await().until(() -> ctx.getDocument(sentinelUri) != null);
 
-    assertThat(ctx.getDocument(fragmentUri)).isNull();
+    assertThat(ctx.getDocument(notebookUri)).isNull();
   }
 
   private ServerContext workspaceServerContext() {

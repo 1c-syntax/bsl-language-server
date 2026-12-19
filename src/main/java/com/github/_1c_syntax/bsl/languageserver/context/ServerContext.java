@@ -27,7 +27,6 @@ import com.github._1c_syntax.bsl.languageserver.configuration.Language;
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.utils.BSLFiles;
-import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
 import com.github._1c_syntax.bsl.mdclasses.MDCReadSettings;
 import com.github._1c_syntax.bsl.mdclasses.MDClasses;
@@ -373,7 +372,7 @@ public class ServerContext {
    */
   @Nullable
   public DocumentContext getDocumentUnsafe(URI uri) {
-    return getDocument(Uris.normalize(uri));
+    return getDocument(Absolute.uri(uri));
   }
 
 
@@ -387,7 +386,7 @@ public class ServerContext {
    */
   @Nullable
   public DocumentContext getDocumentUnsafe(String uri) {
-    return getDocument(Uris.normalize(uri));
+    return getDocument(Absolute.uri(uri));
   }
 
   public Map<ModuleType, DocumentContext> getDocuments(String mdoRef) {

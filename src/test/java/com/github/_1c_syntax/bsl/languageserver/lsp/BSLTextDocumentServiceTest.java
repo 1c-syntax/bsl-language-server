@@ -39,7 +39,6 @@ import com.github._1c_syntax.bsl.languageserver.providers.HoverProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.LinkedEditingRangeProvider;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
-import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.CallHierarchyIncomingCallsParams;
@@ -128,7 +127,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
@@ -1466,79 +1464,49 @@ class BSLTextDocumentServiceTest {
   }
 
   @Test
-  void requestsOnUnopenedFragmentFileUriDoNotThrow() throws Exception {
-    // given — file-URI с #fragment, для которого didOpen не приходил
-    var fragmentUriString = getTextDocumentIdentifier().getUri() + "#1";
-    var identifier = new TextDocumentIdentifier(fragmentUriString);
-    var position = new Position(0, 0);
-    var range = new Range(position, position);
+  void isFileDeletedTreatsFragmentAndQueryFileUrisAsEphemeral() {
+    // given
+    var baseUri = Absolute.uri(getTextDocumentIdentifier().getUri());
 
-    // when-then — ни один LSP-запрос не должен падать с IllegalArgumentException
-    assertThat(textDocumentService.inlayHint(new InlayHintParams(identifier, range)).get()).isEmpty();
-    assertThat(textDocumentService.hover(new HoverParams(identifier, position)).get()).isNull();
-    assertThat(textDocumentService.codeLens(new CodeLensParams(identifier)).get()).isEmpty();
-    assertThat(textDocumentService.documentColor(new DocumentColorParams(identifier)).get()).isEmpty();
-    assertThat(textDocumentService.documentLink(new DocumentLinkParams(identifier)).get()).isNull();
-    assertThat(textDocumentService.semanticTokensFull(new SemanticTokensParams(identifier)).get()).isNull();
-    assertThat(textDocumentService.completion(new CompletionParams(identifier, position)).get().getRight().getItems())
-      .isEmpty();
-    assertThatCode(() -> textDocumentService.didClose(new DidCloseTextDocumentParams(identifier)))
-      .doesNotThrowAnyException();
+    // when-then
+    assertThat(BSLTextDocumentService.isFileDeleted(baseUri)).isFalse();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create(baseUri + "#1"))).isTrue();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create(baseUri + "?ver=1"))).isTrue();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create(baseUri + "?ver=1#1"))).isTrue();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create("untitled:Untitled-1#1"))).isFalse();
   }
 
   @Test
-  void fragmentFileUriLifecycleStaysIsolatedFromBaseDocument() throws Exception {
-    // given — открыт реальный файл в workspace и виртуальный sub-document с #1 от того же файла
-    doOpen();
-    var baseIdentifier = getTextDocumentIdentifier();
-    var baseDocument = serverContextProvider.getDocumentUnsafe(baseIdentifier.getUri()).orElseThrow();
-    var originalBaseContent = baseDocument.getContent();
+  void processDocumentChangeIgnoresClosedAndReplacedDocumentContext() {
+    // given — виртуальный file-URI с #fragment
+    var fragmentUri = URI.create(getTextDocumentIdentifier().getUri() + "#1");
+    var serverContext = serverContextProvider.resolveContextForDocument(fragmentUri);
+    var firstDocument = serverContext.addDocument(fragmentUri);
+    serverContext.openDocument(firstDocument, "Перем А; А = 1;", 1);
 
-    var fragmentUriString = baseIdentifier.getUri() + "#1";
-    var fragmentIdentifier = new TextDocumentIdentifier(fragmentUriString);
-    var snippetText = "Перем Сниппет;\nСниппет = 1;";
+    // when — закрываем и удаляем первый экземпляр, затем приходит запоздавший didChange
+    serverContext.closeDocument(firstDocument);
+    serverContext.removeDocument(fragmentUri);
+    textDocumentService.processDocumentChange(firstDocument, "Перем Устаревший;", 2);
 
-    // when — открываем виртуальный фрагмент
-    textDocumentService.didOpen(new DidOpenTextDocumentParams(
-      new TextDocumentItem(fragmentUriString, "bsl", 1, snippetText)
-    ));
+    // then — документ не восстановлен в контексте
+    assertThat(serverContext.getDocumentNoLock(fragmentUri)).isNull();
 
-    // then — виртуальный документ существует отдельно и не перезаписывает реальный файл
-    var fragmentDocument = serverContextProvider.getDocumentUnsafe(fragmentUriString).orElseThrow();
-    assertThat(fragmentDocument).isNotSameAs(baseDocument);
-    assertThat(fragmentDocument.getUri()).isEqualTo(Uris.normalize(fragmentUriString));
-    assertThat(fragmentDocument.getContent()).isEqualTo(snippetText);
-    assertThat(baseDocument.getContent()).isEqualTo(originalBaseContent);
+    // when — по тому же URI открыт новый экземпляр DocumentContext, а затем приходит запоздавший
+    // didChange со ссылкой на старый (equals-равный по URI) экземпляр
+    var secondDocument = serverContext.addDocument(fragmentUri);
+    serverContext.openDocument(secondDocument, "Перем Б; Б = 1;", 1);
+    assertThat(secondDocument).isNotSameAs(firstDocument).isEqualTo(firstDocument);
 
-    var position = new Position(1, 0);
-    var range = new Range(new Position(0, 0), new Position(1, 12));
-    assertThat(textDocumentService.inlayHint(new InlayHintParams(fragmentIdentifier, range)).get()).isNotNull();
-    assertThat(textDocumentService.hover(new HoverParams(fragmentIdentifier, position)).get()).isNotNull();
-    assertThat(textDocumentService.codeLens(new CodeLensParams(fragmentIdentifier)).get()).isNotNull();
-    assertThat(textDocumentService.documentColor(new DocumentColorParams(fragmentIdentifier)).get()).isNotNull();
-    assertThat(textDocumentService.documentLink(new DocumentLinkParams(fragmentIdentifier)).get()).isNotNull();
-    assertThat(textDocumentService.semanticTokensFull(new SemanticTokensParams(fragmentIdentifier)).get().getData())
-      .isNotEmpty();
-    assertThat(textDocumentService.completion(new CompletionParams(fragmentIdentifier, position)).get()).isNotNull();
+    textDocumentService.processDocumentChange(firstDocument, "Перем Устаревший;", 2);
 
-    // didChange обновляет виртуальный буфер, не затрагивая базовый файл
-    var updatedSnippet = "Перем Сниппет;\nСниппет = 2;";
-    textDocumentService.didChange(new DidChangeTextDocumentParams(
-      new VersionedTextDocumentIdentifier(fragmentUriString, 2),
-      List.of(new TextDocumentContentChangeEvent(updatedSnippet))
-    ));
-    await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
-      assertThat(fragmentDocument.getContent()).isEqualTo(updatedSnippet)
-    );
-    assertThat(baseDocument.getContent()).isEqualTo(originalBaseContent);
+    // then — новый документ не перезаписан устаревшим воркером
+    assertThat(secondDocument.getContent()).isEqualTo("Перем Б; Б = 1;");
+    assertThat(secondDocument.getVersion()).isEqualTo(1);
 
-    // didClose выгружает эфемерный фрагмент, оставляя реальный открытый документ нетронутым
-    textDocumentService.didClose(new DidCloseTextDocumentParams(fragmentIdentifier));
-
-    assertThat(serverContextProvider.getDocumentUnsafe(fragmentUriString)).isEmpty();
-    assertThat(serverContextProvider.getDocumentUnsafe(baseIdentifier.getUri())).contains(baseDocument);
-    assertThat(baseDocument.getServerContext().isDocumentOpened(baseDocument)).isTrue();
-    assertThat(baseDocument.getContent()).isEqualTo(originalBaseContent);
+    // cleanup
+    serverContext.closeDocument(secondDocument);
+    serverContext.removeDocument(fragmentUri);
   }
 
   /**
