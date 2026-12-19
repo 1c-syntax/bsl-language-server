@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConf
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.events.LanguageServerInitializedEvent;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 
@@ -62,6 +63,7 @@ public abstract class AbstractRunTestsCodeLensSupplier<T extends CodeLensData>
     var testSources = testSourcesProvider.getTestSources(documentContext.getServerContext().getConfigurationRoot());
 
     return clientIsSupported
+      && Uris.isPlainFileUri(uri)
       && documentContext.getFileType() == FileType.OS
       && testSources.stream().anyMatch(testSource -> isInside(uri, testSource));
   }

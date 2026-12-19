@@ -1463,6 +1463,52 @@ class BSLTextDocumentServiceTest {
     assertThat(BSLTextDocumentService.getOffset(content, 3, 0)).isEqualTo(7);
   }
 
+  @Test
+  void isFileDeletedTreatsFragmentAndQueryFileUrisAsEphemeral() {
+    // given
+    var baseUri = Absolute.uri(getTextDocumentIdentifier().getUri());
+
+    // when-then
+    assertThat(BSLTextDocumentService.isFileDeleted(baseUri)).isFalse();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create(baseUri + "#1"))).isTrue();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create(baseUri + "?ver=1"))).isTrue();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create(baseUri + "?ver=1#1"))).isTrue();
+    assertThat(BSLTextDocumentService.isFileDeleted(URI.create("untitled:Untitled-1#1"))).isFalse();
+  }
+
+  @Test
+  void processDocumentChangeIgnoresClosedAndReplacedDocumentContext() {
+    // given — виртуальный file-URI с #fragment
+    var fragmentUri = URI.create(getTextDocumentIdentifier().getUri() + "#1");
+    var serverContext = serverContextProvider.resolveContextForDocument(fragmentUri);
+    var firstDocument = serverContext.addDocument(fragmentUri);
+    serverContext.openDocument(firstDocument, "Перем А; А = 1;", 1);
+
+    // when — закрываем и удаляем первый экземпляр, затем приходит запоздавший didChange
+    serverContext.closeDocument(firstDocument);
+    serverContext.removeDocument(fragmentUri);
+    textDocumentService.processDocumentChange(firstDocument, "Перем Устаревший;", 2);
+
+    // then — документ не восстановлен в контексте
+    assertThat(serverContext.getDocumentNoLock(fragmentUri)).isNull();
+
+    // when — по тому же URI открыт новый экземпляр DocumentContext, а затем приходит запоздавший
+    // didChange со ссылкой на старый (equals-равный по URI) экземпляр
+    var secondDocument = serverContext.addDocument(fragmentUri);
+    serverContext.openDocument(secondDocument, "Перем Б; Б = 1;", 1);
+    assertThat(secondDocument).isNotSameAs(firstDocument).isEqualTo(firstDocument);
+
+    textDocumentService.processDocumentChange(firstDocument, "Перем Устаревший;", 2);
+
+    // then — новый документ не перезаписан устаревшим воркером
+    assertThat(secondDocument.getContent()).isEqualTo("Перем Б; Б = 1;");
+    assertThat(secondDocument.getVersion()).isEqualTo(1);
+
+    // cleanup
+    serverContext.closeDocument(secondDocument);
+    serverContext.removeDocument(fragmentUri);
+  }
+
   /**
    * Маршрутизация LSP-запросов на .os-документы: иерархия типов и переход к реализациям.
    * <p>

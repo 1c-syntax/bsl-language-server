@@ -29,6 +29,7 @@ import com.github._1c_syntax.bsl.languageserver.providers.CommandProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.SymbolProvider;
 import com.github._1c_syntax.bsl.languageserver.utils.BSLFiles;
 import com.github._1c_syntax.bsl.languageserver.utils.PathExclusionUtils;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -368,7 +369,10 @@ public class BSLWorkspaceService implements WorkspaceService {
    *
    * @param uri URI созданного файла
    */
-  private void handleCreatedFileEvent(URI uri) {
+  void handleCreatedFileEvent(URI uri) {
+    if (!Uris.isPlainFileUri(uri)) {
+      return;
+    }
     var context = getContextForDocument(uri);
 
     var file = toFile(uri);
@@ -460,7 +464,10 @@ public class BSLWorkspaceService implements WorkspaceService {
    *
    * @param uri URI измененного файла
    */
-  private void handleChangedFileEvent(URI uri) {
+  void handleChangedFileEvent(URI uri) {
+    if (!Uris.isPlainFileUri(uri)) {
+      return;
+    }
     if (isGone(toFile(uri))) {
       // Файл успели удалить, пока событие ждало очереди: для контекста это удаление.
       handleDeletedFileEvent(uri);

@@ -1037,6 +1037,41 @@ class BSLWorkspaceServiceTest {
     assertThat(ctx.getDocument(newFormModuleUri)).isNotNull();
   }
 
+  @Test
+  void testWatchedFileHandlersSkipVirtualFragmentAndNonFileUris() throws IOException {
+    // given
+    var existingFile = createTestFile("existing_module.bsl");
+    var existingUri = Absolute.uri(existingFile.toURI());
+    var fragmentUri = URI.create(existingUri + "#1");
+    var queryUri = URI.create(existingUri + "?ver=1");
+    var notebookUriString = "vscode-notebook-cell:/work/nb.ipynb";
+    var notebookUri = Absolute.uri(notebookUriString);
+    var sentinelFile = createTestFile("sentinel_after_virtual.bsl");
+    var sentinelUri = Absolute.uri(sentinelFile.toURI());
+    var ctx = workspaceServerContext();
+
+    // when-then — прямые вызовы обработчиков на file-URI с query/fragment не падают и не создают документы
+    assertThatCode(() -> workspaceService.handleCreatedFileEvent(fragmentUri)).doesNotThrowAnyException();
+    assertThatCode(() -> workspaceService.handleChangedFileEvent(fragmentUri)).doesNotThrowAnyException();
+    assertThatCode(() -> workspaceService.handleCreatedFileEvent(queryUri)).doesNotThrowAnyException();
+    assertThatCode(() -> workspaceService.handleChangedFileEvent(queryUri)).doesNotThrowAnyException();
+    assertThat(ctx.getDocument(fragmentUri)).isNull();
+    assertThat(ctx.getDocument(queryUri)).isNull();
+
+    // Sentinel в том же батче гарантирует, что не-file событие не прерывает цикл обработки
+    var params = new DidChangeWatchedFilesParams(List.of(
+      new FileEvent(notebookUriString, FileChangeType.Created),
+      new FileEvent(notebookUriString, FileChangeType.Changed),
+      new FileEvent(notebookUriString, FileChangeType.Deleted),
+      new FileEvent(sentinelUri.toString(), FileChangeType.Created)
+    ));
+
+    assertThatCode(() -> workspaceService.didChangeWatchedFiles(params)).doesNotThrowAnyException();
+    await().until(() -> ctx.getDocument(sentinelUri) != null);
+
+    assertThat(ctx.getDocument(notebookUri)).isNull();
+  }
+
   private ServerContext workspaceServerContext() {
     return serverContextProvider.getServerContext(Absolute.uri(tempDir.toUri())).orElseThrow();
   }
