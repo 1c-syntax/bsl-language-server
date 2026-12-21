@@ -528,6 +528,7 @@ public final class ExpressionTreeBuildingVisitor extends BSLParserBaseVisitor<Pa
     var target = operands.pop();
     var methodCall = ctx.methodCall();
     var callNode = MethodCallNode.create(methodCall.methodName().IDENTIFIER());
+    callNode.setRepresentingAst(methodCall);
     addCallArguments(callNode, methodCall.doCall().callParamList().callParam());
     var operation = BinaryOperationNode.create(BslOperator.DEREFERENCE, target, callNode, ctx);
     operands.push(operation);
