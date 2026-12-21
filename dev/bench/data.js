@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797872247809,
+  "lastUpdate": 1797873185397,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48577,6 +48577,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 7.312842288346228",
             "extra": "mean: 125.22331015268962 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c3c1598d1ca84643ab39327c93147fd672a826ae",
+          "message": "Merge pull request #5042 from 1c-syntax/perf/typo-without-suggestions-20261129\n\nperf(diagnostics): проверять опечатки без подбора замен",
+          "timestamp": "2026-12-21T16:23:13+01:00",
+          "tree_id": "b1119b4d3747cd1580a803602e336fdd2be87e4d",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/c3c1598d1ca84643ab39327c93147fd672a826ae"
+        },
+        "date": 1797873183761,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 119.41130232810974,
+            "unit": "sec",
+            "range": "stddev: 4.121623047257723",
+            "extra": "mean: 119.41130232810974 sec\nrounds: 3"
           }
         ]
       }
