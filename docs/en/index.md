@@ -218,6 +218,12 @@ java -Xmx4g -jar bsl-language-server.jar ... other parameters
 java -Xmx4g -XX:+UseCompactObjectHeaders -jar bsl-language-server.jar ... other parameters
 ```
 
+> To let the G1 garbage collector return unused memory to the operating system while idle in long-running modes (`lsp`, `websocket`, `mcp`) — for example, after initial project indexing — add `-XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30`. The release executable already has them enabled.
+
+```sh
+java -Xmx4g -XX:+UseCompactObjectHeaders -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -jar bsl-language-server.jar ... other parameters
+```
+
 <a id="analyze"></a>
 
 ## Run in analyzer mode
