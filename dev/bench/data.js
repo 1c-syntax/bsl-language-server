@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797867433640,
+  "lastUpdate": 1797868361683,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48422,6 +48422,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 1.2185871911728259",
             "extra": "mean: 110.55129345258077 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "00cceed9290a160016f809da6802259bdcd5166f",
+          "message": "Merge pull request #5108 from 1c-syntax/dependabot/gradle/org.springframework.ai-spring-ai-bom-2.1.1\n\nchore(deps): bump org.springframework.ai:spring-ai-bom from 2.1.0 to 2.1.1",
+          "timestamp": "2026-12-21T16:11:50+01:00",
+          "tree_id": "e37ff2e1a4a17166255637cb57f30678ab32f590",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/00cceed9290a160016f809da6802259bdcd5166f"
+        },
+        "date": 1797868357599,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 116.31053908665974,
+            "unit": "sec",
+            "range": "stddev: 7.585655887809215",
+            "extra": "mean: 116.31053908665974 sec\nrounds: 3"
           }
         ]
       }
