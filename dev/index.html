@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="assets/images/logo.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="assets/stylesheets/extra.css">
     
-    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -2875,6 +2875,11 @@ Websocket<span class="w"> </span>server<span class="w"> </span>mode
 <p>Память дополнительно экономит параметр <code>-XX:+UseCompactObjectHeaders</code>: заголовок каждого объекта сжимается до 8 байт. Насколько уменьшится куча, зависит от проекта: на конфигурации ERP при замере — на 8–9 %. В исполняемом файле из релиза параметр уже включён.</p>
 </blockquote>
 <div class="highlight"><pre><span></span><code>java<span class="w"> </span>-Xmx4g<span class="w"> </span>-XX:+UseCompactObjectHeaders<span class="w"> </span>-jar<span class="w"> </span>bsl-language-server.jar<span class="w"> </span>...остальные<span class="w"> </span>параметры
+</code></pre></div>
+<blockquote>
+<p>Чтобы в долгоживущих режимах (<code>lsp</code>, <code>websocket</code>, <code>mcp</code>) сборщик мусора G1 возвращал неиспользуемую память операционной системе во время простоя (например, после первичной индексации проекта), рекомендуется добавить параметры <code>-XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30</code>. В исполняемом файле из релиза они уже включены.</p>
+</blockquote>
+<div class="highlight"><pre><span></span><code>java<span class="w"> </span>-Xmx4g<span class="w"> </span>-XX:+UseCompactObjectHeaders<span class="w"> </span>-XX:+UseG1GC<span class="w"> </span>-XX:G1PeriodicGCInterval<span class="o">=</span><span class="m">60000</span><span class="w"> </span>-XX:MinHeapFreeRatio<span class="o">=</span><span class="m">10</span><span class="w"> </span>-XX:MaxHeapFreeRatio<span class="o">=</span><span class="m">30</span><span class="w"> </span>-jar<span class="w"> </span>bsl-language-server.jar<span class="w"> </span>...остальные<span class="w"> </span>параметры
 </code></pre></div>
 <p><a id="analyze"></a></p>
 <h2 id="Запуск-в-режиме-анализатора">Запуск в режиме анализатора<a class="headerlink" href="#Запуск-в-режиме-анализатора" title="Permanent link">&para;</a></h2>
