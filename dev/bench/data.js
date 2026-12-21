@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797871313162,
+  "lastUpdate": 1797872247809,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48546,6 +48546,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 9.059047706271352",
             "extra": "mean: 125.15390062332153 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3133a7417708da3c32f2eeb12130064ee73dfba0",
+          "message": "Merge pull request #5084 from 1c-syntax/perf/module-processing-order-20261209\n\nperf(context): начинать наполнение и пакетный анализ с крупных и общих модулей",
+          "timestamp": "2026-12-21T16:18:45+01:00",
+          "tree_id": "b3bbdae6e179536da189949f08ed92d103aec87f",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/3133a7417708da3c32f2eeb12130064ee73dfba0"
+        },
+        "date": 1797872246260,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 125.22331015268962,
+            "unit": "sec",
+            "range": "stddev: 7.312842288346228",
+            "extra": "mean: 125.22331015268962 sec\nrounds: 3"
           }
         ]
       }
