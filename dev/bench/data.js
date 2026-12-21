@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797502944833,
+  "lastUpdate": 1797866718635,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48360,6 +48360,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 10.595681534464742",
             "extra": "mean: 316.68770639101666 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7e5c506d9baf453c37bbb535686a402789a754c0",
+          "message": "Merge pull request #5078 from 1c-syntax/perf/contextual-return-index-20261209\n\nperf(types): сохранять контекстные возвраты документа и не сбрасывать ревизию при выгрузке AST",
+          "timestamp": "2026-12-21T16:10:44+01:00",
+          "tree_id": "3169b9d02fde4b1c8d41a272b548e4bc682c7c4c",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/7e5c506d9baf453c37bbb535686a402789a754c0"
+        },
+        "date": 1797866715528,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 96.89937337239583,
+            "unit": "sec",
+            "range": "stddev: 5.298497133696936",
+            "extra": "mean: 96.89937337239583 sec\nrounds: 3"
           }
         ]
       }
