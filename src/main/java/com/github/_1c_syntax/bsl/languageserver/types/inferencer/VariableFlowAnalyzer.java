@@ -1244,7 +1244,7 @@ public class VariableFlowAnalyzer extends AbstractDocumentLifecycleClearableInde
 
   Facts computeFacts(DocumentContext document, CodeBlockContext body, FlowLayout layout,
                      FlowInputs inputs, FlowVariables variables, FlowGraph flow) {
-    var pass = new VariableFlowPass(this, document, flow.graph(), layout, inputs, flow.compiled(), variables);
+    var pass = new VariableFlowPass(this, document, layout, inputs, flow.compiled(), variables);
     return inputs.session().computeBodyFacts(body, pass);
   }
 
