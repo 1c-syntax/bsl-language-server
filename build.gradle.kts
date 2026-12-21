@@ -93,7 +93,7 @@ dependencies {
     // MCP server (Spring AI):
     // - core starter: STDIO transport (`mcp` subcommand);
     // - webmvc starter: HTTP transports (Streamable HTTP and SSE) on the servlet container.
-    api(platform("org.springframework.ai:spring-ai-bom:2.1.0"))
+    api(platform("org.springframework.ai:spring-ai-bom:2.1.1"))
     api("org.springframework.ai:spring-ai-starter-mcp-server")
     api("org.springframework.ai:spring-ai-starter-mcp-server-webmvc")
 
