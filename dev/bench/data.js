@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797868361683,
+  "lastUpdate": 1797869508523,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48453,6 +48453,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 7.585655887809215",
             "extra": "mean: 116.31053908665974 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c0ae7c5a7ba22ee1401fcaecbb6b39c54a33913a",
+          "message": "Merge pull request #5012 from pravets/feat/new-diagnostic-yoda-conditions\n\nfeat(diagnostics): add YodaConditions diagnostic",
+          "timestamp": "2026-12-21T16:13:38+01:00",
+          "tree_id": "b8ace638c5bf33ade78da90889c294ecd64bf3ab",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/c0ae7c5a7ba22ee1401fcaecbb6b39c54a33913a"
+        },
+        "date": 1797869506320,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 113.80048807462056,
+            "unit": "sec",
+            "range": "stddev: 6.123639678544227",
+            "extra": "mean: 113.80048807462056 sec\nrounds: 3"
           }
         ]
       }
