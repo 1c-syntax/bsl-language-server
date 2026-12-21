@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797870408988,
+  "lastUpdate": 1797871313162,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48515,6 +48515,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 4.288867477426218",
             "extra": "mean: 116.55639378229777 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "fc474472d885c00038188c7e84f0b7841d2b93d5",
+          "message": "Merge pull request #5086 from 1c-syntax/perf/indexed-cfg-vertex-envs-20261209\n\nperf(types): индексировать окружения вершин CFG по порядковому номеру",
+          "timestamp": "2026-12-21T16:16:15+01:00",
+          "tree_id": "f7cf6099326cff187a24be1ec1519ebb3de7cd25",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/fc474472d885c00038188c7e84f0b7841d2b93d5"
+        },
+        "date": 1797871311701,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 125.15390062332153,
+            "unit": "sec",
+            "range": "stddev: 9.059047706271352",
+            "extra": "mean: 125.15390062332153 sec\nrounds: 3"
           }
         ]
       }
