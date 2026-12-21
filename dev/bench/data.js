@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797866718635,
+  "lastUpdate": 1797867433640,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48391,6 +48391,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 5.298497133696936",
             "extra": "mean: 96.89937337239583 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "628399834e6c17419aa065723314b6c87257467d",
+          "message": "Merge pull request #5107 from 1c-syntax/dependabot/gradle/org.awaitility-awaitility-4.4.1\n\nchore(deps): bump org.awaitility:awaitility from 4.4.0 to 4.4.1",
+          "timestamp": "2026-12-21T16:11:16+01:00",
+          "tree_id": "2f8e201c84799c083ce5a5617dae665b5563d5cd",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/628399834e6c17419aa065723314b6c87257467d"
+        },
+        "date": 1797867432076,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 110.55129345258077,
+            "unit": "sec",
+            "range": "stddev: 1.2185871911728259",
+            "extra": "mean: 110.55129345258077 sec\nrounds: 3"
           }
         ]
       }
