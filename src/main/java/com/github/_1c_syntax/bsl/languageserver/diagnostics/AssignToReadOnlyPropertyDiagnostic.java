@@ -63,10 +63,11 @@ import java.util.Optional;
  *   <li>Финальная проверка {@code member.metadata().accessMode() == READ}.</li>
  * </ol>
  * <p>
- * Pre-filter по имени свойства намеренно отсутствует: одно и то же имя
- * (например, {@code Ссылка}) может быть read-only на одном типе и
- * read-write на другом, поэтому решение принимается только по
- * резолвленному member'у конкретного типа-владельца.
+ * Перед выводом типа получателя имя свойства проверяется через
+ * {@link TypeService#isReadOnlyMemberName(String)}: имена, которые не являются
+ * read-only ни на одном типе, отсекаются за O(1); для остальных выполняется
+ * точный резолв владельца (одно имя вроде {@code Ссылка} или {@code Дата} может
+ * быть read-only на одном типе и read-write на другом).
  * <p>
  * <b>Lock contention.</b> Раньше шаг 3 (memberAt → ExpressionTypeInferencer
  * → ReferenceResolver → ServerContextProvider.getDocument) брал per-document
@@ -108,10 +109,12 @@ public class AssignToReadOnlyPropertyDiagnostic extends AbstractVisitorDiagnosti
       return Optional.empty();
     }
     var propertyId = assignedPropertyId(lValue);
-    if (propertyId == null) {
+    if (propertyId == null || !typeService.isReadOnlyMemberName(propertyId.getText())) {
       return Optional.empty();
     }
-    var member = typeService.memberAt(documentContext, propertyId)
+    var member = (lValue.acceptor() != null
+      ? typeService.memberAt(documentContext, propertyId)
+      : typeService.bareMemberAt(documentContext, propertyId))
       .map(TypedMember::descriptor)
       .orElse(null);
     if (member == null || member.kind() != MemberKind.PROPERTY
