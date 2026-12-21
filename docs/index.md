@@ -218,10 +218,10 @@ java -Xmx4g -jar bsl-language-server.jar ...остальные параметр�
 java -Xmx4g -XX:+UseCompactObjectHeaders -jar bsl-language-server.jar ...остальные параметры
 ```
 
-> Чтобы в долгоживущих режимах (`lsp`, `websocket`, `mcp`) сборщик мусора G1 возвращал неиспользуемую память операционной системе во время простоя (например, после первичной индексации проекта), рекомендуется добавить параметры `-XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=30 -XX:MinHeapFreeRatio=10`. В исполняемом файле из релиза они уже включены.
+> Чтобы в долгоживущих режимах (`lsp`, `websocket`, `mcp`) сборщик мусора G1 возвращал неиспользуемую память операционной системе во время простоя (например, после первичной индексации проекта), рекомендуется добавить параметры `-XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30`. В исполняемом файле из релиза они уже включены.
 
 ```sh
-java -Xmx4g -XX:+UseCompactObjectHeaders -XX:G1PeriodicGCInterval=60000 -XX:MaxHeapFreeRatio=30 -XX:MinHeapFreeRatio=10 -jar bsl-language-server.jar ...остальные параметры
+java -Xmx4g -XX:+UseCompactObjectHeaders -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -jar bsl-language-server.jar ...остальные параметры
 ```
 
 <a id="analyze"></a>

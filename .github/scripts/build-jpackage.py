@@ -29,11 +29,13 @@ def build_image(base_dir, image_prefix, executable_file):
     cmd_args.append('-XX:+UseCompactObjectHeaders')
     # Promptly return unused committed G1 heap memory to the OS when the server is idle.
     cmd_args.append('--java-options')
+    cmd_args.append('-XX:+UseG1GC')
+    cmd_args.append('--java-options')
     cmd_args.append('-XX:G1PeriodicGCInterval=60000')
     cmd_args.append('--java-options')
-    cmd_args.append('-XX:MaxHeapFreeRatio=30')
-    cmd_args.append('--java-options')
     cmd_args.append('-XX:MinHeapFreeRatio=10')
+    cmd_args.append('--java-options')
+    cmd_args.append('-XX:MaxHeapFreeRatio=30')
 
     cmd = ' '.join(cmd_args)
     os.system(cmd)
