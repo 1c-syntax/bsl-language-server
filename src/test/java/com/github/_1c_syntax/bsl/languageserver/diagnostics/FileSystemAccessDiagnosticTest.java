@@ -200,6 +200,27 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
   }
 
   @Test
+  void skipsAFieldWithAnUnresolvedLazyRefinementInAnotherBranch() {
+    var diagnostics = analyze("""
+      Функция НеизвестныйТип(Значение)
+        Возврат Значение;
+      КонецФункции
+
+      // Параметры:
+      //   Другой - Структура:
+      //    * Поле - см. НеизвестныйТип
+      Процедура Проверка(Условие, Другой, Путь)
+        Известный = Новый Структура("Поле", Новый HTMLWriter);
+        Контейнер = ?(Условие, Известный, Другой);
+        Контейнер.Поле.ОткрытьФайл(Путь);
+        Известный.Поле.ОткрытьФайл(Путь);
+      КонецПроцедуры
+      """);
+
+    assertRanges(diagnostics, Ranges.create(8, 38, 54), Ranges.create(11, 17, 28));
+  }
+
+  @Test
   void checksOnlyProvenFieldTypesAfterRootNarrowing() {
     var diagnostics = analyze("""
       Процедура Проверка(Флаг, НеизвестныйТип, Путь)

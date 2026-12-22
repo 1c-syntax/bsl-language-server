@@ -171,8 +171,12 @@ public record TypeSet(
     var mergedFields = alternatives
       ? TypeDecorations.joinedFields(this, other)
       : TypeDecorations.mergedNested(this.localFields, other.localFields, LocalField::merge);
-    var mergedLazyElements = TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine);
-    var mergedLazyFields = TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge);
+    var mergedLazyElements = alternatives
+      ? TypeDecorations.joinedLazyElements(this, other)
+      : TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine);
+    var mergedLazyFields = alternatives
+      ? TypeDecorations.joinedLazyFields(this, other)
+      : TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge);
     var mergedDescribed = TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union);
     var sameEager = mergedElements == this.elementTypes
       && mergedFields == this.localFields

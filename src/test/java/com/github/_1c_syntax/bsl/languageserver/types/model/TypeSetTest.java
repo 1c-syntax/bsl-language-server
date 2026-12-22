@@ -159,6 +159,29 @@ class TypeSetTest {
   }
 
   @Test
+  void checksDeferredAlternativeRefinementsAtReadTime() {
+    var known = TypeSet.of(NUMBER);
+    var resolved = new java.util.concurrent.atomic.AtomicReference<>(TypeSet.EMPTY);
+    var lazy = new LazyTypeSet("source", resolved::get);
+    var eagerArray = TypeSet.of(ARRAY).withElement(ARRAY, known);
+    var lazyArray = TypeSet.of(ARRAY).withLazyElement(ARRAY, lazy);
+    var eagerStructure = TypeSet.of(STRUCTURE).withField(STRUCTURE, "Поле", known);
+    var lazyStructure = TypeSet.of(STRUCTURE).withLazyField(STRUCTURE, "Поле", lazy, "");
+
+    var array = eagerArray.unionAlternatives(lazyArray);
+    var structure = eagerStructure.unionAlternatives(lazyStructure);
+
+    assertThat(array.getElementTypes(ARRAY)).isEqualTo(known.withUnknownAlternative(true));
+    assertThat(structure.getLocalFields(STRUCTURE).get("Поле").types()).isEqualTo(known.withUnknownAlternative(true));
+    assertThat(eagerArray.union(lazyArray).getElementTypes(ARRAY)).isEqualTo(known);
+    assertThat(eagerStructure.union(lazyStructure).getFieldTypes("Поле")).isEqualTo(known);
+
+    resolved.set(known);
+    assertThat(array.getElementTypes(ARRAY)).isEqualTo(known);
+    assertThat(structure.getFieldTypes("Поле")).isEqualTo(known);
+  }
+
+  @Test
   void withElementAttachesElementTypes() {
     // given / when
     var array = TypeSet.of(ARRAY).withElement(ARRAY, TypeSet.of(NUMBER));
