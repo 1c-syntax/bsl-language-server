@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797873185397,
+  "lastUpdate": 1797933390521,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48608,6 +48608,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 4.121623047257723",
             "extra": "mean: 119.41130232810974 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c49f535e7cd2e1328f977d4bc71d86edc2380ed9",
+          "message": "Merge pull request #4959 from 1c-syntax/ccr-e759ef42-5ksmjb\n\nfix(types): дерево модуля, построенное по устаревшему соседнему модулю, догоняет его",
+          "timestamp": "2026-12-22T10:27:51+01:00",
+          "tree_id": "e4c8556777d78f4b4240045e39a0f0c4b69e1c34",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/c49f535e7cd2e1328f977d4bc71d86edc2380ed9"
+        },
+        "date": 1797933388072,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 117.87764851252238,
+            "unit": "sec",
+            "range": "stddev: 7.069329088313956",
+            "extra": "mean: 117.87764851252238 sec\nrounds: 3"
           }
         ]
       }
