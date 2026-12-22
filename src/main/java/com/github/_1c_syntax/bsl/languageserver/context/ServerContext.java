@@ -543,15 +543,16 @@ public class ServerContext {
   }
 
   /**
-   * Удалить данный экземпляр документа из контекста, если он зарегистрирован по своему URI
-   * и не открыт в редакторе.
+   * Удалить из контекста данный экземпляр документа, если он по-прежнему зарегистрирован
+   * по своему URI и не открыт в редакторе.
    * <p>
-   * Проверка и удаление выполняются атомарно под действующей блокировкой документа на запись
-   * (см. {@link #removeDocument(URI)}).
+   * Проверка и удаление идут под действующей блокировкой документа на запись (как в
+   * {@link #removeDocument(URI)}). Если к этому моменту по тому же URI заведён другой экземпляр
+   * или данный экземпляр открыт, контекст не меняется.
    *
    * @param documentContext удаляемый экземпляр документа
    */
-  public void removeDocumentIfClosed(DocumentContext documentContext) {
+  public void removeDocumentIfCurrent(DocumentContext documentContext) {
     var uri = documentContext.getUri();
     if (documents.get(uri) != documentContext || documentContext.isOpened()) {
       return;
@@ -560,13 +561,7 @@ public class ServerContext {
       if (documents.get(uri) != documentContext || documentContext.isOpened()) {
         return;
       }
-      try {
-        removeDocument(uri);
-      } catch (IllegalStateException e) {
-        if (!documentContext.isOpened()) {
-          throw e;
-        }
-      }
+      removeDocument(uri);
     });
   }
 
@@ -661,16 +656,13 @@ public class ServerContext {
   }
 
   /**
-   * Выполнить действие под действующей блокировкой документа на запись для указанного URI.
-   * <p>
-   * В отличие от разового получения блокировки через {@link #getDocumentLock(URI)}, гарантирует
-   * захват актуальной блокировки URI, даже если прежняя была снята параллельным удалением
-   * документа во время ожидания.
+   * Выполнить действие под блокировкой документа на запись — той, что действует для URI
+   * (см. {@link #underDocumentWriteLock(URI, Supplier)}).
    *
-   * @param uri    нормализованный URI документа
-   * @param action действие, выполняемое под блокировкой записи
+   * @param uri    URI документа.
+   * @param action действие.
    */
-  public void runUnderDocumentWriteLock(URI uri, Runnable action) {
+  private void runUnderDocumentWriteLock(URI uri, Runnable action) {
     underDocumentWriteLock(uri, () -> {
       action.run();
       return null;

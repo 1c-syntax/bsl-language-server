@@ -144,7 +144,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
   }
 
   @Test
-  void removeIfClosedAndRefreshOfMissingUriSkipOpenedAndLeaveNoLockBehind() {
+  void removeIfCurrentAndRefreshOfMissingUriSkipOpenedAndLeaveNoLockBehind() {
     // given: документ открыт в редакторе.
     initServerContext(PATH_TO_METADATA);
     var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
@@ -154,17 +154,17 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     context.openDocument(documentContext, documentContext.getContent(), 1);
 
     // when/then: условное удаление не трогает открытый документ.
-    context.removeDocumentIfClosed(documentContext);
+    context.removeDocumentIfCurrent(documentContext);
     assertThat(context.getDocumentNoLock(uri)).isSameAs(documentContext);
     assertThat(context.isDocumentOpened(documentContext)).isTrue();
 
     // when/then: после закрытия условное удаление снимает документ.
     context.closeDocument(documentContext);
-    context.removeDocumentIfClosed(documentContext);
+    context.removeDocumentIfCurrent(documentContext);
     assertThat(context.getDocumentNoLock(uri)).isNull();
 
     // when/then: операции со снятым экземпляром и отсутствующим URI не заводят блокировку и состояние.
-    context.removeDocumentIfClosed(documentContext);
+    context.removeDocumentIfCurrent(documentContext);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
     context.closeDocument(documentContext);
     context.rebuildDocument(documentContext);
@@ -183,7 +183,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     context.openDocument(replacement, replacement.getContent(), 1);
     assertThat(context.getDocumentState(documentContext)).isEqualTo(DocumentState.WITHOUT_CONTENT);
     assertThat(context.isDocumentOpened(documentContext)).isFalse();
-    context.removeDocumentIfClosed(documentContext);
+    context.removeDocumentIfCurrent(documentContext);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
     context.closeDocument(documentContext);
     assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
