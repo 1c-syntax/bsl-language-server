@@ -57,7 +57,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -135,8 +134,7 @@ public class ServerContext {
     = new ConcurrentHashMap<>();
   private final Map<URI, ReadWriteLock> documentLocks = new ConcurrentHashMap<>();
 
-  private final Set<DocumentContext> openedDocuments =
-    Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+  private final Set<DocumentContext> openedDocuments = ConcurrentHashMap.newKeySet();
   private volatile boolean clearing;
 
   /**
@@ -591,18 +589,14 @@ public class ServerContext {
   public void clear() {
     clearing = true;
     try {
-      synchronized (openedDocuments) {
-        openedDocuments.forEach(documentContext -> documentContext.setOpened(false));
-        openedDocuments.clear();
-      }
-      documents.values().forEach(documentContext -> documentContext.setOpened(false));
+      openedDocuments.forEach(documentContext -> documentContext.setOpened(false));
+      openedDocuments.clear();
       for (var uri : new ArrayList<>(documents.keySet())) {
         removeDocument(uri);
       }
       // safety net: если какие-то карты не очистились через removeDocument'ы
       // (например, документ был оторван от mdoRef'а), убираем что осталось.
       documents.clear();
-      openedDocuments.clear();
       documentsByMDORef.clear();
       mdoRefs.clear();
       documentLocks.clear();
@@ -726,9 +720,7 @@ public class ServerContext {
    * и не прислал {@code textDocument/didClose}).
    */
   public Set<DocumentContext> getOpenedDocuments() {
-    synchronized (openedDocuments) {
-      return Set.copyOf(openedDocuments);
-    }
+    return Set.copyOf(openedDocuments);
   }
 
   /**

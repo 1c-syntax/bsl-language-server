@@ -189,7 +189,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
     assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
     assertThat(context.isDocumentOpened(replacement)).isTrue();
-    assertThat(context.getOpenedDocuments()).contains(replacement);
+    assertThat(context.getOpenedDocuments()).singleElement().isSameAs(replacement);
   }
 
   @Autowired
