@@ -693,9 +693,6 @@ class DocumentContextTest {
   }
 
   /**
-   * Перечитать тот же текст документа так, как это делает рабочая область.
-   */
-  /**
    * Классификатор, по которому каждый метод — обработчик события, так что прежнее дерево
    * устарело. Пока установлен флаг, построение нового дерева (классификация методов в
    * {@link MethodSymbolComputer}) падает, а проверка годности дерева — нет.
@@ -710,6 +707,9 @@ class DocumentContextTest {
     };
   }
 
+  /**
+   * Перечитать тот же текст документа так, как это делает рабочая область.
+   */
   private static void reread(DocumentContext documentContext) {
     documentContext.getServerContext().rebuildDocument(
       documentContext, documentContext.getContent(), documentContext.getVersion() + 1);
