@@ -319,7 +319,7 @@ public class ConfigurationModuleMembersProvider {
    */
   private void bindModuleAsMemberSource(DocumentContext documentContext, TypeRef ref, boolean membersMayHaveChanged) {
     var serverContext = documentContext.getServerContext();
-    if (!rememberSource(serverContext, documentContext, ref)) {
+    if (!rememberSource(serverContext, documentContext, ref, false)) {
       return;
     }
     var uri = documentContext.getUri();
@@ -366,7 +366,12 @@ public class ConfigurationModuleMembersProvider {
    *
    * @return {@code true}, если документ остаётся действующим для своего URI и зарегистрирован.
    */
-  private boolean rememberSource(ServerContext serverContext, DocumentContext documentContext, TypeRef ref) {
+  private boolean rememberSource(
+    ServerContext serverContext,
+    DocumentContext documentContext,
+    TypeRef ref,
+    boolean commonModule
+  ) {
     var uri = documentContext.getUri();
     var supersededType = new @Nullable TypeRef[1];
     var accepted = new boolean[1];
@@ -385,6 +390,12 @@ public class ConfigurationModuleMembersProvider {
         return target;
       });
       globalScopeProvider.indexModuleType(key, ref);
+      if (commonModule) {
+        // Общий модуль — глобальное свойство (value-type = тип модуля, sourceSymbol = ModuleSymbol
+        // для навигации/раскраски): публикуется внутри критической секции регистрации, чтобы
+        // запоздавшая регистрация снятого экземпляра не перетёрла декларацию замены.
+        moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, documentContext);
+      }
       return new SourceRegistration(documentContext, ref);
     });
     var previousRef = supersededType[0];
@@ -429,7 +440,7 @@ public class ConfigurationModuleMembersProvider {
     TypeRef ref,
     boolean isCommonModule
   ) {
-    var restoredDocument = new @Nullable DocumentContext[1];
+    var restored = new boolean[1];
     registeredByUri.computeIfPresent(candidate, (URI candidateUri, SourceRegistration registration) -> {
       if (!ref.equals(registration.ref())
         || !ModuleSymbolMemberExtractor.sameDocument(
@@ -439,17 +450,13 @@ public class ConfigurationModuleMembersProvider {
       if (globalScopeProvider.uriByModuleTypeRef(ref).isEmpty()) {
         globalScopeProvider.indexModuleType(candidateUri, ref);
       }
-      restoredDocument[0] = registration.documentContext();
+      if (isCommonModule) {
+        moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, registration.documentContext());
+      }
+      restored[0] = true;
       return registration;
     });
-    var documentContext = restoredDocument[0];
-    if (documentContext == null) {
-      return false;
-    }
-    if (isCommonModule) {
-      moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, documentContext);
-    }
-    return true;
+    return restored[0];
   }
 
   /**
@@ -535,14 +542,9 @@ public class ConfigurationModuleMembersProvider {
     var ref = typeRegistry.registerConfigurationType(name);
     var serverContext = documentContext.getServerContext();
 
-    if (!rememberSource(serverContext, documentContext, ref)) {
+    if (!rememberSource(serverContext, documentContext, ref, true)) {
       return;
     }
-
-    // общий модуль — глобальное свойство (value-type = тип модуля,
-    // sourceSymbol = ModuleSymbol для навигации/раскраски). Помечаем на каждом
-    // изменении — символ освежается из актуального SymbolTree.
-    moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, documentContext);
 
     var uri = documentContext.getUri();
     if (wiredSourcesByType.computeIfAbsent(ref, key -> ConcurrentHashMap.newKeySet()).add(uri)) {

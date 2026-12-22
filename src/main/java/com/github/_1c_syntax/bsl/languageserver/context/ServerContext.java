@@ -649,16 +649,20 @@ public class ServerContext {
       writeLock.lock();
       try {
         if (documentLocks.get(uri) == documentLock) {
-          try {
-            return action.get();
-          } finally {
-            if (!documents.containsKey(uri) && isHeldOnlyByThisCall(documentLock)) {
-              documentLocks.remove(uri, documentLock);
-            }
-          }
+          return runActionCleaningOrphanLock(uri, documentLock, action);
         }
       } finally {
         writeLock.unlock();
+      }
+    }
+  }
+
+  private <T> T runActionCleaningOrphanLock(URI uri, ReadWriteLock documentLock, Supplier<T> action) {
+    try {
+      return action.get();
+    } finally {
+      if (!documents.containsKey(uri) && isHeldOnlyByThisCall(documentLock)) {
+        documentLocks.remove(uri, documentLock);
       }
     }
   }
