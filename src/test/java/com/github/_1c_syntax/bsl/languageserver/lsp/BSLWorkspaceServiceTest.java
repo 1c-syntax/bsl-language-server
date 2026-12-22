@@ -68,9 +68,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -1067,6 +1069,149 @@ class BSLWorkspaceServiceTest {
     var recreated = ctx.getDocument(uri);
     assertThat(recreated).isNotNull().isNotSameAs(initial);
     assertThat(ctx.isDocumentOpened(recreated)).isFalse();
+  }
+
+  /**
+   * Если вложенный workspace удалён посреди уже запущенного батча файловых событий,
+   * оставшиеся действия перенаправляются в уже существовавший охватывающий workspace,
+   * а в documentIndex не остаётся ссылок на удалённый контекст.
+   */
+  @Test
+  void removingNestedWorkspaceMidBatchReroutesEventsToEnclosingWorkspace() throws IOException {
+    // given
+    var enclosingContext = workspaceServerContext();
+    var nestedDir = tempDir.resolve("nested");
+    Files.createDirectories(nestedDir);
+    var nestedFolder = new WorkspaceFolder(nestedDir.toUri().toString(), "nested-workspace");
+    var nestedContext = serverContextProvider.addWorkspace(nestedFolder);
+    nestedContext.awaitPreparation();
+
+    var blockerFile = createTestFile("nested/blocker.bsl");
+    var blockerUri = Absolute.uri(blockerFile.toURI());
+    var targetFile = createTestFile("nested/target.bsl");
+    var targetUri = Absolute.uri(targetFile.toURI());
+
+    var nestedWorkspaceUri = nestedContext.getWorkspaceUri();
+    WorkspaceContextHolder.run(nestedWorkspaceUri, () -> {
+      nestedContext.addDocument(blockerUri);
+      nestedContext.addDocument(targetUri);
+    });
+
+    var blockerLock = (ReentrantReadWriteLock) nestedContext.getDocumentLock(blockerUri);
+    CompletableFuture<Void> removeFuture;
+    blockerLock.writeLock().lock();
+    try {
+      // when
+      workspaceService.didChangeWatchedFiles(new DidChangeWatchedFilesParams(List.of(
+        new FileEvent(blockerUri.toString(), FileChangeType.Changed),
+        new FileEvent(targetUri.toString(), FileChangeType.Changed)
+      )));
+      await().until(blockerLock::hasQueuedThreads);
+
+      removeFuture = CompletableFuture.runAsync(() -> serverContextProvider.removeWorkspace(nestedFolder));
+      await().until(nestedContext::isClearing);
+    } finally {
+      blockerLock.writeLock().unlock();
+    }
+    removeFuture.join();
+
+    // then
+    await().until(() -> enclosingContext.getDocument(blockerUri) != null
+      && enclosingContext.getDocument(targetUri) != null);
+    assertThat(nestedContext.getDocuments()).isEmpty();
+    assertThat(serverContextProvider.getServerContext(blockerUri)).containsSame(enclosingContext);
+    assertThat(serverContextProvider.getServerContext(targetUri)).containsSame(enclosingContext);
+  }
+
+  /**
+   * Если корень workspace удалён и зарегистрирован заново посреди уже запущенного батча,
+   * события старого контекста не затрагивают замещающий контекст и не загрязняют documentIndex.
+   */
+  @Test
+  void replacingSameWorkspaceRootMidBatchSkipsPreReplacementEvents() throws IOException {
+    // given
+    var oldContext = workspaceServerContext();
+    var workspaceFolder = new WorkspaceFolder(tempDir.toUri().toString(), "test-workspace");
+    var blockerFile = createTestFile("replace_blocker.bsl");
+    var blockerUri = Absolute.uri(blockerFile.toURI());
+    var targetFile = createTestFile("replace_target.bsl");
+    var targetUri = Absolute.uri(targetFile.toURI());
+    var markerFile = createTestFile("replace_marker.bsl");
+    var markerUri = Absolute.uri(markerFile.toURI());
+
+    var blockerLock = (ReentrantReadWriteLock) oldContext.getDocumentLock(blockerUri);
+    ServerContext newContext;
+    blockerLock.writeLock().lock();
+    try {
+      // when
+      workspaceService.didChangeWatchedFiles(new DidChangeWatchedFilesParams(List.of(
+        new FileEvent(blockerUri.toString(), FileChangeType.Created),
+        new FileEvent(targetUri.toString(), FileChangeType.Deleted)
+      )));
+      await().until(blockerLock::hasQueuedThreads);
+
+      serverContextProvider.removeWorkspace(workspaceFolder);
+      newContext = serverContextProvider.addWorkspace(workspaceFolder);
+      newContext.awaitPreparation();
+      WorkspaceContextHolder.run(newContext.getWorkspaceUri(), () -> {
+        var doc = newContext.addDocument(targetUri);
+        newContext.rebuildDocument(doc);
+        newContext.tryClearDocument(doc);
+      });
+    } finally {
+      blockerLock.writeLock().unlock();
+    }
+
+    workspaceService.didCreateFiles(new CreateFilesParams(List.of(new FileCreate(markerUri.toString()))));
+    await().until(() -> newContext.getDocument(markerUri) != null);
+
+    // then
+    assertThat(newContext.getDocument(targetUri)).isNotNull();
+    assertThat(oldContext.getDocuments()).isEmpty();
+    assertThat(serverContextProvider.getServerContext(blockerUri)).containsSame(newContext);
+  }
+
+  /**
+   * Переименование файла между двумя разными workspace удаляет исходный документ
+   * раньше, чем индексирует файл в целевом workspace.
+   */
+  @Test
+  void crossWorkspaceRenameDeletesSourceBeforeIndexingDestination(@TempDir Path secondRoot) throws IOException {
+    // given
+    var firstContext = workspaceServerContext();
+    var secondFolder = new WorkspaceFolder(secondRoot.toUri().toString(), "second-workspace");
+    var secondContext = serverContextProvider.addWorkspace(secondFolder);
+    secondContext.awaitPreparation();
+
+    var sourceFile = createTestFile("cross_source.bsl");
+    var oldUri = Absolute.uri(sourceFile.toURI());
+    var initial = firstContext.addDocument(oldUri);
+    firstContext.rebuildDocument(initial);
+    firstContext.tryClearDocument(initial);
+
+    var destFile = secondRoot.resolve("cross_dest.bsl").toFile();
+    FileUtils.moveFile(sourceFile, destFile);
+    var newUri = Absolute.uri(destFile.toURI());
+
+    var sourceLock = (ReentrantReadWriteLock) firstContext.getDocumentLock(oldUri);
+    sourceLock.writeLock().lock();
+    try {
+      // when
+      workspaceService.didRenameFiles(new RenameFilesParams(List.of(
+        new FileRename(oldUri.toString(), newUri.toString())
+      )));
+      await().until(sourceLock::hasQueuedThreads);
+
+      // then — пока удаление в исходном workspace не завершилось, целевой не индексирует файл
+      assertThat(secondContext.getDocumentNoLock(newUri)).isNull();
+    } finally {
+      sourceLock.writeLock().unlock();
+    }
+
+    await().until(() -> firstContext.getDocument(oldUri) == null
+      && secondContext.getDocument(newUri) != null);
+    assertThat(firstContext.getDocument(oldUri)).isNull();
+    assertThat(secondContext.getDocument(newUri)).isNotNull();
   }
 
   private ServerContext workspaceServerContext() {

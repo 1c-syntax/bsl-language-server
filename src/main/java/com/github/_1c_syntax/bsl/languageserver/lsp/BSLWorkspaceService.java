@@ -38,6 +38,7 @@ import org.eclipse.lsp4j.DidChangeConfigurationParams;
 import org.eclipse.lsp4j.DidChangeWatchedFilesParams;
 import org.eclipse.lsp4j.DidChangeWorkspaceFoldersParams;
 import org.eclipse.lsp4j.ExecuteCommandParams;
+import org.eclipse.lsp4j.FileChangeType;
 import org.eclipse.lsp4j.RenameFilesParams;
 import org.eclipse.lsp4j.SymbolInformation;
 import org.eclipse.lsp4j.WorkspaceFolder;
@@ -57,7 +58,7 @@ import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -86,8 +87,19 @@ public class BSLWorkspaceService implements WorkspaceService {
   private final ExecutorService populateContextExecutor;
 
   private final Object fileEventsLock = new Object();
-  private final Map<ServerContext, CompletableFuture<@Nullable Void>> fileEventsByContext =
-    new IdentityHashMap<>();
+  private final Map<URI, CompletableFuture<@Nullable Void>> fileEventsByWorkspace = new HashMap<>();
+
+  private record WorkspaceFileAction(
+    URI uri,
+    List<ServerContext> contextsAtArrival,
+    Consumer<ServerContext> handler
+  ) {}
+
+  private record WorkspaceBatch(
+    ServerContext context,
+    URI workspaceUri,
+    List<WorkspaceFileAction> actions
+  ) {}
 
   @Override
   public CompletableFuture<Either<List<? extends SymbolInformation>,List<? extends WorkspaceSymbol>>> symbol(WorkspaceSymbolParams params) {
@@ -104,19 +116,19 @@ public class BSLWorkspaceService implements WorkspaceService {
 
   @Override
   public void didChangeWatchedFiles(DidChangeWatchedFilesParams params) {
-    Map<ServerContext, List<Runnable>> actionsByContext = new LinkedHashMap<>();
+    var contextsAtArrival = snapshotActiveContexts();
+    Map<URI, WorkspaceBatch> batchesByWorkspace = new LinkedHashMap<>();
     for (var fileEvent : params.getChanges()) {
       var uri = Absolute.uri(fileEvent.getUri());
       var type = fileEvent.getType();
-      addWorkspaceAction(actionsByContext, uri, context -> {
-        switch (type) {
-          case Deleted -> handleDeletedFileEvent(context, uri);
-          case Created -> handleCreatedFileEvent(context, uri);
-          case Changed -> handleChangedFileEvent(context, uri);
-        }
-      });
+      addWorkspaceAction(
+        batchesByWorkspace,
+        uri,
+        contextsAtArrival,
+        context -> handleWatchedFileEvent(context, uri, type)
+      );
     }
-    enqueueWorkspaceFileEvents(actionsByContext);
+    enqueueWorkspaceBatches(batchesByWorkspace);
   }
 
   /**
@@ -131,12 +143,18 @@ public class BSLWorkspaceService implements WorkspaceService {
    */
   @Override
   public void didCreateFiles(CreateFilesParams params) {
-    Map<ServerContext, List<Runnable>> actionsByContext = new LinkedHashMap<>();
+    var contextsAtArrival = snapshotActiveContexts();
+    Map<URI, WorkspaceBatch> batchesByWorkspace = new LinkedHashMap<>();
     for (var file : params.getFiles()) {
       var uri = Absolute.uri(file.getUri());
-      addWorkspaceAction(actionsByContext, uri, context -> handleCreatedFileEvent(context, uri));
+      addWorkspaceAction(
+        batchesByWorkspace,
+        uri,
+        contextsAtArrival,
+        context -> handleCreatedFileEvent(context, uri)
+      );
     }
-    enqueueWorkspaceFileEvents(actionsByContext);
+    enqueueWorkspaceBatches(batchesByWorkspace);
   }
 
   /**
@@ -151,12 +169,18 @@ public class BSLWorkspaceService implements WorkspaceService {
    */
   @Override
   public void didDeleteFiles(DeleteFilesParams params) {
-    Map<ServerContext, List<Runnable>> actionsByContext = new LinkedHashMap<>();
+    var contextsAtArrival = snapshotActiveContexts();
+    Map<URI, WorkspaceBatch> batchesByWorkspace = new LinkedHashMap<>();
     for (var file : params.getFiles()) {
       var uri = Absolute.uri(file.getUri());
-      addWorkspaceAction(actionsByContext, uri, context -> handleDeletedFileEvent(context, uri));
+      addWorkspaceAction(
+        batchesByWorkspace,
+        uri,
+        contextsAtArrival,
+        context -> handleDeletedFileEvent(context, uri)
+      );
     }
-    enqueueWorkspaceFileEvents(actionsByContext);
+    enqueueWorkspaceBatches(batchesByWorkspace);
   }
 
   /**
@@ -171,79 +195,210 @@ public class BSLWorkspaceService implements WorkspaceService {
    */
   @Override
   public void didRenameFiles(RenameFilesParams params) {
-    Map<ServerContext, List<Runnable>> actionsByContext = new LinkedHashMap<>();
+    var contextsAtArrival = snapshotActiveContexts();
+    Map<URI, WorkspaceBatch> batchesByWorkspace = new LinkedHashMap<>();
     for (var file : params.getFiles()) {
       var oldUri = Absolute.uri(file.getOldUri());
       var newUri = Absolute.uri(file.getNewUri());
-      addWorkspaceAction(actionsByContext, oldUri, context -> handleDeletedFileEvent(context, oldUri));
-      addWorkspaceAction(actionsByContext, newUri, context -> handleCreatedFileEvent(context, newUri));
+      appendRenameActions(batchesByWorkspace, oldUri, newUri, contextsAtArrival);
     }
-    enqueueWorkspaceFileEvents(actionsByContext);
+    enqueueWorkspaceBatches(batchesByWorkspace);
+  }
+
+  private void handleWatchedFileEvent(ServerContext context, URI uri, FileChangeType type) {
+    switch (type) {
+      case Deleted -> handleDeletedFileEvent(context, uri);
+      case Created -> handleCreatedFileEvent(context, uri);
+      case Changed -> handleChangedFileEvent(context, uri);
+    }
+  }
+
+  private void appendRenameActions(
+    Map<URI, WorkspaceBatch> batchesByWorkspace,
+    URI oldUri,
+    URI newUri,
+    List<ServerContext> contextsAtArrival
+  ) {
+    var deleteAction = new WorkspaceFileAction(
+      oldUri,
+      contextsAtArrival,
+      context -> handleDeletedFileEvent(context, oldUri)
+    );
+    var createAction = new WorkspaceFileAction(
+      newUri,
+      contextsAtArrival,
+      context -> handleCreatedFileEvent(context, newUri)
+    );
+    var oldContext = resolveBatchContext(oldUri);
+    var newContext = resolveBatchContext(newUri);
+    if (oldContext != null && newContext != null && oldContext != newContext) {
+      enqueueWorkspaceBatches(batchesByWorkspace);
+      batchesByWorkspace.clear();
+      var deletedDone = enqueueSingleAction(oldContext, deleteAction, null);
+      enqueueSingleAction(newContext, createAction, deletedDone);
+      return;
+    }
+    if (oldContext != null) {
+      appendToBatch(batchesByWorkspace, oldContext, deleteAction);
+    }
+    if (newContext != null) {
+      appendToBatch(batchesByWorkspace, newContext, createAction);
+    }
+  }
+
+  private List<ServerContext> snapshotActiveContexts() {
+    return List.copyOf(serverContextProvider.getAllContexts().values());
+  }
+
+  @Nullable
+  private ServerContext resolveBatchContext(URI uri) {
+    var context = serverContextProvider.getServerContext(uri).orElse(null);
+    if (context == null) {
+      LOGGER.debug("No workspace found for file event, skipping: {}", uri);
+      return null;
+    }
+    if (context.getWorkspaceUri() == null) {
+      LOGGER.warn("No workspace URI for context, skipping file event: {}", uri);
+      return null;
+    }
+    return context;
   }
 
   private void addWorkspaceAction(
-    Map<ServerContext, List<Runnable>> actionsByContext,
+    Map<URI, WorkspaceBatch> batchesByWorkspace,
     URI uri,
-    Consumer<ServerContext> action
+    List<ServerContext> contextsAtArrival,
+    Consumer<ServerContext> handler
   ) {
-    serverContextProvider.getServerContext(uri).ifPresentOrElse(
-      context -> actionsByContext
-        .computeIfAbsent(context, k -> new ArrayList<>())
-        .add(() -> action.accept(context)),
-      () -> LOGGER.debug("No workspace found for file event, skipping: {}", uri)
-    );
-  }
-
-  private void enqueueWorkspaceFileEvents(Map<ServerContext, List<Runnable>> actionsByContext) {
-    for (var entry : actionsByContext.entrySet()) {
-      enqueueContextActions(entry.getKey(), entry.getValue());
+    var context = resolveBatchContext(uri);
+    if (context != null) {
+      appendToBatch(batchesByWorkspace, context, new WorkspaceFileAction(uri, contextsAtArrival, handler));
     }
   }
 
-  private void enqueueContextActions(ServerContext context, List<Runnable> actions) {
+  private void appendToBatch(
+    Map<URI, WorkspaceBatch> batchesByWorkspace,
+    ServerContext context,
+    WorkspaceFileAction action
+  ) {
     var workspaceUri = context.getWorkspaceUri();
     if (workspaceUri == null) {
-      LOGGER.warn("No workspace URI for context, skipping {} file event(s)", actions.size());
       return;
     }
+    var existing = batchesByWorkspace.get(workspaceUri);
+    if (existing != null && existing.context() != context) {
+      enqueueWorkspaceBatch(existing, null);
+      batchesByWorkspace.remove(workspaceUri);
+      existing = null;
+    }
+    if (existing == null) {
+      var actions = new ArrayList<WorkspaceFileAction>();
+      actions.add(action);
+      batchesByWorkspace.put(workspaceUri, new WorkspaceBatch(context, workspaceUri, actions));
+    } else {
+      existing.actions().add(action);
+    }
+  }
+
+  private void enqueueWorkspaceBatches(Map<URI, WorkspaceBatch> batchesByWorkspace) {
+    for (var batch : batchesByWorkspace.values()) {
+      enqueueWorkspaceBatch(batch, null);
+    }
+  }
+
+  private CompletableFuture<@Nullable Void> enqueueSingleAction(
+    ServerContext context,
+    WorkspaceFileAction action,
+    @Nullable CompletableFuture<@Nullable Void> prerequisite
+  ) {
+    var workspaceUri = context.getWorkspaceUri();
+    if (workspaceUri == null) {
+      return CompletableFuture.completedFuture(null);
+    }
+    return enqueueWorkspaceBatch(new WorkspaceBatch(context, workspaceUri, List.of(action)), prerequisite);
+  }
+
+  private CompletableFuture<@Nullable Void> enqueueWorkspaceBatch(
+    WorkspaceBatch batch,
+    @Nullable CompletableFuture<@Nullable Void> prerequisite
+  ) {
+    var workspaceUri = batch.workspaceUri();
     CompletableFuture<@Nullable Void> previous;
     var next = new CompletableFuture<@Nullable Void>();
     synchronized (fileEventsLock) {
-      previous = fileEventsByContext.getOrDefault(context, CompletableFuture.completedFuture(null));
-      fileEventsByContext.put(context, next);
+      previous = fileEventsByWorkspace.getOrDefault(workspaceUri, CompletableFuture.completedFuture(null));
+      fileEventsByWorkspace.put(workspaceUri, next);
     }
-    previous.thenRunAsync(() -> runQueuedFileEvents(context, workspaceUri, actions, next), executor);
+    var trigger = prerequisite == null ? previous : CompletableFuture.allOf(previous, prerequisite);
+    trigger.thenRunAsync(() -> runQueuedFileEvents(batch, next), executor);
+    return next;
   }
 
-  private void runQueuedFileEvents(
-    ServerContext context,
-    URI workspaceUri,
-    List<Runnable> actions,
-    CompletableFuture<@Nullable Void> next
-  ) {
+  private void runQueuedFileEvents(WorkspaceBatch batch, CompletableFuture<@Nullable Void> next) {
+    var context = batch.context();
+    var workspaceUri = batch.workspaceUri();
     try {
-      if (!context.isClearing()
-        && serverContextProvider.getAllContexts().get(workspaceUri) == context) {
-        WorkspaceContextHolder.run(workspaceUri, () -> runActionsSafely(workspaceUri, actions));
+      for (var action : batch.actions()) {
+        if (isContextActive(context, workspaceUri)) {
+          runActionSafely(context, workspaceUri, action);
+        } else {
+          rerouteIfEligible(action);
+        }
       }
     } finally {
       synchronized (fileEventsLock) {
-        if (fileEventsByContext.get(context) == next) {
-          fileEventsByContext.remove(context);
-        }
+        fileEventsByWorkspace.remove(workspaceUri, next);
       }
       next.complete(null);
     }
   }
 
-  private static void runActionsSafely(URI workspaceUri, List<Runnable> actions) {
-    for (var action : actions) {
-      try {
-        action.run();
-      } catch (RuntimeException e) {
+  private void runActionSafely(ServerContext context, URI workspaceUri, WorkspaceFileAction action) {
+    try {
+      WorkspaceContextHolder.run(workspaceUri, () -> action.handler().accept(context));
+    } catch (RuntimeException e) {
+      if (isContextActive(context, workspaceUri)) {
         LOGGER.error("Failed to process workspace file event in {}", workspaceUri, e);
+      } else {
+        rerouteIfEligible(action);
+      }
+      return;
+    }
+    if (!isContextActive(context, workspaceUri)) {
+      rerouteIfEligible(action);
+    }
+  }
+
+  private void rerouteIfEligible(WorkspaceFileAction action) {
+    var fallback = serverContextProvider.getServerContext(action.uri()).orElse(null);
+    if (fallback == null || !containsIdentity(action.contextsAtArrival(), fallback)) {
+      return;
+    }
+    var fallbackUri = fallback.getWorkspaceUri();
+    if (fallbackUri == null || !isContextActive(fallback, fallbackUri)) {
+      return;
+    }
+    enqueueWorkspaceBatch(new WorkspaceBatch(fallback, fallbackUri, List.of(action)), null);
+  }
+
+  private static boolean containsIdentity(List<ServerContext> contexts, ServerContext target) {
+    for (var context : contexts) {
+      if (context == target) {
+        return true;
       }
     }
+    return false;
+  }
+
+  private boolean isContextActive(ServerContext context) {
+    var workspaceUri = context.getWorkspaceUri();
+    return workspaceUri != null && isContextActive(context, workspaceUri);
+  }
+
+  private boolean isContextActive(ServerContext context, URI workspaceUri) {
+    return !context.isClearing()
+      && serverContextProvider.getAllContexts().get(workspaceUri) == context
+      && WorkspaceContextHolder.isRegistered(workspaceUri);
   }
 
   @Override
@@ -322,6 +477,9 @@ public class BSLWorkspaceService implements WorkspaceService {
       .toList();
 
     for (var documentContext : deletedDocuments) {
+      if (!isContextActive(context)) {
+        return;
+      }
       removeDocument(context, documentContext);
     }
   }
@@ -338,8 +496,19 @@ public class BSLWorkspaceService implements WorkspaceService {
    * @param context         контекст сервера
    * @param documentContext контекст документа
    */
-  private static void removeDocument(ServerContext context, DocumentContext documentContext) {
-    context.removeDocumentIfClosed(documentContext);
+  private void removeDocument(ServerContext context, DocumentContext documentContext) {
+    var uri = documentContext.getUri();
+    if (!isContextActive(context)
+      || context.getDocumentNoLock(uri) != documentContext
+      || context.isDocumentOpened(documentContext)) {
+      return;
+    }
+    context.runUnderDocumentWriteLock(uri, () -> {
+      if (!isContextActive(context)) {
+        return;
+      }
+      context.removeDocumentIfClosed(documentContext);
+    });
   }
 
   /**
@@ -359,7 +528,13 @@ public class BSLWorkspaceService implements WorkspaceService {
     @Nullable File file,
     boolean checkExclusionWhenAbsent
   ) {
+    if (!isContextActive(context)) {
+      return;
+    }
     context.runUnderDocumentWriteLock(uri, () -> {
+      if (!isContextActive(context)) {
+        return;
+      }
       if (checkExclusionWhenAbsent
         && context.getDocumentNoLock(uri) == null
         && isExcludedPath(context, uri)) {
@@ -436,6 +611,9 @@ public class BSLWorkspaceService implements WorkspaceService {
     var files = BSLFiles.listBslFiles(folder.toPath(), excludePaths);
 
     for (var file : files) {
+      if (!isContextActive(context)) {
+        return;
+      }
       var fileUri = Absolute.uri(file.toURI());
       rebuildOrRemove(context, fileUri, file, false);
     }

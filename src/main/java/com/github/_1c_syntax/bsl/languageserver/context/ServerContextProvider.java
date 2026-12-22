@@ -238,6 +238,7 @@ public class ServerContextProvider {
       try (var ctx = WorkspaceContextHolder.forUri(uri, name)) {
         serverContext.clear();
       }
+      documentIndex.values().removeIf(ctx -> ctx == serverContext);
     }
 
     workspaceScope.removeWorkspace(uri);
@@ -270,7 +271,7 @@ public class ServerContextProvider {
   public Optional<ServerContext> getServerContext(URI documentUri) {
     // O(1) lookup in document index
     var indexed = documentIndex.get(documentUri);
-    if (indexed != null) {
+    if (indexed != null && !isUnregisteredOrClearing(indexed)) {
       return Optional.of(indexed);
     }
 
@@ -426,7 +427,14 @@ public class ServerContextProvider {
    */
   @EventListener
   public void onDocumentAdded(ServerContextDocumentAddedEvent event) {
-    documentIndex.put(event.getUri(), event.getSource());
+    var source = event.getSource();
+    if (isUnregisteredOrClearing(source)) {
+      return;
+    }
+    documentIndex.put(event.getUri(), source);
+    if (isUnregisteredOrClearing(source)) {
+      documentIndex.remove(event.getUri(), source);
+    }
   }
 
   /**
@@ -435,7 +443,15 @@ public class ServerContextProvider {
    */
   @EventListener
   public void onDocumentRemoved(ServerContextDocumentRemovedEvent event) {
-    documentIndex.remove(event.getUri());
+    documentIndex.remove(event.getUri(), event.getSource());
+  }
+
+  private boolean isUnregisteredOrClearing(ServerContext context) {
+    if (context.isClearing()) {
+      return true;
+    }
+    var workspaceUri = context.getWorkspaceUri();
+    return workspaceUri != null && contexts.get(workspaceUri) != context;
   }
 
   /**
