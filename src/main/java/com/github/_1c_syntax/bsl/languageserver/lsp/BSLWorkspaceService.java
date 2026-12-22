@@ -80,9 +80,6 @@ public class BSLWorkspaceService implements WorkspaceService {
   @Qualifier("populateContextExecutor")
   private final ExecutorService populateContextExecutor;
 
-  private final Object fileEventsLock = new Object();
-  private CompletableFuture<@Nullable Void> fileEventsChain = CompletableFuture.completedFuture(null);
-
   @Override
   public CompletableFuture<Either<List<? extends SymbolInformation>,List<? extends WorkspaceSymbol>>> symbol(WorkspaceSymbolParams params) {
     return CompletableFutures.computeAsync(
@@ -98,18 +95,21 @@ public class BSLWorkspaceService implements WorkspaceService {
 
   @Override
   public void didChangeWatchedFiles(DidChangeWatchedFilesParams params) {
-    enqueueFileEvents(() -> {
-      for (var fileEvent : params.getChanges()) {
-        var uri = Absolute.uri(fileEvent.getUri());
-        runInWorkspaceContext(uri, () -> {
-          switch (fileEvent.getType()) {
-            case Deleted -> handleDeletedFileEvent(uri);
-            case Created -> handleCreatedFileEvent(uri);
-            case Changed -> handleChangedFileEvent(uri);
-          }
-        });
-      }
-    });
+    CompletableFuture.runAsync(
+      () -> {
+        for (var fileEvent : params.getChanges()) {
+          var uri = Absolute.uri(fileEvent.getUri());
+          runInWorkspaceContext(uri, () -> {
+            switch (fileEvent.getType()) {
+              case Deleted -> handleDeletedFileEvent(uri);
+              case Created -> handleCreatedFileEvent(uri);
+              case Changed -> handleChangedFileEvent(uri);
+            }
+          });
+        }
+      },
+      executor
+    );
   }
 
   /**
@@ -124,12 +124,15 @@ public class BSLWorkspaceService implements WorkspaceService {
    */
   @Override
   public void didCreateFiles(CreateFilesParams params) {
-    enqueueFileEvents(() -> {
-      for (var file : params.getFiles()) {
-        var uri = Absolute.uri(file.getUri());
-        runInWorkspaceContext(uri, () -> handleCreatedFileEvent(uri));
-      }
-    });
+    CompletableFuture.runAsync(
+      () -> {
+        for (var file : params.getFiles()) {
+          var uri = Absolute.uri(file.getUri());
+          runInWorkspaceContext(uri, () -> handleCreatedFileEvent(uri));
+        }
+      },
+      executor
+    );
   }
 
   /**
@@ -144,12 +147,15 @@ public class BSLWorkspaceService implements WorkspaceService {
    */
   @Override
   public void didDeleteFiles(DeleteFilesParams params) {
-    enqueueFileEvents(() -> {
-      for (var file : params.getFiles()) {
-        var uri = Absolute.uri(file.getUri());
-        runInWorkspaceContext(uri, () -> handleDeletedFileEvent(uri));
-      }
-    });
+    CompletableFuture.runAsync(
+      () -> {
+        for (var file : params.getFiles()) {
+          var uri = Absolute.uri(file.getUri());
+          runInWorkspaceContext(uri, () -> handleDeletedFileEvent(uri));
+        }
+      },
+      executor
+    );
   }
 
   /**
@@ -164,37 +170,17 @@ public class BSLWorkspaceService implements WorkspaceService {
    */
   @Override
   public void didRenameFiles(RenameFilesParams params) {
-    enqueueFileEvents(() -> {
-      for (var file : params.getFiles()) {
-        var oldUri = Absolute.uri(file.getOldUri());
-        var newUri = Absolute.uri(file.getNewUri());
-        runInWorkspaceContext(oldUri, () -> handleDeletedFileEvent(oldUri));
-        runInWorkspaceContext(newUri, () -> handleCreatedFileEvent(newUri));
-      }
-    });
-  }
-
-  /**
-   * Ставит задачу обработки файловых уведомлений в последовательную FIFO-очередь
-   * поверх {@link #executor}, чтобы отдельные уведомления о создании, изменении,
-   * переименовании и удалении файлов не обгоняли друг друга.
-   *
-   * @param task задача обработки файловых событий
-   */
-  private void enqueueFileEvents(Runnable task) {
-    synchronized (fileEventsLock) {
-      fileEventsChain = fileEventsChain.handleAsync(
-        (ignored, unused) -> {
-          try {
-            task.run();
-          } catch (RuntimeException e) {
-            LOGGER.error("Failed to process workspace file event", e);
-          }
-          return null;
-        },
-        executor
-      );
-    }
+    CompletableFuture.runAsync(
+      () -> {
+        for (var file : params.getFiles()) {
+          var oldUri = Absolute.uri(file.getOldUri());
+          var newUri = Absolute.uri(file.getNewUri());
+          runInWorkspaceContext(oldUri, () -> handleDeletedFileEvent(oldUri));
+          runInWorkspaceContext(newUri, () -> handleCreatedFileEvent(newUri));
+        }
+      },
+      executor
+    );
   }
 
   /**
@@ -337,7 +323,36 @@ public class BSLWorkspaceService implements WorkspaceService {
       context.rebuildDocument(documentContext);
       context.tryClearDocument(documentContext);
       if (isGone(file)) {
-        context.removeDocument(uri);
+        context.removeDocumentIfClosed(documentContext);
+      }
+    });
+  }
+
+  /**
+   * Перечитывает уже зарегистрированный закрытый документ с диска под действующей блокировкой
+   * записи, не перерегистрируя URI заново, если экземпляр успели снять.
+   *
+   * @param context         контекст сервера
+   * @param documentContext наблюдаемый экземпляр документа
+   * @param file            файл на диске или {@code null}, если URI не указывает на файл
+   */
+  private static void rebuildExistingOrRemove(
+    ServerContext context,
+    DocumentContext documentContext,
+    @Nullable File file
+  ) {
+    var uri = documentContext.getUri();
+    if (context.getDocumentNoLock(uri) != documentContext || context.isDocumentOpened(documentContext)) {
+      return;
+    }
+    context.runUnderDocumentWriteLock(uri, () -> {
+      if (context.getDocumentNoLock(uri) != documentContext || context.isDocumentOpened(documentContext)) {
+        return;
+      }
+      context.rebuildDocument(documentContext);
+      context.tryClearDocument(documentContext);
+      if (isGone(file)) {
+        context.removeDocumentIfClosed(documentContext);
       }
     });
   }
@@ -456,7 +471,12 @@ public class BSLWorkspaceService implements WorkspaceService {
     }
 
     var context = getContextForDocument(uri);
-    if (context.getDocumentNoLock(uri) == null && isExcludedPath(context, uri)) {
+    var existing = context.getDocumentNoLock(uri);
+    if (existing != null) {
+      rebuildExistingOrRemove(context, existing, file);
+      return;
+    }
+    if (isExcludedPath(context, uri)) {
       return;
     }
     rebuildOrRemove(context, uri, file);

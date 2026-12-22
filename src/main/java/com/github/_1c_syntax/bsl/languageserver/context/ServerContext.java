@@ -57,6 +57,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -134,8 +135,8 @@ public class ServerContext {
     = new ConcurrentHashMap<>();
   private final Map<URI, ReadWriteLock> documentLocks = new ConcurrentHashMap<>();
 
-  private final Map<DocumentContext, DocumentState> states = new ConcurrentHashMap<>();
-  private final Set<DocumentContext> openedDocuments = ConcurrentHashMap.newKeySet();
+  private final Set<DocumentContext> openedDocuments =
+    Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
   private volatile boolean clearing;
 
   /**
@@ -532,12 +533,12 @@ public class ServerContext {
       if (documentContext == null) {
         return;
       }
-      if (openedDocuments.contains(documentContext)) {
+      if (documentContext.isOpened()) {
         throw new IllegalStateException("Document %s is opened".formatted(uri));
       }
 
       removeDocumentMdoRefByUri(uri);
-      states.remove(documentContext);
+      documentContext.setState(DocumentState.WITHOUT_CONTENT);
       documents.remove(uri);
       documentLocks.remove(uri);
     });
@@ -554,11 +555,11 @@ public class ServerContext {
    */
   public void removeDocumentIfClosed(DocumentContext documentContext) {
     var uri = documentContext.getUri();
-    if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
+    if (documents.get(uri) != documentContext || documentContext.isOpened()) {
       return;
     }
     runUnderDocumentWriteLock(uri, () -> {
-      if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
+      if (documents.get(uri) != documentContext || documentContext.isOpened()) {
         return;
       }
       removeDocument(uri);
@@ -584,14 +585,18 @@ public class ServerContext {
   public void clear() {
     clearing = true;
     try {
-      openedDocuments.clear();
+      synchronized (openedDocuments) {
+        openedDocuments.forEach(documentContext -> documentContext.setOpened(false));
+        openedDocuments.clear();
+      }
+      documents.values().forEach(documentContext -> documentContext.setOpened(false));
       for (var uri : new ArrayList<>(documents.keySet())) {
         removeDocument(uri);
       }
       // safety net: если какие-то карты не очистились через removeDocument'ы
       // (например, документ был оторван от mdoRef'а), убираем что осталось.
       documents.clear();
-      states.clear();
+      openedDocuments.clear();
       documentsByMDORef.clear();
       mdoRefs.clear();
       documentLocks.clear();
@@ -686,6 +691,7 @@ public class ServerContext {
    * @param version         версия документа.
    */
   public void openDocument(DocumentContext documentContext, String content, Integer version) {
+    documentContext.setOpened(true);
     openedDocuments.add(documentContext);
     documentContext.unfreezeComputedData();
     rebuildDocument(documentContext, content, version);
@@ -705,7 +711,7 @@ public class ServerContext {
    * @return {@code true}, если документ открыт в редакторе, {@code false} в противном случае
    */
   public boolean isDocumentOpened(DocumentContext documentContext) {
-    return openedDocuments.contains(documentContext);
+    return documentContext.isOpened();
   }
 
   /**
@@ -714,7 +720,9 @@ public class ServerContext {
    * и не прислал {@code textDocument/didClose}).
    */
   public Set<DocumentContext> getOpenedDocuments() {
-    return Set.copyOf(openedDocuments);
+    synchronized (openedDocuments) {
+      return Set.copyOf(openedDocuments);
+    }
   }
 
   /**
@@ -729,7 +737,7 @@ public class ServerContext {
    *     контексту ещё ничего не известно.
    */
   public DocumentState getDocumentState(DocumentContext documentContext) {
-    return states.getOrDefault(documentContext, DocumentState.WITHOUT_CONTENT);
+    return documentContext.getState();
   }
 
   /**
@@ -743,7 +751,7 @@ public class ServerContext {
    */
   public void rebuildDocument(DocumentContext documentContext) {
     if (documents.get(documentContext.getUri()) != documentContext
-      || states.get(documentContext) == DocumentState.WITH_CONTENT) {
+      || documentContext.getState() == DocumentState.WITH_CONTENT) {
       return;
     }
 
@@ -751,7 +759,7 @@ public class ServerContext {
       // Состояние выставляется после перестройки дерева: если она упадёт, следующее
       // перечитывание не сочтёт документ готовым и попробует снова.
       rebuildSymbolTreeIfStale(documentContext);
-      states.put(documentContext, DocumentState.WITH_CONTENT);
+      documentContext.setState(DocumentState.WITH_CONTENT);
     }
   }
 
@@ -766,7 +774,7 @@ public class ServerContext {
    */
   public void rebuildDocument(DocumentContext documentContext, String content, Integer version) {
     documentContext.rebuild(content, version);
-    states.put(documentContext, DocumentState.WITH_CONTENT);
+    documentContext.setState(DocumentState.WITH_CONTENT);
     rebuildSymbolTreeIfStale(documentContext);
   }
 
@@ -790,17 +798,17 @@ public class ServerContext {
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
-    if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
+    if (documents.get(uri) != documentContext || documentContext.isOpened()) {
       return false;
     }
 
     return underDocumentWriteLock(uri, () -> {
       // Документ могли снять или открыть, пока очистка дожидалась активных читателей.
-      if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
+      if (documents.get(uri) != documentContext || documentContext.isOpened()) {
         return false;
       }
 
-      states.put(documentContext, DocumentState.WITHOUT_CONTENT);
+      documentContext.setState(DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();
       return true;
     });
@@ -823,8 +831,9 @@ public class ServerContext {
       if (documents.get(uri) != documentContext) {
         return;
       }
+      documentContext.setOpened(false);
       openedDocuments.remove(documentContext);
-      states.put(documentContext, DocumentState.WITHOUT_CONTENT);
+      documentContext.setState(DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();
     });
   }
@@ -999,7 +1008,7 @@ public class ServerContext {
       if (documentContext == null || !documentContext.isSymbolTreeStale()) {
         return false;
       }
-      if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
+      if (documentContext.getState() == DocumentState.WITH_CONTENT) {
         documentContext.rebuildSymbolTree();
         return true;
       }

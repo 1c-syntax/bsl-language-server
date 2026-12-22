@@ -220,7 +220,8 @@ class DocumentContextTest {
       everyMethodIsHandlerButNewTreeFailsWhile(new AtomicBoolean(true)), true);
 
     // when: перепроверка перечитывает текст с диска и падает на построении дерева
-    assertThatThrownBy(() -> serverContext.refreshSymbolTree(documentContext.getUri()))
+    var uri = documentContext.getUri();
+    assertThatThrownBy(() -> serverContext.refreshSymbolTree(uri))
       .isInstanceOf(IllegalStateException.class);
 
     // then: перечитанный ради неё текст снова освобождён

@@ -180,11 +180,16 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     // when/then: снятый экземпляр не удаляет и не сбрасывает заведённый по тому же URI новый документ.
     var replacement = context.addDocument(uri);
     context.rebuildDocument(replacement);
+    context.openDocument(replacement, replacement.getContent(), 1);
+    assertThat(context.getDocumentState(documentContext)).isEqualTo(DocumentState.WITHOUT_CONTENT);
+    assertThat(context.isDocumentOpened(documentContext)).isFalse();
     context.removeDocumentIfClosed(documentContext);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
     context.closeDocument(documentContext);
     assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
     assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
+    assertThat(context.isDocumentOpened(replacement)).isTrue();
+    assertThat(context.getOpenedDocuments()).contains(replacement);
   }
 
   @Autowired

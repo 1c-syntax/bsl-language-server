@@ -1037,37 +1037,6 @@ class BSLWorkspaceServiceTest {
     assertThat(ctx.getDocument(newFormModuleUri)).isNotNull();
   }
 
-  /**
-   * Раздельные уведомления didDeleteFiles и didCreateFiles по одному URI обрабатываются
-   * последовательно в порядке поступления: пересозданный закрытый документ остаётся в контексте.
-   */
-  @Test
-  void separateDeleteAndCreateNotificationsKeepRecreatedClosedDocument() throws IOException {
-    // given
-    var testFile = createTestFile("recreated_closed.bsl");
-    var uri = Absolute.uri(testFile.toURI());
-    var marker = createTestFile("recreated_closed_marker.bsl");
-    var markerUri = Absolute.uri(marker.toURI());
-
-    var ctx = workspaceServerContext();
-    var initial = ctx.addDocument(uri);
-    ctx.rebuildDocument(initial);
-    ctx.tryClearDocument(initial);
-
-    // when
-    workspaceService.didDeleteFiles(new DeleteFilesParams(List.of(new FileDelete(uri.toString()))));
-    workspaceService.didCreateFiles(new CreateFilesParams(List.of(
-      new FileCreate(uri.toString()),
-      new FileCreate(markerUri.toString())
-    )));
-    await().until(() -> ctx.getDocument(markerUri) != null);
-
-    // then
-    var recreated = ctx.getDocument(uri);
-    assertThat(recreated).isNotNull().isNotSameAs(initial);
-    assertThat(ctx.isDocumentOpened(recreated)).isFalse();
-  }
-
   private ServerContext workspaceServerContext() {
     return serverContextProvider.getServerContext(Absolute.uri(tempDir.toUri())).orElseThrow();
   }
