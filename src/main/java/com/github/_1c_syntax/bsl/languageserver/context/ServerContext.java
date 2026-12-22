@@ -562,7 +562,13 @@ public class ServerContext {
       if (documents.get(uri) != documentContext || documentContext.isOpened()) {
         return;
       }
-      removeDocument(uri);
+      try {
+        removeDocument(uri);
+      } catch (IllegalStateException e) {
+        if (!documentContext.isOpened()) {
+          throw e;
+        }
+      }
     });
   }
 
