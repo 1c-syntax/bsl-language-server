@@ -54,6 +54,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -646,6 +647,69 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
       assertThat(tasksScheduledByStaleRebuild.get()).isZero();
     } finally {
       applicationContext.removeApplicationListener(staleRebuildBeforeCleanup);
+      ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
+    }
+  }
+
+  @Test
+  void repeatedEditsCoalescePendingAndInFlightCoSourceRefreshes() throws Exception {
+    // given: модуль расширения присваивает двум переменным, которые по очереди появятся в основном.
+    initServerContext(FIXTURE);
+    var secondLateVariable = "ПоздняяПеременная2";
+    var main = document(MAIN_OBJECT_MODULE);
+    var extension = document(EXTENSION_OBJECT_MODULE);
+    var extensionContent = extensionAssigningLateVariable()
+      + "\nПроцедура Расш1_СброситьВторую()\n\t" + secondLateVariable + " = Неопределено;\nКонецПроцедуры\n";
+    context.rebuildDocument(extension, extensionContent, 1);
+
+    var baseMainContent = Files.readString(FIXTURE.resolve(MAIN_OBJECT_MODULE));
+    var firstMainContent = "Перем " + LATE_VARIABLE + " Экспорт;\n" + baseMainContent;
+    var secondMainContent = "Перем " + LATE_VARIABLE + " Экспорт;\nПерем " + secondLateVariable + " Экспорт;\n"
+      + baseMainContent;
+
+    var deferred = new CopyOnWriteArrayList<Runnable>();
+    ConfigurationModuleMembersProvider provider = AopTestUtils.getUltimateTargetObject(membersProvider);
+    var refreshExecutor = ReflectionTestUtils.getField(provider, "coSourceRefreshExecutor");
+    var triggeredDuringRefresh = new AtomicBoolean();
+    ApplicationListener<DocumentContextSymbolTreeRebuiltEvent> editDuringRefresh =
+      (DocumentContextSymbolTreeRebuiltEvent event) -> {
+        if (ModuleSymbolMemberExtractor.sameDocument(event.getSource(), extension)
+          && triggeredDuringRefresh.compareAndSet(false, true)) {
+          context.rebuildDocument(main, secondMainContent, 4);
+        }
+      };
+    ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", deferringExecutor(deferred));
+    applicationContext.addApplicationListener(editDuringRefresh);
+    try {
+      // when: серия быстрых правок основного модуля приходит до старта фоновой перепроверки.
+      context.rebuildDocument(main, firstMainContent + "\n", 1);
+      context.rebuildDocument(main, firstMainContent + "\n\n", 2);
+      context.rebuildDocument(main, firstMainContent + "\n\n\n", 3);
+
+      // then: все три правки схлопнулись в одну задачу перепроверки расширения.
+      assertThat(deferred).hasSize(1);
+
+      // when: единственная задача выполняется, а во время перестроения дерева приходит ещё правка.
+      deferred.removeFirst().run();
+
+      // then: активный воркер сам выполнил догоняющий проход без новой задачи для расширения,
+      // дерево расширения уже видит обе переменные, а две перестройки расширения схлопнулись в
+      // одну фоновую задачу для основного модуля.
+      assertThat(triggeredDuringRefresh).isTrue();
+      assertThat(extension.getSymbolTree().getBasis().bareSelfProperties())
+        .contains(LATE_VARIABLE, secondLateVariable);
+      assertThat(deferred).hasSize(1);
+
+      // when: довыполнена единственная задача перепроверки основного модуля.
+      while (!deferred.isEmpty()) {
+        deferred.removeFirst().run();
+      }
+
+      // then: состояние перепроверок полностью очищено.
+      var pendingRefreshes = (Map<?, ?>) ReflectionTestUtils.getField(provider, "pendingRefreshes");
+      assertThat(pendingRefreshes).isEmpty();
+    } finally {
+      applicationContext.removeApplicationListener(editDuringRefresh);
       ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
     }
   }

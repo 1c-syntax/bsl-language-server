@@ -32,7 +32,9 @@ import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
+import com.google.common.base.Equivalence;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -62,12 +64,29 @@ class ModuleSymbolMemberExtractor {
   private final DescribedTypeResolver describedTypeResolver;
 
   /**
+   * Сравнивает два контекста документа по ссылочной идентичности экземпляров.
+   * <p>
+   * {@link DocumentContext#equals(Object)} сравнивает только URI, поэтому при различении
+   * прежнего и пересозданного по тому же URI экземпляра требуется именно идентичность ссылок.
+   *
+   * @param first  первый документ.
+   * @param second второй документ.
+   * @return {@code true}, если передана одна и та же ссылка (или оба аргумента {@code null}).
+   */
+  static boolean sameDocument(@Nullable DocumentContext first, @Nullable DocumentContext second) {
+    return Equivalence.identity().equivalent(first, second);
+  }
+
+  /**
    * Извлекает дескрипторы экспортных методов и переменных из текущего дерева символов документа.
    *
-   * @param documentContext документ модуля.
+   * @param documentContext документ модуля; при {@code null} возвращается пустой список.
    * @return список дескрипторов членов типа.
    */
-  List<MemberDescriptor> extract(DocumentContext documentContext) {
+  List<MemberDescriptor> extract(@Nullable DocumentContext documentContext) {
+    if (documentContext == null) {
+      return List.of();
+    }
     var symbolTree = documentContext.getSymbolTreeNoLock();
     var methodMembers = symbolTree.getMethods().stream()
       .filter(MethodSymbol::isExport)

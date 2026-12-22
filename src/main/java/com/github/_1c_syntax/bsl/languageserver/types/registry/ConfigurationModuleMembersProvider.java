@@ -28,7 +28,6 @@ import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextCo
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentRemovedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
-import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.mdo.Form;
 import com.github._1c_syntax.bsl.mdo.MD;
@@ -43,8 +42,6 @@ import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -103,6 +100,12 @@ public class ConfigurationModuleMembersProvider {
   /** Типы общих модулей, для которых уже подключён источник платформенных членов. */
   private final Set<TypeRef> wiredCommonModulePlatformTypes = ConcurrentHashMap.newKeySet();
 
+  /**
+   * Состояние фоновой перепроверки со-источников по целевому URI: {@code TRUE} — требуется проход,
+   * {@code FALSE} — проход выполняется без новых запросов. Ограничивает конкуренцию одной задачей на URI.
+   */
+  private final Map<URI, Boolean> pendingRefreshes = new ConcurrentHashMap<>();
+
   private record SourceRegistration(DocumentContext documentContext, TypeRef ref) {
   }
 
@@ -144,7 +147,7 @@ public class ConfigurationModuleMembersProvider {
     var uri = event.getUri();
     var removedType = new @Nullable TypeRef[1];
     registeredByUri.computeIfPresent(uri, (URI key, SourceRegistration existing) -> {
-      if (serverContext.getDocumentNoLock(key) == existing.documentContext()) {
+      if (ModuleSymbolMemberExtractor.sameDocument(serverContext.getDocumentNoLock(key), existing.documentContext())) {
         return existing;
       }
       removeSourceFromType(key, existing.ref());
@@ -177,7 +180,8 @@ public class ConfigurationModuleMembersProvider {
       return false;
     }
     var registration = registeredByUri.get(documentContext.getUri());
-    if (registration == null || registration.documentContext() != documentContext) {
+    if (registration == null
+      || !ModuleSymbolMemberExtractor.sameDocument(registration.documentContext(), documentContext)) {
       return false;
     }
     var ref = registration.ref();
@@ -287,15 +291,14 @@ public class ConfigurationModuleMembersProvider {
    * @return тип-обёртка; {@link Optional#empty()}, если части имени не заполнены.
    */
   private Optional<TypeRef> registerWrapperType(ModuleType moduleType, MD mdObject) {
-    var fullName = mdObject.getMdoType().fullName();
-    var groupNameRu = fullName.getRu(); // "Справочник", "Документ", ...
+    var groupNameRu = mdObject.getMdoType().fullName().getRu(); // "Справочник", "Документ", ...
     var name = mdObject.getName();
     if (groupNameRu.isBlank() || name.isBlank()) {
       return Optional.empty();
     }
     var wrapperRu = groupNameRu + MODULE_TYPE_TO_WRAPPER_RU.get(moduleType);
     var ref = typeRegistry.registerConfigurationType(wrapperRu + "." + name);
-    var groupNameEn = fullName.getEn(); // "Catalog", "Document", ...
+    var groupNameEn = mdObject.getMdoType().fullName().getEn(); // "Catalog", "Document", ...
     if (!groupNameEn.isBlank()) {
       var wrapperEn = groupNameEn + MODULE_TYPE_TO_WRAPPER_EN.get(moduleType);
       if (!wrapperEn.equals(wrapperRu)) {
@@ -320,7 +323,11 @@ public class ConfigurationModuleMembersProvider {
     }
     var uri = documentContext.getUri();
     if (wiredSourcesByType.computeIfAbsent(ref, key -> ConcurrentHashMap.newKeySet()).add(uri)) {
-      typeRegistry.registerOwnMemberSource(ref, () -> collectModuleMembers(serverContext, uri, ref), FileType.BSL);
+      typeRegistry.registerOwnMemberSource(
+        ref,
+        () -> moduleSymbolMemberExtractor.extract(resolveRegisteredSource(serverContext, uri, ref)),
+        FileType.BSL
+      );
       LOGGER.debug("Registered module-as-member-source for {} -> {}", uri, ref.qualifiedName());
     } else {
       // Источник для пары (тип, URI) уже подключён в реестре — точечно сбрасываем memo членов
@@ -328,7 +335,10 @@ public class ConfigurationModuleMembersProvider {
       typeRegistry.invalidateMembers(ref);
     }
     if (membersMayHaveChanged) {
-      refreshSourcesAfterRegistration(serverContext, uri, ref);
+      refreshOtherSources(serverContext, uri, ref);
+    }
+    if (hasOtherSources(uri, ref) && documentContext.isSymbolTreeStale()) {
+      scheduleRefresh(serverContext, uri);
     }
   }
 
@@ -360,7 +370,7 @@ public class ConfigurationModuleMembersProvider {
     var supersededType = new @Nullable TypeRef[1];
     var accepted = new boolean[1];
     registeredByUri.compute(uri, (URI key, @Nullable SourceRegistration existing) -> {
-      if (serverContext.getDocumentNoLock(key) != documentContext) {
+      if (!ModuleSymbolMemberExtractor.sameDocument(serverContext.getDocumentNoLock(key), documentContext)) {
         return existing;
       }
       accepted[0] = true;
@@ -410,59 +420,51 @@ public class ConfigurationModuleMembersProvider {
    * @param ref           тип, члены которого могли измениться.
    */
   private void refreshOtherSources(ServerContext serverContext, URI changedUri, TypeRef ref) {
-    var others = otherSources(changedUri, ref);
-    if (!others.isEmpty()) {
-      scheduleRefresh(serverContext, ref, others);
-    }
-  }
-
-  /**
-   * Перепроверяет после регистрации документа источником деревья других источников того же
-   * типа (см. {@link #refreshOtherSources}) и дерево самого документа.
-   * <p>
-   * Своё дерево документ мог построить по прежним членам другого модуля, если тот
-   * зарегистрировал новые члены раньше: в его перепроверку этот документ не попал, ещё не
-   * будучи источником.
-   *
-   * @param serverContext контекст сервера, в котором живут документы типа.
-   * @param registeredUri URI зарегистрированного документа.
-   * @param ref           тип, членами которого стали члены документа.
-   */
-  private void refreshSourcesAfterRegistration(ServerContext serverContext, URI registeredUri, TypeRef ref) {
-    var others = otherSources(registeredUri, ref);
-    if (others.isEmpty()) {
-      return;
-    }
-    var sources = new ArrayList<>(others);
-    sources.add(registeredUri);
-    scheduleRefresh(serverContext, ref, sources);
-  }
-
-  private List<URI> otherSources(URI uri, TypeRef ref) {
     var sources = sourcesByType.get(ref);
     if (sources == null) {
-      return List.of();
+      return;
     }
-    return sources.stream().filter(source -> !source.equals(uri)).toList();
+    for (var source : sources) {
+      if (!source.equals(changedUri)) {
+        scheduleRefresh(serverContext, source);
+      }
+    }
   }
 
-  private void scheduleRefresh(ServerContext serverContext, TypeRef ref, List<URI> sources) {
+  private boolean hasOtherSources(URI uri, TypeRef ref) {
+    var sources = sourcesByType.get(ref);
+    return sources != null && sources.stream().anyMatch(source -> !source.equals(uri));
+  }
+
+  private void scheduleRefresh(ServerContext serverContext, URI targetUri) {
+    var startWorker = new boolean[1];
+    pendingRefreshes.compute(targetUri, (URI key, @Nullable Boolean current) -> {
+      startWorker[0] = current == null;
+      return Boolean.TRUE;
+    });
+    if (!startWorker[0]) {
+      return;
+    }
     try {
-      coSourceRefreshExecutor.execute(() -> refreshCoSources(serverContext, sources));
+      coSourceRefreshExecutor.execute(() -> drainRefresh(serverContext, targetUri));
     } catch (RejectedExecutionException e) {
-      LOGGER.debug("Skipping co-source symbol tree refresh for {}: executor rejected task", ref.qualifiedName(), e);
+      pendingRefreshes.remove(targetUri);
+      LOGGER.debug("Skipping co-source symbol tree refresh for {}: executor rejected task", targetUri, e);
     }
   }
 
-  private void refreshCoSources(ServerContext serverContext, List<URI> others) {
-    for (var other : others) {
+  private void drainRefresh(ServerContext serverContext, URI targetUri) {
+    while (pendingRefreshes.replace(targetUri, Boolean.TRUE, Boolean.FALSE)) {
       try {
-        var otherDocument = serverContext.getDocument(other);
-        if (otherDocument != null) {
-          serverContext.refreshSymbolTree(otherDocument);
+        var targetDocument = serverContext.getDocument(targetUri);
+        if (targetDocument != null) {
+          serverContext.refreshSymbolTree(targetDocument);
         }
       } catch (RuntimeException e) {
-        LOGGER.error("Failed to refresh symbol tree of co-source {}", other, e);
+        LOGGER.error("Failed to refresh symbol tree of co-source {}", targetUri, e);
+      }
+      if (pendingRefreshes.remove(targetUri, Boolean.FALSE)) {
+        return;
       }
     }
   }
@@ -492,7 +494,11 @@ public class ConfigurationModuleMembersProvider {
 
     var uri = documentContext.getUri();
     if (wiredSourcesByType.computeIfAbsent(ref, key -> ConcurrentHashMap.newKeySet()).add(uri)) {
-      typeRegistry.registerOwnMemberSource(ref, () -> collectModuleMembers(serverContext, uri, ref), FileType.BSL);
+      typeRegistry.registerOwnMemberSource(
+        ref,
+        () -> moduleSymbolMemberExtractor.extract(resolveRegisteredSource(serverContext, uri, ref)),
+        FileType.BSL
+      );
       if (wiredCommonModulePlatformTypes.add(ref)) {
         typeRegistry.registerOwnMemberSource(
           ref,
@@ -513,23 +519,22 @@ public class ConfigurationModuleMembersProvider {
   }
 
   /**
-   * Члены типа-обёртки из актуального документа модуля по его URI: экспортные методы
-   * и экспортные переменные. Возвращает пустой список, если документ удалён из рабочей
-   * области либо перепривязан к другому типу.
+   * Возвращает актуальный документ модуля по его URI, если он по-прежнему зарегистрирован
+   * источником членов {@code expectedRef} и остаётся действующим экземпляром в {@code serverContext}.
    */
-  private List<MemberDescriptor> collectModuleMembers(
+  private @Nullable DocumentContext resolveRegisteredSource(
     ServerContext serverContext,
     URI uri,
     TypeRef expectedRef
   ) {
     var registration = registeredByUri.get(uri);
     if (registration == null || !expectedRef.equals(registration.ref())) {
-      return List.of();
+      return null;
     }
     var documentContext = serverContext.getDocumentNoLock(uri);
-    if (documentContext != registration.documentContext()) {
-      return List.of();
+    if (!ModuleSymbolMemberExtractor.sameDocument(documentContext, registration.documentContext())) {
+      return null;
     }
-    return moduleSymbolMemberExtractor.extract(documentContext);
+    return documentContext;
   }
 }

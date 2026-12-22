@@ -588,7 +588,7 @@ public class DocumentContext implements Comparable<DocumentContext> {
    * @return {@code true}, если дерево построено и устарело.
    */
   @Locked("computeLock")
-  protected boolean isSymbolTreeStale() {
+  public boolean isSymbolTreeStale() {
     return symbolTree.get().getBasis() != SymbolTree.Basis.NONE && !isSymbolTreeUpToDate();
   }
 
