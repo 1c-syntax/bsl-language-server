@@ -97,6 +97,9 @@ final class ReturnedLocalFlow {
     if (cached != null || session.hasIndependentFacts(key)) {
       session.noteCellInput();
       session.noteCachedFlowRead();
+      if (cached != null && cached.incompleteCells()) {
+        inputs.noteIncompleteCellInput().run();
+      }
       return cached == null ? session.independentFacts(key) : cached;
     }
     var projection = plan(analyzer, document, layout, key, inputs);
