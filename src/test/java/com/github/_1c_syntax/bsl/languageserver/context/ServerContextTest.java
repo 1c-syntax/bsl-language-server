@@ -140,6 +140,33 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(context.getDocumentNoLock(uri)).isNull();
   }
 
+  @Test
+  void removalOfObservedDocumentThatWaitedForRemovedLockLeavesReplacement() throws Exception {
+    // given: удаление конкретного экземпляра документа встало ждать его блокировку.
+    initServerContext(PATH_TO_METADATA);
+    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
+    var removed = context.getDocumentNoLock(uri);
+    assertThat(removed).isNotNull();
+    var removedLock = (ReentrantReadWriteLock) context.getDocumentLock(uri);
+    Future<?> waitingRemoval;
+    DocumentContext replacement;
+    removedLock.writeLock().lock();
+    try {
+      waitingRemoval = workspaceExecutor.submit(() -> context.removeDocumentIfCurrent(removed));
+      await().atMost(Duration.ofSeconds(30)).until(removedLock::hasQueuedThreads);
+
+      // when: пока оно ждёт, документ удалён и заведён по тому же URI заново.
+      context.removeDocument(uri);
+      replacement = context.addDocument(uri);
+    } finally {
+      removedLock.writeLock().unlock();
+    }
+
+    // then: дождавшееся удаление не снимает новый экземпляр.
+    waitingRemoval.get(30, TimeUnit.SECONDS);
+    assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
+  }
+
   @Autowired
   private TypeService typeService;
 

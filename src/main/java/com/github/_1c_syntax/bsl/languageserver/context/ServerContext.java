@@ -541,6 +541,26 @@ public class ServerContext {
   }
 
   /**
+   * Удалить из контекста данный экземпляр документа, если он по-прежнему зарегистрирован
+   * по своему URI и не открыт в редакторе.
+   * <p>
+   * Проверка и удаление идут под действующей блокировкой документа на запись (как в
+   * {@link #removeDocument(URI)}). Если к этому моменту по тому же URI заведён другой экземпляр
+   * или данный экземпляр открыт, контекст не меняется.
+   *
+   * @param documentContext удаляемый экземпляр документа
+   */
+  public void removeDocumentIfCurrent(DocumentContext documentContext) {
+    var uri = documentContext.getUri();
+    runUnderDocumentWriteLock(uri, () -> {
+      if (documents.get(uri) != documentContext || isDocumentOpened(documentContext)) {
+        return;
+      }
+      removeDocument(uri);
+    });
+  }
+
+  /**
    * Удалить все документы из контекста.
    * <p>
    * Каждый документ удаляется через {@link #removeDocument(URI)} — это даёт
