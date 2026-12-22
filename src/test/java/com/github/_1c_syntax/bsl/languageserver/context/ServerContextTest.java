@@ -190,6 +190,28 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(documentLocks).doesNotContainKey(uri);
   }
 
+  @Test
+  void writerNestedInHeldLockOfRemovedDocumentKeepsThatLockMapped() {
+    // given: документ удалён, а поток взял блокировку его URI сам, снаружи писателя.
+    initServerContext(PATH_TO_METADATA);
+    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
+    var removed = context.getDocumentNoLock(uri);
+    assertThat(removed).isNotNull();
+    context.removeDocument(uri);
+    var held = context.getDocumentLock(uri);
+    held.writeLock().lock();
+    try {
+      // when: под ней он обращается к удалённому экземпляру.
+      context.tryClearDocument(removed);
+
+      // then: блокировка, которую он держит, остаётся действующей для URI — отпустить её
+      // можно, найдя по URI.
+      assertThat(context.getDocumentLock(uri)).isSameAs(held);
+    } finally {
+      held.writeLock().unlock();
+    }
+  }
+
   @Autowired
   private TypeService typeService;
 

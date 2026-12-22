@@ -631,7 +631,8 @@ public class ServerContext {
    * для URI заново. Такой поток отпускает снятую блокировку и берёт действующую.
    * <p>
    * Если после действия документа по URI нет, блокировка снимается с URI так же, как при удалении:
-   * её могли завести заново только ради этого действия.
+   * её могли завести заново только ради этого действия. Не снимается она, если поток держал её
+   * и до вызова: держатель отпустит её сам и может искать её для этого по URI.
    *
    * @param uri    URI документа.
    * @param action действие.
@@ -648,7 +649,7 @@ public class ServerContext {
           try {
             return action.get();
           } finally {
-            if (!documents.containsKey(uri)) {
+            if (!documents.containsKey(uri) && isHeldOnlyByThisCall(documentLock)) {
               documentLocks.remove(uri, documentLock);
             }
           }
@@ -671,6 +672,11 @@ public class ServerContext {
       action.run();
       return null;
     });
+  }
+
+  private static boolean isHeldOnlyByThisCall(ReadWriteLock documentLock) {
+    return documentLock instanceof ReentrantReadWriteLock reentrantLock
+      && reentrantLock.getWriteHoldCount() == 1;
   }
 
   /**
