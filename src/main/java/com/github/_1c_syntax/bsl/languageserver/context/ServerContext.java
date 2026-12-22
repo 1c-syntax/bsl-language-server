@@ -629,6 +629,9 @@ public class ServerContext {
    * Удаление документа снимает его блокировку с URI. Поток, который дождался её уже после
    * этого, держал бы блокировку, которую остальные писатели не видят: они берут новую, заведённую
    * для URI заново. Такой поток отпускает снятую блокировку и берёт действующую.
+   * <p>
+   * Если после действия документа по URI нет, блокировка снимается с URI так же, как при удалении:
+   * её могли завести заново только ради этого действия.
    *
    * @param uri    URI документа.
    * @param action действие.
@@ -642,7 +645,13 @@ public class ServerContext {
       writeLock.lock();
       try {
         if (documentLocks.get(uri) == documentLock) {
-          return action.get();
+          try {
+            return action.get();
+          } finally {
+            if (!documents.containsKey(uri)) {
+              documentLocks.remove(uri, documentLock);
+            }
+          }
         }
       } finally {
         writeLock.unlock();

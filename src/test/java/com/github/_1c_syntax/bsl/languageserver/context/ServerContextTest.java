@@ -45,6 +45,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.File;
 import java.io.IOException;
@@ -53,6 +55,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -165,6 +168,26 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     // then: дождавшееся удаление не снимает новый экземпляр.
     waitingRemoval.get(30, TimeUnit.SECONDS);
     assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
+  }
+
+  @Test
+  void writersOfAlreadyRemovedDocumentLeaveNoLockBehind() {
+    // given: документ удалён из контекста, а у писателей остался его экземпляр.
+    initServerContext(PATH_TO_METADATA);
+    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
+    var removed = context.getDocumentNoLock(uri);
+    assertThat(removed).isNotNull();
+    context.removeDocument(uri);
+
+    // when: запоздавшие писатели обращаются к удалённому экземпляру.
+    context.removeDocumentIfCurrent(removed);
+    context.refreshSymbolTree(removed);
+
+    // then: блокировка, взятая ради них, не остаётся в контексте.
+    ServerContext target = AopTestUtils.getUltimateTargetObject(context);
+    @SuppressWarnings("unchecked")
+    var documentLocks = (Map<URI, ?>) ReflectionTestUtils.getField(target, "documentLocks");
+    assertThat(documentLocks).doesNotContainKey(uri);
   }
 
   @Autowired

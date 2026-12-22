@@ -25,6 +25,7 @@ import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwa
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentState;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClearedEvent;
@@ -50,6 +51,7 @@ import org.springframework.core.task.TaskRejectedException;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -710,6 +712,40 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
       assertThat(pendingRefreshes).isEmpty();
     } finally {
       applicationContext.removeApplicationListener(editDuringRefresh);
+      ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
+    }
+  }
+
+  @Test
+  void deferredRefreshOfRemovedModuleLeavesNoLockBehind() throws Exception {
+    // given: правка основного модуля поставила в очередь перепроверку модуля расширения.
+    initServerContext(FIXTURE);
+    var main = document(MAIN_OBJECT_MODULE);
+    var extension = document(EXTENSION_OBJECT_MODULE);
+    var extensionUri = extension.getUri();
+    context.rebuildDocument(extension, extensionAssigningLateVariable(), 1);
+
+    var deferred = new CopyOnWriteArrayList<Runnable>();
+    ConfigurationModuleMembersProvider provider = AopTestUtils.getUltimateTargetObject(membersProvider);
+    var refreshExecutor = ReflectionTestUtils.getField(provider, "coSourceRefreshExecutor");
+    ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", deferringExecutor(deferred));
+    try {
+      var mainContent = Files.readString(FIXTURE.resolve(MAIN_OBJECT_MODULE));
+      context.rebuildDocument(main, "Перем " + LATE_VARIABLE + " Экспорт;\n" + mainContent, 1);
+      assertThat(deferred).isNotEmpty();
+
+      // when: модуль расширения удалён до того, как перепроверка дошла до него.
+      context.removeDocument(extensionUri);
+      while (!deferred.isEmpty()) {
+        deferred.removeFirst().run();
+      }
+
+      // then: перепроверка не оставляет в контексте блокировку удалённого документа.
+      ServerContext target = AopTestUtils.getUltimateTargetObject(context);
+      @SuppressWarnings("unchecked")
+      var documentLocks = (Map<URI, ?>) ReflectionTestUtils.getField(target, "documentLocks");
+      assertThat(documentLocks).doesNotContainKey(extensionUri);
+    } finally {
       ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
     }
   }
