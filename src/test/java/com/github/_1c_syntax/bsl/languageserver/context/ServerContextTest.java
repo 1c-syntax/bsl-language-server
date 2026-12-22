@@ -182,6 +182,9 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     // when: запоздавшие писатели обращаются к удалённому экземпляру.
     context.removeDocumentIfCurrent(removed);
     context.refreshSymbolTree(removed);
+    context.tryClearDocument(removed);
+    context.closeDocument(removed);
+    context.rebindDocument(removed);
 
     // then: блокировка, взятая ради них, не остаётся в контексте.
     ServerContext target = AopTestUtils.getUltimateTargetObject(context);
@@ -204,6 +207,9 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     // when: запоздавший писатель обращается к удалённому экземпляру.
     context.removeDocumentIfCurrent(removed);
     context.refreshSymbolTree(removed);
+    context.tryClearDocument(removed);
+    context.closeDocument(removed);
+    context.rebindDocument(removed);
 
     // then: полученная тем потоком блокировка остаётся действующей для URI.
     assertThat(context.getDocumentLock(uri)).isSameAs(obtained);

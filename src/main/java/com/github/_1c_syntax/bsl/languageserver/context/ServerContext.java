@@ -716,8 +716,7 @@ public class ServerContext {
    * @return {@code true}, если документ открыт в редакторе, {@code false} в противном случае
    */
   public boolean isDocumentOpened(DocumentContext documentContext) {
-    return documents.get(documentContext.getUri()) == documentContext
-      && openedDocuments.contains(documentContext);
+    return !isRetired(documentContext) && openedDocuments.contains(documentContext);
   }
 
   /**
@@ -741,7 +740,7 @@ public class ServerContext {
    *     контексту ещё ничего не известно.
    */
   public DocumentState getDocumentState(DocumentContext documentContext) {
-    if (documents.get(documentContext.getUri()) != documentContext) {
+    if (isRetired(documentContext)) {
       return DocumentState.WITHOUT_CONTENT;
     }
     return states.getOrDefault(documentContext, DocumentState.WITHOUT_CONTENT);
@@ -757,10 +756,7 @@ public class ServerContext {
    * @param documentContext документ, который необходимо перестроить.
    */
   public void rebuildDocument(DocumentContext documentContext) {
-    if (documents.get(documentContext.getUri()) != documentContext) {
-      return;
-    }
-    if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
+    if (isRetired(documentContext) || states.get(documentContext) == DocumentState.WITH_CONTENT) {
       return;
     }
 
@@ -806,7 +802,7 @@ public class ServerContext {
    *         {@code false}, если документ открыт в редакторе и очистка пропущена.
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
-    if (isDocumentOpened(documentContext)) {
+    if (isRetired(documentContext) || openedDocuments.contains(documentContext)) {
       return false;
     }
 
@@ -832,6 +828,9 @@ public class ServerContext {
    * @param documentContext документ, который необходимо закрыть.
    */
   public void closeDocument(DocumentContext documentContext) {
+    if (isRetired(documentContext)) {
+      return;
+    }
     var uri = documentContext.getUri();
     runUnderDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
@@ -970,6 +969,9 @@ public class ServerContext {
    *     документ уже снят с рабочей области или у него нет текста.
    */
   public boolean rebindDocument(DocumentContext documentContext) {
+    if (isRetired(documentContext)) {
+      return false;
+    }
     var uri = documentContext.getUri();
     return underDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
