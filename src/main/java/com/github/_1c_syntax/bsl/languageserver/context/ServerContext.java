@@ -739,8 +739,10 @@ public class ServerContext {
     }
 
     if (documentContext.rebuildFromFileSystem()) {
-      states.put(documentContext, DocumentState.WITH_CONTENT);
+      // Состояние выставляется после перестройки дерева: если она упадёт, следующее
+      // перечитывание не сочтёт документ готовым и попробует снова.
       rebuildSymbolTreeIfStale(documentContext);
+      states.put(documentContext, DocumentState.WITH_CONTENT);
     }
   }
 
@@ -981,8 +983,12 @@ public class ServerContext {
         documentContext.rebuildSymbolTree();
         return true;
       }
-      rebuildDocument(documentContext);
-      tryClearDocument(documentContext);
+      try {
+        rebuildDocument(documentContext);
+      } finally {
+        // Текст перечитан только ради перепроверки и освобождается, даже если она упала.
+        tryClearDocument(documentContext);
+      }
       return false;
     });
   }
