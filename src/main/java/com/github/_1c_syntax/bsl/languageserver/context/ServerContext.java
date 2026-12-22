@@ -72,6 +72,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 
 /**
  * Контекст сервера - центральное хранилище информации о рабочей области.
@@ -223,15 +224,11 @@ public class ServerContext {
     // подготовки её не знает.
     WorkspaceContextHolder.run(workspaceUri, () -> {
       for (var documentContext : List.copyOf(createdWhilePreparing)) {
-        var lock = getDocumentLock(documentContext.getUri());
-        lock.writeLock().lock();
-        try {
+        runUnderDocumentWriteLock(documentContext.getUri(), () -> {
           if (createdWhilePreparing.remove(documentContext)) {
             rebindDocument(documentContext);
           }
-        } finally {
-          lock.writeLock().unlock();
-        }
+        });
       }
     });
   }
@@ -333,18 +330,14 @@ public class ServerContext {
   private void populateSingleFile(File file, Runnable onFileTick) {
     onFileTick.run();
     var uri = Absolute.uri(file.toURI());
-    var lock = getDocumentLock(uri);
-    lock.writeLock().lock();
-    try {
-      if (documents.get(uri) == null) {
+    runUnderDocumentWriteLock(uri, () -> {
+      if (!documents.containsKey(uri)) {
         var documentContext = createDocumentContext(uri);
         rebuildDocument(documentContext);
         documentContext.freezeComputedData();
         tryClearDocument(documentContext);
       }
-    } finally {
-      lock.writeLock().unlock();
-    }
+    });
   }
 
   private static void runPopulationWorkers(int workerCount, Runnable drain, CompletableFuture<Void> outcome) {
@@ -515,36 +508,62 @@ public class ServerContext {
    * @return Контекст документа
    */
   public DocumentContext addDocument(URI uri) {
-    var lock = getDocumentLock(uri);
-    lock.writeLock().lock();
-    try {
+    return underDocumentWriteLock(uri, () -> {
       var documentContext = documents.get(uri);
-      if (documentContext == null) {
-        documentContext = createDocumentContext(uri);
-      }
-      return documentContext;
-    } finally {
-      lock.writeLock().unlock();
-    }
+      return documentContext != null ? documentContext : createDocumentContext(uri);
+    });
   }
 
   /**
    * Удалить документ из контекста.
    * <p>
    * URI должен быть уже нормализован.
+   * <p>
+   * Удаление идёт под блокировкой документа на запись: писатель, который уже работает с
+   * документом под ней, доработает с действующим экземпляром, а не запишет состояние в
+   * экземпляр, заведённый по тому же URI после удаления. Сама блокировка снимается с URI,
+   * пока удаление её держит, поэтому вызывающий поток не должен держать её на чтение.
    *
    * @param uri нормализованный URI документа
    */
   public void removeDocument(URI uri) {
-    var documentContext = documents.get(uri);
-    if (openedDocuments.contains(documentContext)) {
-      throw new IllegalStateException("Document %s is opened".formatted(uri));
-    }
+    runUnderDocumentWriteLock(uri, () -> {
+      var documentContext = documents.get(uri);
+      if (documentContext == null) {
+        return;
+      }
+      if (openedDocuments.contains(documentContext)) {
+        throw new IllegalStateException("Document %s is opened".formatted(uri));
+      }
 
-    removeDocumentMdoRefByUri(uri);
-    states.remove(documentContext);
-    documents.remove(uri);
-    documentLocks.remove(uri);
+      removeDocumentMdoRefByUri(uri);
+      states.remove(documentContext);
+      documents.remove(uri);
+      documentLocks.remove(uri);
+    });
+  }
+
+  /**
+   * Удалить из контекста данный экземпляр документа, если он по-прежнему зарегистрирован
+   * по своему URI и не открыт в редакторе.
+   * <p>
+   * Проверка и удаление идут под действующей блокировкой документа на запись (как в
+   * {@link #removeDocument(URI)}). Если к этому моменту по тому же URI заведён другой экземпляр
+   * или данный экземпляр открыт, контекст не меняется.
+   *
+   * @param documentContext удаляемый экземпляр документа
+   */
+  public void removeDocumentIfCurrent(DocumentContext documentContext) {
+    var uri = documentContext.getUri();
+    if (isRetired(documentContext)) {
+      return;
+    }
+    runUnderDocumentWriteLock(uri, () -> {
+      if (documents.get(uri) != documentContext || isDocumentOpened(documentContext)) {
+        return;
+      }
+      removeDocument(uri);
+    });
   }
 
   /**
@@ -611,6 +630,60 @@ public class ServerContext {
   }
 
   /**
+   * Выполнить действие под блокировкой документа на запись — той, что действует для URI.
+   * <p>
+   * Удаление документа снимает его блокировку с URI. Поток, который дождался её уже после
+   * этого, держал бы блокировку, которую остальные писатели не видят: они берут новую, заведённую
+   * для URI заново. Такой поток отпускает снятую блокировку и берёт действующую.
+   *
+   * @param uri    URI документа.
+   * @param action действие.
+   * @param <T>    тип результата действия.
+   * @return результат действия.
+   */
+  private <T> T underDocumentWriteLock(URI uri, Supplier<T> action) {
+    while (true) {
+      var documentLock = getDocumentLock(uri);
+      var writeLock = documentLock.writeLock();
+      writeLock.lock();
+      try {
+        if (documentLocks.get(uri) == documentLock) {
+          return action.get();
+        }
+      } finally {
+        writeLock.unlock();
+      }
+    }
+  }
+
+  /**
+   * Выполнить действие под блокировкой документа на запись — той, что действует для URI
+   * (см. {@link #underDocumentWriteLock(URI, Supplier)}).
+   *
+   * @param uri    URI документа.
+   * @param action действие.
+   */
+  private void runUnderDocumentWriteLock(URI uri, Runnable action) {
+    underDocumentWriteLock(uri, () -> {
+      action.run();
+      return null;
+    });
+  }
+
+  /**
+   * Снят ли экземпляр документа с URI. Проверка без блокировки: снятый экземпляр обратно не
+   * возвращается, поэтому писатель, которому нужен только он, может уйти, не заводя блокировку
+   * для URI, — иначе после удаления документа она осталась бы в контексте. Ответ «не снят»
+   * писатель перепроверяет под блокировкой.
+   *
+   * @param documentContext экземпляр документа.
+   * @return {@code true}, если по URI документа зарегистрирован не он.
+   */
+  private boolean isRetired(DocumentContext documentContext) {
+    return documents.get(documentContext.getUri()) != documentContext;
+  }
+
+  /**
    * Помечает документ как открытый и перестраивает его содержимое
    * <p>
    * Документы, помеченные как открытые, не будут удаляться из контекста сервера при вызове {@link #removeDocument(URI)},
@@ -643,7 +716,7 @@ public class ServerContext {
    * @return {@code true}, если документ открыт в редакторе, {@code false} в противном случае
    */
   public boolean isDocumentOpened(DocumentContext documentContext) {
-    return openedDocuments.contains(documentContext);
+    return !isRetired(documentContext) && openedDocuments.contains(documentContext);
   }
 
   /**
@@ -667,6 +740,9 @@ public class ServerContext {
    *     контексту ещё ничего не известно.
    */
   public DocumentState getDocumentState(DocumentContext documentContext) {
+    if (isRetired(documentContext)) {
+      return DocumentState.WITHOUT_CONTENT;
+    }
     return states.getOrDefault(documentContext, DocumentState.WITHOUT_CONTENT);
   }
 
@@ -680,17 +756,22 @@ public class ServerContext {
    * @param documentContext документ, который необходимо перестроить.
    */
   public void rebuildDocument(DocumentContext documentContext) {
-    if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
+    if (isRetired(documentContext) || states.get(documentContext) == DocumentState.WITH_CONTENT) {
       return;
     }
 
     if (documentContext.rebuildFromFileSystem()) {
+      // Состояние выставляется после перестройки дерева: если она упадёт, следующее
+      // перечитывание не сочтёт документ готовым и попробует снова.
+      rebuildSymbolTreeIfStale(documentContext);
       states.put(documentContext, DocumentState.WITH_CONTENT);
     }
   }
 
   /**
    * Перестроить документ, используя новое содержимое.
+   * <p>
+   * Если текст прежний, а дерево символов устарело, оно строится заново по тому же тексту.
    *
    * @param documentContext документ, который необходимо перестроить.
    * @param content         новое содержимое документа.
@@ -699,6 +780,14 @@ public class ServerContext {
   public void rebuildDocument(DocumentContext documentContext, String content, Integer version) {
     documentContext.rebuild(content, version);
     states.put(documentContext, DocumentState.WITH_CONTENT);
+    rebuildSymbolTreeIfStale(documentContext);
+  }
+
+  private static void rebuildSymbolTreeIfStale(DocumentContext documentContext) {
+    // После правки текста дерево построено разбором заново и устареть не успело.
+    if (!documentContext.isContentChangedOnLastRebuild() && documentContext.isSymbolTreeStale()) {
+      documentContext.rebuildSymbolTree();
+    }
   }
 
   /**
@@ -713,24 +802,21 @@ public class ServerContext {
    *         {@code false}, если документ открыт в редакторе и очистка пропущена.
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
-    if (openedDocuments.contains(documentContext)) {
+    if (isRetired(documentContext) || openedDocuments.contains(documentContext)) {
       return false;
     }
 
-    var lock = getDocumentLock(documentContext.getUri()).writeLock();
-    lock.lock();
-    try {
-      // Документ могли открыть, пока очистка дожидалась активных читателей.
-      if (openedDocuments.contains(documentContext)) {
+    var uri = documentContext.getUri();
+    return underDocumentWriteLock(uri, () -> {
+      // Документ могли снять или открыть, пока очистка дожидалась активных читателей.
+      if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
         return false;
       }
 
       states.put(documentContext, DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();
       return true;
-    } finally {
-      lock.unlock();
-    }
+    });
   }
 
 
@@ -742,15 +828,18 @@ public class ServerContext {
    * @param documentContext документ, который необходимо закрыть.
    */
   public void closeDocument(DocumentContext documentContext) {
-    var lock = getDocumentLock(documentContext.getUri()).writeLock();
-    lock.lock();
-    try {
+    if (isRetired(documentContext)) {
+      return;
+    }
+    var uri = documentContext.getUri();
+    runUnderDocumentWriteLock(uri, () -> {
+      if (documents.get(uri) != documentContext) {
+        return;
+      }
       openedDocuments.remove(documentContext);
       states.put(documentContext, DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();
-    } finally {
-      lock.unlock();
-    }
+    });
   }
 
   /**
@@ -880,10 +969,11 @@ public class ServerContext {
    *     документ уже снят с рабочей области или у него нет текста.
    */
   public boolean rebindDocument(DocumentContext documentContext) {
+    if (isRetired(documentContext)) {
+      return false;
+    }
     var uri = documentContext.getUri();
-    var lock = getDocumentLock(uri);
-    lock.writeLock().lock();
-    try {
+    return underDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
         return false;
       }
@@ -891,9 +981,52 @@ public class ServerContext {
       var rebuilt = documentContext.rebindToConfiguration();
       addMdoRefByUri(uri, documentContext);
       return rebuilt;
-    } finally {
-      lock.writeLock().unlock();
+    });
+  }
+
+  /**
+   * Построить дерево символов документа заново, если оно устарело без правки его текста:
+   * классификаторы отвечают о методах и голых присваиваниях документа иначе, чем при
+   * построении дерева ({@link DocumentContext#isSymbolTreeStale()}).
+   * <p>
+   * У документа с текстом дерево строится по уже разобранному тексту. Документ, текст
+   * которого освобождён, перечитывается из файла — разбор сам построит устаревшее дерево
+   * заново — и освобождается снова. Дерево, которое ещё не строилось, не трогается.
+   * <p>
+   * Берёт блокировку документа на запись, поэтому вызывающий поток не должен держать
+   * блокировку какого-либо документа. События о перестроенном дереве публикуются, пока она
+   * держится: их слушатели читают дерево разбора, а освободить документ другой писатель
+   * может только под этой же блокировкой.
+   *
+   * @param documentContext документ.
+   * @return {@code true}, если дерево построено заново по уже разобранному тексту;
+   *     {@code false}, если оно годно, документ снят с рабочей области или перечитан из
+   *     файла — о перечитанном оповещает сам разбор.
+   */
+  public boolean refreshSymbolTree(DocumentContext documentContext) {
+    var uri = documentContext.getUri();
+    if (isRetired(documentContext)) {
+      return false;
     }
+    return underDocumentWriteLock(uri, () -> {
+      if (documents.get(uri) != documentContext) {
+        return false;
+      }
+      if (!documentContext.isSymbolTreeStale()) {
+        return false;
+      }
+      if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
+        documentContext.rebuildSymbolTree();
+        return true;
+      }
+      try {
+        rebuildDocument(documentContext);
+      } finally {
+        // Текст перечитан только ради перепроверки и освобождается, даже если она упала.
+        tryClearDocument(documentContext);
+      }
+      return false;
+    });
   }
 
   private boolean isPreparing() {

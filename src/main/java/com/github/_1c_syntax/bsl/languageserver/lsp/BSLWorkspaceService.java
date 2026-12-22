@@ -262,7 +262,7 @@ public class BSLWorkspaceService implements WorkspaceService {
       return;
     }
 
-    removeDocument(context, uri, documentContext);
+    removeDocument(context, documentContext);
   }
 
   /**
@@ -286,7 +286,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     for (var documentUri : deletedUris) {
       var documentContext = context.getDocument(documentUri);
       if (documentContext != null) {
-        removeDocument(context, documentUri, documentContext);
+        removeDocument(context, documentContext);
       }
     }
   }
@@ -298,16 +298,15 @@ public class BSLWorkspaceService implements WorkspaceService {
    * его показывать и слать по нему запросы, и файл ещё может появиться снова (переключение
    * ветки, атомарная запись). Поэтому открытый документ остаётся в контексте, как и при
    * событиях создания и изменения файла.
+   * <p>
+   * Удаляется именно этот экземпляр: если по тому же URI тем временем заведён новый документ
+   * (файл создан заново), он остаётся.
    *
    * @param context         контекст сервера
-   * @param uri             URI документа
    * @param documentContext контекст документа
    */
-  private static void removeDocument(ServerContext context, URI uri, DocumentContext documentContext) {
-    if (context.isDocumentOpened(documentContext)) {
-      return;
-    }
-    context.removeDocument(uri);
+  private static void removeDocument(ServerContext context, DocumentContext documentContext) {
+    context.removeDocumentIfCurrent(documentContext);
   }
 
   /**
@@ -341,7 +340,7 @@ public class BSLWorkspaceService implements WorkspaceService {
   private static void rebuildOrRemove(ServerContext context, URI uri, DocumentContext documentContext) {
     rebuildAndClearUnderLock(context, documentContext);
     if (isGone(toFile(uri))) {
-      removeDocument(context, uri, documentContext);
+      removeDocument(context, documentContext);
     }
   }
 
