@@ -112,7 +112,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
         try {
           replacementHeld.countDown();
           releaseReplacement.await();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
           Thread.currentThread().interrupt();
         } finally {
           replacementLock.writeLock().unlock();
@@ -127,7 +127,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
       // then: ждавшее удаление не трогает новый документ, пока его блокировку держат.
       try {
         waitingRemoval.get(2, TimeUnit.SECONDS);
-      } catch (TimeoutException e) {
+      } catch (TimeoutException _) {
         // удаление ждёт действующую блокировку
       }
       assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);

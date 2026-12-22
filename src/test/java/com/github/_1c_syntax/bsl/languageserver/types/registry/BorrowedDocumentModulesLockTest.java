@@ -28,6 +28,7 @@ import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClearedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentRemovedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
@@ -42,6 +43,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.event.SmartApplicationListener;
+import org.springframework.core.Ordered;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.test.util.AopTestUtils;
@@ -57,6 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -226,7 +230,7 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
     var extensionContent = extensionAssigningLateVariable();
     var events = new CopyOnWriteArrayList<ApplicationEvent>();
 
-    try (var recording = recordEvents(extension, events)) {
+    try (var _ = recordEvents(extension, events)) {
       // when: перестроение модуля основной конфигурации закончилось, а модуль расширения после
       // этого никто не перечитывает — в редакторе правили только основной модуль.
       buildExtensionWhileMainModuleRebuildsDeclaringLateVariable(main, extension, extensionContent);
@@ -264,7 +268,7 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
 
     var events = new CopyOnWriteArrayList<ApplicationEvent>();
 
-    try (var recording = recordEvents(extension, events)) {
+    try (var _ = recordEvents(extension, events)) {
       // when: в модуле основной конфигурации объявили экспортную переменную, а файл модуля
       // расширения никто не открывал.
       var mainContent = "Перем " + LATE_VARIABLE + " Экспорт;\n"
@@ -327,7 +331,7 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
         });
         try {
           replacement.get(2, TimeUnit.SECONDS);
-        } catch (TimeoutException e) {
+        } catch (TimeoutException _) {
           // удаление дожидается перепроверки
         }
       } finally {
@@ -444,6 +448,87 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
         .contains(LATE_VARIABLE);
     } finally {
       ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
+    }
+  }
+
+  @Test
+  void delayedRemovalEventAfterReplacementRegisteredPreservesReplacement() throws Exception {
+    // given: модуль расширения удалён, заведён заново по тому же URI и уже разобран.
+    initServerContext(FIXTURE);
+    var extension = document(EXTENSION_OBJECT_MODULE);
+    var extensionUri = extension.getUri();
+    var objectType = typeRegistry.resolve("ДокументОбъект.Документ1", FileType.BSL).orElseThrow();
+
+    context.removeDocument(extensionUri);
+    var fresh = context.addDocument(extensionUri);
+    var freshContent = Files.readString(FIXTURE.resolve(EXTENSION_OBJECT_MODULE))
+      + "\nПроцедура Расш1_ПослеВозврата() Экспорт\nКонецПроцедуры\n";
+    context.rebuildDocument(fresh, freshContent, 1);
+
+    // when: приходит запоздавшее событие удаления прежнего экземпляра по тому же URI.
+    applicationContext.publishEvent(new ServerContextDocumentRemovedEvent(context, extensionUri));
+
+    // then: регистрация живой замены и её члены не затронуты.
+    assertThat(globalScopeProvider.moduleTypeRefByUri(extensionUri)).contains(objectType);
+    assertThat(typeRegistry.getMembers(objectType, FileType.BSL))
+      .extracting(MemberDescriptor::name)
+      .contains("Расш1_Кэш", "Расш1_ПослеВозврата");
+  }
+
+  @Test
+  void removalEventAfterAddDocumentBeforeReplacementRebuildClearsRemovedRegistration() throws Exception {
+    // given: при публикации события удаления по тому же URI успевает выполниться addDocument
+    // без разбора — ещё до того, как провайдер обработает удаление старого экземпляра.
+    initServerContext(FIXTURE);
+    var extension = document(EXTENSION_OBJECT_MODULE);
+    var extensionUri = extension.getUri();
+    var objectType = typeRegistry.resolve("ДокументОбъект.Документ1", FileType.BSL).orElseThrow();
+    var freshRef = new AtomicReference<DocumentContext>();
+    SmartApplicationListener addBeforeCleanup = new SmartApplicationListener() {
+      @Override
+      public boolean supportsEventType(Class<? extends ApplicationEvent> eventType) {
+        return ServerContextDocumentRemovedEvent.class.isAssignableFrom(eventType);
+      }
+
+      @Override
+      public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+      }
+
+      @Override
+      public void onApplicationEvent(ApplicationEvent event) {
+        var removed = (ServerContextDocumentRemovedEvent) event;
+        if (removed.getUri().equals(extensionUri)) {
+          freshRef.compareAndSet(null, context.addDocument(extensionUri));
+        }
+      }
+    };
+    applicationContext.addApplicationListener(addBeforeCleanup);
+    try {
+      // when: прежний документ удалён, а новый уже создан через addDocument, но ещё не разобран.
+      context.removeDocument(extensionUri);
+
+      // then: устаревшая регистрация удалённого экземпляра очищена, несмотря на наличие fresh.
+      var fresh = freshRef.get();
+      assertThat(fresh).isNotNull().isNotSameAs(extension);
+      assertThat(context.getDocumentNoLock(extensionUri)).isSameAs(fresh);
+      assertThat(globalScopeProvider.moduleTypeRefByUri(extensionUri)).isEmpty();
+      assertThat(typeRegistry.getMembers(objectType, FileType.BSL))
+        .extracting(MemberDescriptor::name)
+        .doesNotContain("Расш1_Кэш", "Расш1_Заполнить");
+
+      // when: новый экземпляр разбирается.
+      var freshContent = Files.readString(FIXTURE.resolve(EXTENSION_OBJECT_MODULE))
+        + "\nПроцедура Расш1_ПослеВозврата() Экспорт\nКонецПроцедуры\n";
+      context.rebuildDocument(fresh, freshContent, 1);
+
+      // then: члены нового экземпляра зарегистрированы штатно.
+      assertThat(globalScopeProvider.moduleTypeRefByUri(extensionUri)).contains(objectType);
+      assertThat(typeRegistry.getMembers(objectType, FileType.BSL))
+        .extracting(MemberDescriptor::name)
+        .contains("Расш1_Кэш", "Расш1_ПослеВозврата");
+    } finally {
+      applicationContext.removeApplicationListener(addBeforeCleanup);
     }
   }
 
