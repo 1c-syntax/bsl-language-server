@@ -529,6 +529,9 @@ public class ServerContext {
   public void removeDocument(URI uri) {
     runUnderDocumentWriteLock(uri, () -> {
       var documentContext = documents.get(uri);
+      if (documentContext == null) {
+        return;
+      }
       if (openedDocuments.contains(documentContext)) {
         throw new IllegalStateException("Document %s is opened".formatted(uri));
       }
@@ -712,7 +715,8 @@ public class ServerContext {
    * @return {@code true}, если документ открыт в редакторе, {@code false} в противном случае
    */
   public boolean isDocumentOpened(DocumentContext documentContext) {
-    return openedDocuments.contains(documentContext);
+    return documents.get(documentContext.getUri()) == documentContext
+      && openedDocuments.contains(documentContext);
   }
 
   /**
@@ -736,6 +740,9 @@ public class ServerContext {
    *     контексту ещё ничего не известно.
    */
   public DocumentState getDocumentState(DocumentContext documentContext) {
+    if (documents.get(documentContext.getUri()) != documentContext) {
+      return DocumentState.WITHOUT_CONTENT;
+    }
     return states.getOrDefault(documentContext, DocumentState.WITHOUT_CONTENT);
   }
 
@@ -749,6 +756,9 @@ public class ServerContext {
    * @param documentContext документ, который необходимо перестроить.
    */
   public void rebuildDocument(DocumentContext documentContext) {
+    if (documents.get(documentContext.getUri()) != documentContext) {
+      return;
+    }
     if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
       return;
     }
@@ -795,13 +805,14 @@ public class ServerContext {
    *         {@code false}, если документ открыт в редакторе и очистка пропущена.
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
-    if (openedDocuments.contains(documentContext)) {
+    if (isDocumentOpened(documentContext)) {
       return false;
     }
 
-    return underDocumentWriteLock(documentContext.getUri(), () -> {
-      // Документ могли открыть, пока очистка дожидалась активных читателей.
-      if (openedDocuments.contains(documentContext)) {
+    var uri = documentContext.getUri();
+    return underDocumentWriteLock(uri, () -> {
+      // Документ могли снять или открыть, пока очистка дожидалась активных читателей.
+      if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
         return false;
       }
 
@@ -820,7 +831,11 @@ public class ServerContext {
    * @param documentContext документ, который необходимо закрыть.
    */
   public void closeDocument(DocumentContext documentContext) {
-    runUnderDocumentWriteLock(documentContext.getUri(), () -> {
+    var uri = documentContext.getUri();
+    runUnderDocumentWriteLock(uri, () -> {
+      if (documents.get(uri) != documentContext) {
+        return;
+      }
       openedDocuments.remove(documentContext);
       states.put(documentContext, DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();

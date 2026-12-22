@@ -159,6 +159,7 @@ public class ConfigurationModuleMembersProvider {
     if (removedRef == null) {
       return;
     }
+    restoreRemainingSourceIfNeeded(serverContext, removedRef);
     typeRegistry.invalidateMembers(removedRef);
     if (wiredCommonModulePlatformTypes.contains(removedRef)) {
       typeRegistry.invalidateMembers(TypeRegistry.GLOBAL_CONTEXT);
@@ -388,7 +389,11 @@ public class ConfigurationModuleMembersProvider {
     });
     var previousRef = supersededType[0];
     if (previousRef != null) {
+      restoreRemainingSourceIfNeeded(serverContext, previousRef);
       typeRegistry.invalidateMembers(previousRef);
+      if (wiredCommonModulePlatformTypes.contains(previousRef)) {
+        typeRegistry.invalidateMembers(TypeRegistry.GLOBAL_CONTEXT);
+      }
       refreshOtherSources(serverContext, uri, previousRef);
     }
     return accepted[0];
@@ -399,6 +404,52 @@ public class ConfigurationModuleMembersProvider {
       set.remove(uri);
       return set.isEmpty() ? null : set;
     });
+  }
+
+  private void restoreRemainingSourceIfNeeded(ServerContext serverContext, TypeRef ref) {
+    var remaining = sourcesByType.get(ref);
+    if (remaining == null) {
+      return;
+    }
+    var needModuleTypeUri = globalScopeProvider.uriByModuleTypeRef(ref).isEmpty();
+    var isCommonModule = wiredCommonModulePlatformTypes.contains(ref);
+    if (!needModuleTypeUri && !isCommonModule) {
+      return;
+    }
+    for (var candidate : remaining) {
+      if (tryRestoreFromCandidate(serverContext, candidate, ref, isCommonModule)) {
+        return;
+      }
+    }
+  }
+
+  private boolean tryRestoreFromCandidate(
+    ServerContext serverContext,
+    URI candidate,
+    TypeRef ref,
+    boolean isCommonModule
+  ) {
+    var restoredDocument = new @Nullable DocumentContext[1];
+    registeredByUri.computeIfPresent(candidate, (URI candidateUri, SourceRegistration registration) -> {
+      if (!ref.equals(registration.ref())
+        || !ModuleSymbolMemberExtractor.sameDocument(
+          serverContext.getDocumentNoLock(candidateUri), registration.documentContext())) {
+        return registration;
+      }
+      if (globalScopeProvider.uriByModuleTypeRef(ref).isEmpty()) {
+        globalScopeProvider.indexModuleType(candidateUri, ref);
+      }
+      restoredDocument[0] = registration.documentContext();
+      return registration;
+    });
+    var documentContext = restoredDocument[0];
+    if (documentContext == null) {
+      return false;
+    }
+    if (isCommonModule) {
+      moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, documentContext);
+    }
+    return true;
   }
 
   /**
@@ -491,8 +542,7 @@ public class ConfigurationModuleMembersProvider {
     // общий модуль — глобальное свойство (value-type = тип модуля,
     // sourceSymbol = ModuleSymbol для навигации/раскраски). Помечаем на каждом
     // изменении — символ освежается из актуального SymbolTree.
-    typeRegistry.registerGlobalPropertyType(ref, FileType.BSL,
-      documentContext.getSymbolTree().getModule());
+    moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, documentContext);
 
     var uri = documentContext.getUri();
     if (wiredSourcesByType.computeIfAbsent(ref, key -> ConcurrentHashMap.newKeySet()).add(uri)) {

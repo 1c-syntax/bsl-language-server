@@ -750,6 +750,26 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
     }
   }
 
+  @Test
+  void removingLastIndexedExtensionCoSourceRestoresModuleTypeUriToMainModule() throws Exception {
+    // given: модуль менеджера расширения перестроен последним и стал текущим URI типа в GlobalScopeProvider.
+    initServerContext(FIXTURE);
+    var main = document(MAIN_MANAGER_MODULE);
+    var extension = document(EXTENSION_MANAGER_MODULE);
+    var extensionUri = extension.getUri();
+    var managerType = typeRegistry.resolve("ДокументМенеджер.Документ1", FileType.BSL).orElseThrow();
+    var extensionContent = Files.readString(FIXTURE.resolve(EXTENSION_MANAGER_MODULE)) + "\n";
+    context.rebuildDocument(extension, extensionContent, 1);
+    assertThat(globalScopeProvider.uriByModuleTypeRef(managerType)).contains(extensionUri);
+
+    // when: модуль расширения удалён из рабочей области (дерево основного модуля не устарело).
+    context.removeDocument(extensionUri);
+
+    // then: обратная ссылка типа сразу восстановлена на оставшийся основной модуль.
+    assertThat(globalScopeProvider.moduleTypeRefByUri(extensionUri)).isEmpty();
+    assertThat(globalScopeProvider.uriByModuleTypeRef(managerType)).contains(main.getUri());
+  }
+
   private static String extensionAssigningLateVariable() throws Exception {
     return Files.readString(FIXTURE.resolve(EXTENSION_OBJECT_MODULE))
       + "\nПроцедура Расш1_Сбросить()\n\t" + LATE_VARIABLE + " = Неопределено;\nКонецПроцедуры\n";

@@ -212,6 +212,45 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     }
   }
 
+  @Test
+  void retiredDocumentOperationsDoNotLeakStateOrCorruptReplacement() {
+    // given: документ удалён из контекста, а у запоздавшего вызывающего остался прежний экземпляр.
+    initServerContext(PATH_TO_METADATA);
+    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
+    var removed = context.getDocumentNoLock(uri);
+    assertThat(removed).isNotNull();
+    context.removeDocument(uri);
+
+    // when/then: повторное удаление идемпотентно, а очистка снятого экземпляра не возвращает его в states.
+    context.removeDocument(uri);
+    assertThat(context.tryClearDocument(removed)).isFalse();
+    ServerContext target = AopTestUtils.getUltimateTargetObject(context);
+    @SuppressWarnings("unchecked")
+    var states = (Map<DocumentContext, DocumentState>) ReflectionTestUtils.getField(target, "states");
+    assertThat(states).doesNotContainKey(removed);
+
+    // when/then: по тому же URI заведён новый экземпляр без текста — перечитывание старого игнорируется.
+    var replacement = context.addDocument(uri);
+    assertThat(replacement).isNotSameAs(removed);
+    context.rebuildDocument(removed);
+    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITHOUT_CONTENT);
+
+    // when/then: новый экземпляр разобран — очистка старого не сбрасывает состояние замены.
+    context.rebuildDocument(replacement);
+    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
+    assertThat(context.getDocumentState(removed)).isEqualTo(DocumentState.WITHOUT_CONTENT);
+    assertThat(context.tryClearDocument(removed)).isFalse();
+    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
+
+    // when/then: новый экземпляр открыт — закрытие старого не снимает флаг открытия и текст замены.
+    context.openDocument(replacement, replacement.getContent(), 1);
+    assertThat(context.isDocumentOpened(replacement)).isTrue();
+    assertThat(context.isDocumentOpened(removed)).isFalse();
+    context.closeDocument(removed);
+    assertThat(context.isDocumentOpened(replacement)).isTrue();
+    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
+  }
+
   @Autowired
   private TypeService typeService;
 

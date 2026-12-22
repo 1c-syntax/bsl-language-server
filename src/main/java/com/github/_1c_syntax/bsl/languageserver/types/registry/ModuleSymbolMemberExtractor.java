@@ -78,6 +78,18 @@ class ModuleSymbolMemberExtractor {
   }
 
   /**
+   * Регистрирует тип общего модуля глобальным свойством с символом модуля из текущего дерева
+   * документа без ожидания его перестроения ({@link DocumentContext#getSymbolTreeNoLock()}).
+   *
+   * @param typeRegistry    реестр типов рабочей области.
+   * @param ref             тип общего модуля.
+   * @param documentContext документ общего модуля.
+   */
+  void registerGlobalProperty(TypeRegistry typeRegistry, TypeRef ref, DocumentContext documentContext) {
+    typeRegistry.registerGlobalPropertyType(ref, FileType.BSL, documentContext.getSymbolTreeNoLock().getModule());
+  }
+
+  /**
    * Извлекает дескрипторы экспортных методов и переменных из текущего дерева символов документа.
    *
    * @param documentContext документ модуля; при {@code null} возвращается пустой список.
