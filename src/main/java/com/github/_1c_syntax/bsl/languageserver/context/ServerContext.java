@@ -544,20 +544,21 @@ public class ServerContext {
   }
 
   /**
-   * Удалить документ из контекста, если он зарегистрирован по URI и не открыт в редакторе.
+   * Удалить данный экземпляр документа из контекста, если он зарегистрирован по своему URI
+   * и не открыт в редакторе.
    * <p>
    * Проверка и удаление выполняются атомарно под действующей блокировкой документа на запись
-   * (как в {@link #removeDocument(URI)}).
+   * (см. {@link #removeDocument(URI)}).
    *
-   * @param uri нормализованный URI документа
+   * @param documentContext удаляемый экземпляр документа
    */
-  public void removeDocumentIfClosed(URI uri) {
-    if (!documents.containsKey(uri)) {
+  public void removeDocumentIfClosed(DocumentContext documentContext) {
+    var uri = documentContext.getUri();
+    if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
       return;
     }
     runUnderDocumentWriteLock(uri, () -> {
-      var documentContext = documents.get(uri);
-      if (documentContext == null || openedDocuments.contains(documentContext)) {
+      if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
         return;
       }
       removeDocument(uri);
@@ -655,13 +656,16 @@ public class ServerContext {
   }
 
   /**
-   * Выполнить действие под блокировкой документа на запись — той, что действует для URI
-   * (см. {@link #underDocumentWriteLock(URI, Supplier)}).
+   * Выполнить действие под действующей блокировкой документа на запись для указанного URI.
+   * <p>
+   * В отличие от разового получения блокировки через {@link #getDocumentLock(URI)}, гарантирует
+   * захват актуальной блокировки URI, даже если прежняя была снята параллельным удалением
+   * документа во время ожидания.
    *
-   * @param uri    URI документа.
-   * @param action действие.
+   * @param uri    нормализованный URI документа
+   * @param action действие, выполняемое под блокировкой записи
    */
-  private void runUnderDocumentWriteLock(URI uri, Runnable action) {
+  public void runUnderDocumentWriteLock(URI uri, Runnable action) {
     underDocumentWriteLock(uri, () -> {
       action.run();
       return null;
@@ -738,7 +742,8 @@ public class ServerContext {
    * @param documentContext документ, который необходимо перестроить.
    */
   public void rebuildDocument(DocumentContext documentContext) {
-    if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
+    if (documents.get(documentContext.getUri()) != documentContext
+      || states.get(documentContext) == DocumentState.WITH_CONTENT) {
       return;
     }
 
@@ -784,13 +789,14 @@ public class ServerContext {
    *         {@code false}, если документ открыт в редакторе и очистка пропущена.
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
-    if (openedDocuments.contains(documentContext)) {
+    var uri = documentContext.getUri();
+    if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
       return false;
     }
 
-    return underDocumentWriteLock(documentContext.getUri(), () -> {
-      // Документ могли открыть, пока очистка дожидалась активных читателей.
-      if (openedDocuments.contains(documentContext)) {
+    return underDocumentWriteLock(uri, () -> {
+      // Документ могли снять или открыть, пока очистка дожидалась активных читателей.
+      if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
         return false;
       }
 
@@ -809,7 +815,14 @@ public class ServerContext {
    * @param documentContext документ, который необходимо закрыть.
    */
   public void closeDocument(DocumentContext documentContext) {
-    runUnderDocumentWriteLock(documentContext.getUri(), () -> {
+    var uri = documentContext.getUri();
+    if (documents.get(uri) != documentContext) {
+      return;
+    }
+    runUnderDocumentWriteLock(uri, () -> {
+      if (documents.get(uri) != documentContext) {
+        return;
+      }
       openedDocuments.remove(documentContext);
       states.put(documentContext, DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();
@@ -944,6 +957,9 @@ public class ServerContext {
    */
   public boolean rebindDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
+    if (documents.get(uri) != documentContext) {
+      return false;
+    }
     return underDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
         return false;
