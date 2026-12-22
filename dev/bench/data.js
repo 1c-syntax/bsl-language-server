@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797933390521,
+  "lastUpdate": 1797934334584,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48639,6 +48639,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 7.069329088313956",
             "extra": "mean: 117.87764851252238 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b3923bc1fad246b93315b8dd32fb05e435335c95",
+          "message": "Merge pull request #5090 from 1c-syntax/fix/module-var-flow-convergence-20261210\n\nfix(types): ensure module-variable flow convergence on large form modules",
+          "timestamp": "2026-12-22T10:28:21+01:00",
+          "tree_id": "7019bbe0bc6b1a3d0ea07006d8f27d6f6077b94b",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/b3923bc1fad246b93315b8dd32fb05e435335c95"
+        },
+        "date": 1797934333077,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 100.24323113759358,
+            "unit": "sec",
+            "range": "stddev: 3.7827160005406126",
+            "extra": "mean: 100.24323113759358 sec\nrounds: 3"
           }
         ]
       }
