@@ -42,6 +42,7 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.parser.BSLTokenizer;
 import com.github._1c_syntax.bsl.parser.SDBLTokenizer;
 import com.github._1c_syntax.bsl.support.SupportVariant;
+import com.github._1c_syntax.bsl.types.MDOType;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import com.github._1c_syntax.utils.Lazy;
 import lombok.EqualsAndHashCode;
@@ -73,10 +74,14 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.antlr.v4.runtime.Token.DEFAULT_CHANNEL;
 
@@ -96,6 +101,9 @@ public class DocumentContext implements Comparable<DocumentContext> {
 
   private static final Pattern CONTENT_SPLIT_PATTERN = Pattern.compile("\r?\n|\r");
   private static final int FINGERPRINT_CHUNK = 4096;
+  private static final Map<ModuleType, Pattern> EXPORT_PATHS = Stream.of(
+      ModuleType.FormModule, ModuleType.ObjectModule, ModuleType.RecordSetModule)
+    .collect(Collectors.toUnmodifiableMap(Function.identity(), DocumentContext::exportPath));
 
   @Getter
   @EqualsAndHashCode.Include
@@ -337,6 +345,31 @@ public class DocumentContext implements Comparable<DocumentContext> {
 
   public ModuleType getModuleType() {
     return moduleType.getOrCompute();
+  }
+
+  /**
+   * Тип модуля с учётом путей частичной выгрузки Designer или EDT без метаданных.
+   */
+  public ModuleType getModuleTypeWithExportPath() {
+    var type = getModuleType();
+    var path = getUri().getPath();
+    if (type != ModuleType.UNKNOWN || path == null) {
+      return type;
+    }
+    return EXPORT_PATHS.entrySet().stream()
+      .filter(entry -> entry.getValue().matcher(path).find())
+      .map(Map.Entry::getKey)
+      .findFirst().orElse(type);
+  }
+
+  private static Pattern exportPath(ModuleType module) {
+    var groups = Arrays.stream(MDOType.values())
+      .filter(owner -> ModuleType.byMDOType(owner).contains(module))
+      .map(owner -> Pattern.quote(owner.groupName()))
+      .collect(Collectors.joining("|"));
+    var ext = module == ModuleType.FormModule ? "(?:Ext/Form/)?" : "(?:Ext/)?";
+    return Pattern.compile("/(?:" + groups + ")/[^/]+/" + ext + Pattern.quote(module.getFileName()) + "$",
+      Pattern.CASE_INSENSITIVE);
   }
 
   public SupportVariant getSupportVariant() {

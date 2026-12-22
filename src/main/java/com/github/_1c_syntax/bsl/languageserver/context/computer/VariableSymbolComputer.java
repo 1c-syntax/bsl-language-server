@@ -84,7 +84,7 @@ public class VariableSymbolComputer extends BSLParserBaseVisitor<ParseTree> impl
                                 List<? extends MethodSymbol> methods,
                                 SelfMemberClassifier selfMemberClassifier) {
     this.documentContext = documentContext;
-    this.moduleType = documentContext.getModuleType();
+    this.moduleType = documentContext.getModuleTypeWithExportPath();
     this.module = module;
     this.methods = methods.stream().collect(toMap(MethodSymbol::getSubNameRange, Function.identity()));
     this.selfMemberClassifier = selfMemberClassifier;

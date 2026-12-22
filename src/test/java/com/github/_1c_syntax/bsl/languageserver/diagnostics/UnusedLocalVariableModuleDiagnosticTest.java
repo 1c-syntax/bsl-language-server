@@ -93,6 +93,50 @@ class UnusedLocalVariableModuleDiagnosticTest extends AbstractServerContextAware
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"CommonForms/F/Module.bsl", "Catalogs/C/Forms/F/Ext/Form/Module.bsl",
+    "work/Ext/Form/Module.bsl"})
+  void resolvesNamesOfModuleVariablesInPartialFormExports(String path) {
+    initServerContext();
+    configure(true);
+    var document = TestUtils.getDocumentContext(Path.of(path).toUri(), """
+      Var Cache, Item;
+
+      &AtServer
+      Procedure Context(Items)
+        Cache = 1;
+        For Each Item In Items Do
+        EndDo;
+      EndProcedure
+
+      &AtServerNoContext
+      Procedure NoContext(Items)
+        Cache = 2;
+        For Each Item In Items Do
+        EndDo;
+      EndProcedure
+
+      &AtServerNoContext
+      Function ReadCache()
+        Cache = 3;
+        Return Cache;
+      EndFunction
+      """, context);
+
+    assertThat(document.getModuleType()).isEqualTo(ModuleType.UNKNOWN);
+    var exportedForm = !path.startsWith("work/");
+    assertThat(document.getSymbolTree().getBasis().moduleType())
+      .isEqualTo(exportedForm ? ModuleType.FormModule : ModuleType.UNKNOWN);
+    var diagnostics = document.getDiagnostics();
+    if (exportedForm) {
+      assertThat(diagnostics).hasSize(2);
+      assertThat(diagnostics, true).hasRange(11, 2, 7).hasRange(12, 11, 15);
+    } else {
+      assertThat(diagnostics).hasSize(1);
+      assertThat(diagnostics, true).hasRange(0, 11, 15);
+    }
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"CommonForms/F/Module.bsl", "Catalogs/C/Ext/ObjectModule.bsl",
     "InformationRegisters/R/Ext/RecordSetModule.bsl"})
   void numericLoopReadsItsCounterInTheEnclosingMethod(String path) {

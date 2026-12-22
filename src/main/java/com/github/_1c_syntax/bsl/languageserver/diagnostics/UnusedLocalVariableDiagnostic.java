@@ -38,21 +38,14 @@ import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.mdo.Form;
 import com.github._1c_syntax.bsl.mdo.support.FormType;
 import com.github._1c_syntax.bsl.parser.BSLParser;
-import com.github._1c_syntax.bsl.types.MDOType;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 @DiagnosticMetadata(
   type = DiagnosticType.CODE_SMELL,
@@ -77,9 +70,6 @@ import java.util.stream.Stream;
 )
 @RequiredArgsConstructor
 public class UnusedLocalVariableDiagnostic extends AbstractDiagnostic {
-  private static final Map<ModuleType, Pattern> EXPORT_PATHS = Stream.of(
-      ModuleType.FormModule, ModuleType.ObjectModule, ModuleType.RecordSetModule)
-    .collect(Collectors.toUnmodifiableMap(Function.identity(), UnusedLocalVariableDiagnostic::exportPath));
   private final ReferenceIndex referenceIndex;
   private final TypeService typeService;
   private final BslContextHolder platform;
@@ -149,8 +139,8 @@ public class UnusedLocalVariableDiagnostic extends AbstractDiagnostic {
   }
 
   private Predicate<VariableSymbol> checkedScope() {
-    var type = moduleType();
-    if (!EXPORT_PATHS.containsKey(type)) {
+    var type = documentContext.getModuleTypeWithExportPath();
+    if (type != ModuleType.FormModule && type != ModuleType.ObjectModule && type != ModuleType.RecordSetModule) {
       return variable -> true;
     }
     // Для простого имени контекстный метод требует и реквизитов владельца, и свойств платформы.
@@ -178,29 +168,5 @@ public class UnusedLocalVariableDiagnostic extends AbstractDiagnostic {
       }
     }
     return counters;
-  }
-
-  private ModuleType moduleType() {
-    var type = documentContext.getModuleType();
-    var path = documentContext.getUri().getPath();
-    if (type != ModuleType.UNKNOWN || path == null) {
-      return type;
-    }
-    // Без выгрузки mdclasses возвращает UNKNOWN. Ограничиваем проверку в известных
-    // путях Designer/EDT, сохраняя прежнюю область для самостоятельных модулей.
-    return EXPORT_PATHS.entrySet().stream()
-      .filter(entry -> entry.getValue().matcher(path).find())
-      .map(Map.Entry::getKey)
-      .findFirst().orElse(type);
-  }
-
-  private static Pattern exportPath(ModuleType module) {
-    var groups = Arrays.stream(MDOType.values())
-      .filter(owner -> ModuleType.byMDOType(owner).contains(module))
-      .map(owner -> Pattern.quote(owner.groupName()))
-      .collect(Collectors.joining("|"));
-    var ext = module == ModuleType.FormModule ? "(?:Ext/Form/)?" : "(?:Ext/)?";
-    return Pattern.compile("/(?:" + groups + ")/[^/]+/" + ext + Pattern.quote(module.getFileName()) + "$",
-      Pattern.CASE_INSENSITIVE);
   }
 }

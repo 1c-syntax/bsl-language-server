@@ -93,7 +93,7 @@ public class SymbolTreeComputer implements Computer<SymbolTree> {
     }
 
     collapseChildrenCollection(moduleSymbol);
-    var basis = new SymbolTree.Basis(documentContext.getModuleType(), documentContext.getMdoRef(),
+    var basis = new SymbolTree.Basis(documentContext.getModuleTypeWithExportPath(), documentContext.getMdoRef(),
       bareSelfProperties, regionVariableComputer.getLoopVariables());
     return new SymbolTree(moduleSymbol, regionVariableComputer.getMethodConditions(), basis);
   }
@@ -113,7 +113,7 @@ public class SymbolTreeComputer implements Computer<SymbolTree> {
    */
   public boolean isUpToDate(SymbolTree symbolTree) {
     var basis = symbolTree.getBasis();
-    var moduleType = documentContext.getModuleType();
+    var moduleType = documentContext.getModuleTypeWithExportPath();
     if (basis == SymbolTree.Basis.NONE
       || basis.moduleType() != moduleType
       || !basis.mdoRef().equals(documentContext.getMdoRef())) {
