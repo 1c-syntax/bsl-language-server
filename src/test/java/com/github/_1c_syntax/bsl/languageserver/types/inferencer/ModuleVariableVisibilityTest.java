@@ -1203,15 +1203,18 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
   void flowDecorationCapSkipsAllocationWithinDepthLimitAndCapsOverflow() {
     var structRef = new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PLATFORM, "Структура");
     var leaf = TypeSet.of(new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PRIMITIVE, "Число"));
-    var d1 = TypeSet.of(structRef).withField(structRef, "Поле", leaf);
+    var d1 = TypeSet.of(structRef).withField(structRef, "Поле", leaf).withUnknownAlternative(true);
     var d2 = TypeSet.of(structRef).withField(structRef, "Поле", d1);
     var d3 = TypeSet.of(structRef).withField(structRef, "Поле", d2);
-    var d4 = TypeSet.of(structRef).withField(structRef, "Поле", d3);
+    var d4 = TypeSet.of(structRef).withField(structRef, "Поле", d3).withUnknownAlternative(true);
 
     assertThat(FlowDecorationCap.cap(d3)).isSameAs(d3);
 
     var capped = FlowDecorationCap.cap(d4);
     assertThat(capped).isNotSameAs(d4);
+    assertThat(capped.hasUnknownAlternative()).isTrue();
+    var cappedLeaf = capped.getFieldTypes("Поле").getFieldTypes("Поле").getFieldTypes("Поле");
+    assertThat(cappedLeaf).isEqualTo(TypeSet.of(structRef).withUnknownAlternative(true));
     assertThat(FlowDecorationCap.cap(capped)).isSameAs(capped);
   }
 

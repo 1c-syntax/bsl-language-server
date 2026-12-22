@@ -23,7 +23,11 @@ package com.github._1c_syntax.bsl.languageserver.types.model;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.BinaryOperator;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -83,6 +87,104 @@ final class TypeDecorations {
       }
     }
     return result == null ? first : result;
+  }
+
+  /** Слияние типов элементов с учётом наличия коллекции без уточнения на другом пути. */
+  static Map<TypeRef, TypeSet> joinedElements(TypeSet first, TypeSet second) {
+    var merged = mergedFlat(first.elementTypes(), second.elementTypes(), TypeSet::unionAlternatives);
+    if (merged.isEmpty() && first.lazyElements().isEmpty() && second.lazyElements().isEmpty()) {
+      return merged;
+    }
+    Map<TypeRef, TypeSet> adjusted = null;
+    for (var ref : first.refs()) {
+      if (!second.refs().contains(ref)) {
+        continue;
+      }
+      var firstHasElement = first.elementTypes().containsKey(ref) || first.lazyElements().containsKey(ref);
+      var secondHasElement = second.elementTypes().containsKey(ref) || second.lazyElements().containsKey(ref);
+      if (firstHasElement != secondHasElement) {
+        var element = merged.getOrDefault(ref, TypeSet.EMPTY);
+        if (!element.hasUnknownAlternative()) {
+          if (adjusted == null) {
+            adjusted = new LinkedHashMap<>(merged);
+          }
+          adjusted.put(ref, element.withUnknownAlternative(true));
+        }
+      }
+    }
+    return adjusted == null ? merged : adjusted;
+  }
+
+  /** Слияние полей одного владельца по альтернативным путям, включая отсутствующие уточнения. */
+  static Map<TypeRef, Map<String, LocalField>> joinedFields(TypeSet first, TypeSet second) {
+    var merged = mergedNested(first.localFields(), second.localFields(), LocalField::mergeAlternatives);
+    if (merged.isEmpty() && first.lazyFields().isEmpty() && second.lazyFields().isEmpty()) {
+      return merged;
+    }
+    Map<TypeRef, Map<String, LocalField>> adjusted = null;
+    for (var ref : first.refs()) {
+      if (!second.refs().contains(ref)) {
+        continue;
+      }
+      var left = first.localFields().getOrDefault(ref, Map.of());
+      var right = second.localFields().getOrDefault(ref, Map.of());
+      var leftLazy = first.lazyFields().getOrDefault(ref, Map.of()).keySet();
+      var rightLazy = second.lazyFields().getOrDefault(ref, Map.of()).keySet();
+      if (left == right && leftLazy.equals(rightLazy)) {
+        continue;
+      }
+      var joined = joinedFields(left, right, leftLazy, rightLazy);
+      if (!joined.equals(merged.getOrDefault(ref, Map.of()))) {
+        if (adjusted == null) {
+          adjusted = new LinkedHashMap<>(merged);
+        }
+        adjusted.put(ref, joined);
+      }
+    }
+    return adjusted == null ? merged : adjusted;
+  }
+
+  private static Map<String, LocalField> joinedFields(Map<String, LocalField> left, Map<String, LocalField> right,
+                                                       Set<String> leftLazy, Set<String> rightLazy) {
+    var leftByName = caseInsensitiveFields(left);
+    var rightByName = caseInsensitiveFields(right);
+    var leftNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    leftNames.addAll(leftByName.keySet());
+    leftNames.addAll(leftLazy);
+    var rightNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    rightNames.addAll(rightByName.keySet());
+    rightNames.addAll(rightLazy);
+
+    var names = new LinkedHashSet<>(left.keySet());
+    names.addAll(right.keySet());
+    names.addAll(leftLazy);
+    names.addAll(rightLazy);
+    var seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    var joined = new LinkedHashMap<String, LocalField>();
+    for (var name : names) {
+      if (!seen.add(name)) {
+        continue;
+      }
+      var leftField = leftByName.get(name);
+      var rightField = rightByName.get(name);
+      var field = leftField == null ? rightField
+        : rightField == null ? leftField : LocalField.mergeAlternatives(leftField, rightField);
+      if (!leftNames.contains(name) || !rightNames.contains(name)) {
+        field = field == null
+          ? LocalField.of(TypeSet.EMPTY.withUnknownAlternative(true))
+          : new LocalField(field.types().withUnknownAlternative(true), field.description());
+      }
+      if (field != null) {
+        joined.put(name, field);
+      }
+    }
+    return joined;
+  }
+
+  private static Map<String, LocalField> caseInsensitiveFields(Map<String, LocalField> fields) {
+    var byName = new TreeMap<String, LocalField>(String.CASE_INSENSITIVE_ORDER);
+    fields.forEach((name, field) -> byName.merge(name, field, LocalField::merge));
+    return byName;
   }
 
   /** Слияние вложенных карт: сливаются и типы-ключи, и записи внутри них. */

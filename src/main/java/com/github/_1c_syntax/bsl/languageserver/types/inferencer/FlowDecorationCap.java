@@ -91,7 +91,7 @@ final class FlowDecorationCap {
       return types;
     }
     if (remainingDepth <= 0) {
-      return TypeSet.of(types.refs());
+      return TypeSet.of(types.refs()).withUnknownAlternative(types.hasUnknownAlternative());
     }
     var cached = memo.get(remainingDepth, types);
     if (cached != null) {
@@ -105,7 +105,8 @@ final class FlowDecorationCap {
       && fields == types.localFields()
       && described == types.describedTypes())
       ? types
-      : new TypeSet(types.refs(), elements, fields, types.lazyElements(), types.lazyFields(), described);
+      : new TypeSet(types.refs(), elements, fields, types.lazyElements(), types.lazyFields(), described,
+        types.hasUnknownAlternative());
     memo.put(remainingDepth, types, result);
     return result;
   }

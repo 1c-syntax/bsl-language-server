@@ -173,7 +173,7 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
     var diagnostics = analyze("""
       Процедура Проверка(Условие, НеизвестноеЗначение, Путь)
         Первый = Новый Структура("Поле", Новый HTMLWriter);
-        Второй = Новый Структура("Поле", НеизвестноеЗначение);
+        Второй = Новый Структура("поле", НеизвестноеЗначение);
         Контейнер = ?(Условие, Первый, Второй);
         Контейнер.Поле.ОткрытьФайл(Путь);
         Первый.Поле.ОткрытьФайл(Путь);
@@ -181,6 +181,22 @@ class FileSystemAccessDiagnosticTest extends AbstractDiagnosticTest<FileSystemAc
       """);
 
     assertRanges(diagnostics, Ranges.create(1, 35, 51), Ranges.create(5, 14, 25));
+  }
+
+  @Test
+  void skipsAFieldWithoutRefinementInAnotherStructure() {
+    var diagnostics = analyze("""
+      // Параметры:
+      //   Другой - Структура
+      Процедура Проверка(Условие, Другой, Путь)
+        Известный = Новый Структура("Поле", Новый HTMLWriter);
+        Контейнер = ?(Условие, Известный, Другой);
+        Контейнер.Поле.ОткрытьФайл(Путь);
+        Известный.Поле.ОткрытьФайл(Путь);
+      КонецПроцедуры
+      """);
+
+    assertRanges(diagnostics, Ranges.create(3, 38, 54), Ranges.create(6, 17, 28));
   }
 
   @Test

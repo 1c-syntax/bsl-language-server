@@ -29,7 +29,6 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BinaryOperator;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -155,7 +154,7 @@ public record TypeSet(
       return other.withUnknownAlternative(unknownAlternative);
     }
     var sameRefs = containsAllRefs(this.refs, other.refs);
-    if (sameRefs && !other.hasDecorations()) {
+    if (sameRefs && !other.hasDecorations() && (!alternatives || !hasDecorations())) {
       return withUnknownAlternative(unknownAlternative);
     }
     return mergeDecorations(other, sameRefs, alternatives, unknownAlternative);
@@ -166,10 +165,12 @@ public record TypeSet(
   }
 
   private TypeSet mergeDecorations(TypeSet other, boolean sameRefs, boolean alternatives, boolean unknownAlternative) {
-    BinaryOperator<TypeSet> mergeElements = alternatives ? TypeSet::unionAlternatives : TypeSet::union;
-    BinaryOperator<LocalField> mergeFields = alternatives ? LocalField::mergeAlternatives : LocalField::merge;
-    var mergedElements = TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, mergeElements);
-    var mergedFields = TypeDecorations.mergedNested(this.localFields, other.localFields, mergeFields);
+    var mergedElements = alternatives
+      ? TypeDecorations.joinedElements(this, other)
+      : TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, TypeSet::union);
+    var mergedFields = alternatives
+      ? TypeDecorations.joinedFields(this, other)
+      : TypeDecorations.mergedNested(this.localFields, other.localFields, LocalField::merge);
     var mergedLazyElements = TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine);
     var mergedLazyFields = TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge);
     var mergedDescribed = TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union);
@@ -523,7 +524,7 @@ public record TypeSet(
     if (lazy == null) {
       return eager;
     }
-    return eager.isEmpty() ? lazy.get() : eager.union(lazy.get());
+    return eager.union(lazy.get());
   }
 
   /**
