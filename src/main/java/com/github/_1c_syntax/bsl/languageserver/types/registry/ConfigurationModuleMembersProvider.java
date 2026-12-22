@@ -43,6 +43,7 @@ import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -327,7 +328,7 @@ public class ConfigurationModuleMembersProvider {
       typeRegistry.invalidateMembers(ref);
     }
     if (membersMayHaveChanged) {
-      refreshOtherSources(serverContext, uri, ref);
+      refreshSourcesAfterRegistration(serverContext, uri, ref);
     }
   }
 
@@ -409,16 +410,45 @@ public class ConfigurationModuleMembersProvider {
    * @param ref           тип, члены которого могли измениться.
    */
   private void refreshOtherSources(ServerContext serverContext, URI changedUri, TypeRef ref) {
-    var sources = sourcesByType.get(ref);
-    if (sources == null) {
-      return;
+    var others = otherSources(changedUri, ref);
+    if (!others.isEmpty()) {
+      scheduleRefresh(serverContext, ref, others);
     }
-    var others = sources.stream().filter(source -> !source.equals(changedUri)).toList();
+  }
+
+  /**
+   * Перепроверяет после регистрации документа источником деревья других источников того же
+   * типа (см. {@link #refreshOtherSources}) и дерево самого документа.
+   * <p>
+   * Своё дерево документ мог построить по прежним членам другого модуля, если тот
+   * зарегистрировал новые члены раньше: в его перепроверку этот документ не попал, ещё не
+   * будучи источником.
+   *
+   * @param serverContext контекст сервера, в котором живут документы типа.
+   * @param registeredUri URI зарегистрированного документа.
+   * @param ref           тип, членами которого стали члены документа.
+   */
+  private void refreshSourcesAfterRegistration(ServerContext serverContext, URI registeredUri, TypeRef ref) {
+    var others = otherSources(registeredUri, ref);
     if (others.isEmpty()) {
       return;
     }
+    var sources = new ArrayList<>(others);
+    sources.add(registeredUri);
+    scheduleRefresh(serverContext, ref, sources);
+  }
+
+  private List<URI> otherSources(URI uri, TypeRef ref) {
+    var sources = sourcesByType.get(ref);
+    if (sources == null) {
+      return List.of();
+    }
+    return sources.stream().filter(source -> !source.equals(uri)).toList();
+  }
+
+  private void scheduleRefresh(ServerContext serverContext, TypeRef ref, List<URI> sources) {
     try {
-      coSourceRefreshExecutor.execute(() -> refreshCoSources(serverContext, others));
+      coSourceRefreshExecutor.execute(() -> refreshCoSources(serverContext, sources));
     } catch (RejectedExecutionException e) {
       LOGGER.debug("Skipping co-source symbol tree refresh for {}: executor rejected task", ref.qualifiedName(), e);
     }

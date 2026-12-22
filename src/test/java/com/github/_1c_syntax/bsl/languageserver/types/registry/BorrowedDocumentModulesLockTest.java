@@ -534,6 +534,76 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void extensionRegisteredAfterMainModuleDeclaredVariableIsCorrected() throws Exception {
+    // given: модуль расширения заведён заново и ещё не стал источником членов типа. Его дерево
+    // построено по прежнему дереву модуля основной конфигурации, где переменной ещё нет, а
+    // регистрация источника задержана.
+    initServerContext(FIXTURE);
+    var main = document(MAIN_OBJECT_MODULE);
+    var extensionUri = document(EXTENSION_OBJECT_MODULE).getUri();
+    var extensionContent = extensionAssigningLateVariable();
+    var mainContent = "Перем " + LATE_VARIABLE + " Экспорт;\n"
+      + Files.readString(FIXTURE.resolve(MAIN_OBJECT_MODULE));
+    var deferred = new CopyOnWriteArrayList<Runnable>();
+    ConfigurationModuleMembersProvider provider = AopTestUtils.getUltimateTargetObject(membersProvider);
+    var refreshExecutor = ReflectionTestUtils.getField(provider, "coSourceRefreshExecutor");
+    ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", deferringExecutor(deferred));
+    var extensionRef = new AtomicReference<DocumentContext>();
+    var extensionTreeBuilt = new CountDownLatch(1);
+    var releaseExtension = new CountDownLatch(1);
+    SmartApplicationListener holdExtensionBeforeRegistration = new SmartApplicationListener() {
+      @Override
+      public boolean supportsEventType(Class<? extends ApplicationEvent> eventType) {
+        return DocumentContextContentChangedEvent.class.isAssignableFrom(eventType);
+      }
+
+      @Override
+      public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+      }
+
+      @Override
+      public void onApplicationEvent(ApplicationEvent event) {
+        if (((DocumentContextContentChangedEvent) event).getSource() != extensionRef.get()) {
+          return;
+        }
+        extensionTreeBuilt.countDown();
+        try {
+          releaseExtension.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException _) {
+          Thread.currentThread().interrupt();
+        }
+      }
+    };
+    applicationContext.addApplicationListener(holdExtensionBeforeRegistration);
+    try {
+      context.removeDocument(extensionUri);
+      var extension = context.addDocument(extensionUri);
+      extensionRef.set(extension);
+      Future<?> extensionBuild = executor.submit(() -> context.rebuildDocument(extension, extensionContent, 1));
+      assertThat(extensionTreeBuilt.await(30, TimeUnit.SECONDS)).isTrue();
+      assertThat(extension.getSymbolTree().getBasis().bareSelfProperties()).doesNotContain(LATE_VARIABLE);
+
+      // when: модуль основной конфигурации объявил переменную и зарегистрировался раньше, чем
+      // модуль расширения; затем выполнены отложенные перепроверки — и те, что они начинают сами.
+      context.rebuildDocument(main, mainContent, 1);
+      releaseExtension.countDown();
+      extensionBuild.get(30, TimeUnit.SECONDS);
+      while (!deferred.isEmpty()) {
+        deferred.removeFirst().run();
+      }
+
+      // then: дерево модуля расширения не осталось построенным по прежнему дереву основного.
+      assertThat(extension.getSymbolTree().getBasis().bareSelfProperties()).contains(LATE_VARIABLE);
+      assertLateVariableRefersToMainModule(extension, extensionContent);
+    } finally {
+      releaseExtension.countDown();
+      applicationContext.removeApplicationListener(holdExtensionBeforeRegistration);
+      ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
+    }
+  }
+
+  @Test
   void staleRebuildWhileResidualRegistrationRemainsDoesNotTriggerRefresh() {
     // given: модуль расширения снят с рабочей области, но его запись ещё не удалена из
     // провайдера (до выполнения обработчика ServerContextDocumentRemovedEvent).
