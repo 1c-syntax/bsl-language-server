@@ -74,12 +74,12 @@ class UnusedLocalVariableDiagnosticTest extends AbstractDiagnosticTest<UnusedLoc
     var diagnostics = getDiagnostics(document);
     assertThat(diagnostics).hasSize(6);
     assertThat(diagnostics, true)
-      .hasRange(6, 2, 7)
-      .hasRange(7, 2, 11)
-      .hasRange(8, 2, 10)
-      .hasRange(9, 2, 9)
-      .hasRange(10, 2, 9)
-      .hasRange(14, 2, 10);
+      .hasMessageOnRange("Удалите неиспользуемую переменную Метод", 6, 2, 7)
+      .hasMessageOnRange("Удалите неиспользуемую переменную Вложенный", 7, 2, 11)
+      .hasMessageOnRange("Удалите неиспользуемую переменную Операция", 8, 2, 10)
+      .hasMessageOnRange("Удалите неиспользуемую переменную Цепочка", 9, 2, 9)
+      .hasMessageOnRange("Удалите неиспользуемую переменную Унарная", 10, 2, 9)
+      .hasMessageOnRange("Удалите неиспользуемую переменную Проверка", 14, 2, 10);
   }
 
   @Test
@@ -96,6 +96,6 @@ class UnusedLocalVariableDiagnosticTest extends AbstractDiagnosticTest<UnusedLoc
 
     var diagnostics = getDiagnostics(document);
     assertThat(diagnostics).hasSize(1);
-    assertThat(diagnostics, true).hasRange(1, 2, 11);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную Результат", 1, 2, 11);
   }
 }

@@ -54,11 +54,11 @@ class UnusedLocalVariableMetadataHbkTest extends AbstractServerContextAwareTest 
 
   @ParameterizedTest
   @CsvSource({
-    "ObjectModule, Catalogs/Справочник1/Ext/ObjectModule.bsl, 1, 2, 10",
-    "FormModule, Catalogs/Справочник1/Forms/ФормаЭлемента/Ext/Form/Module.bsl, 6, 2, 9",
-    "RecordSetModule, InformationRegisters/РегистрСведений1/Ext/RecordSetModule.bsl, 3, 2, 13"
+    "ObjectModule, Catalogs/Справочник1/Ext/ObjectModule.bsl, Значение, 1, 2, 10",
+    "FormModule, Catalogs/Справочник1/Forms/ФормаЭлемента/Ext/Form/Module.bsl, Scratch, 6, 2, 9",
+    "RecordSetModule, InformationRegisters/РегистрСведений1/Ext/RecordSetModule.bsl, Справочник1, 3, 2, 13"
   })
-  void detectsUnusedAndAcceptsFixedVariant(ModuleType type, String file, int line, int start, int end)
+  void detectsUnusedAndAcceptsFixedVariant(ModuleType type, String file, String variable, int line, int start, int end)
     throws IOException {
     initServerContext(ROOT, false);
     context.getConfiguration();
@@ -67,11 +67,11 @@ class UnusedLocalVariableMetadataHbkTest extends AbstractServerContextAwareTest 
     var document = TestUtils.getDocumentContext(ROOT.resolve(file).toUri(), source, context);
     assertThat(document.getModuleType()).isEqualTo(type);
     var diagnostics = document.getDiagnostics();
-    assertThat(diagnostics, true).hasRange(line, start, end);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную " + variable, line, start, end);
     if (type == ModuleType.RecordSetModule) {
       assertThat(types.isBareSelfProperty(document, "Filter")).isTrue();
       assertThat(types.isBareSelfProperty(document, "Справочник1")).isFalse();
-      assertThat(diagnostics, true).hasRange(18, 11, 21);
+      assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную UnusedItem", 18, 11, 21);
       assertThat(diagnostics).hasSize(2);
     } else {
       assertThat(diagnostics).hasSize(1);
@@ -95,8 +95,9 @@ class UnusedLocalVariableMetadataHbkTest extends AbstractServerContextAwareTest 
     assertThat(document.getModuleType()).isEqualTo(ModuleType.FormModule);
     var form = (Form) document.getMdObject().orElseThrow();
     assertThat(form.getData().isEmpty()).isTrue();
-    assertThat(document.getDiagnostics()).hasSize(1);
-    assertThat(document.getDiagnostics(), true).hasRange(2, 8, 13);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную Явная", 2, 8, 13);
   }
 
   private void enableRule() {

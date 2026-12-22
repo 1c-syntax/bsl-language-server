@@ -77,7 +77,7 @@ class UnusedLocalVariableObjectDiagnosticTest extends AbstractServerContextAware
       .containsExactly("Явная", "Локальная");
     var diagnostics = document.getDiagnostics();
     assertThat(diagnostics).hasSize(1);
-    assertThat(diagnostics, true).hasRange(1, 8, 13);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную Явная", 1, 8, 13);
   }
 
   @Test
@@ -100,7 +100,7 @@ class UnusedLocalVariableObjectDiagnosticTest extends AbstractServerContextAware
       .containsExactlyInAnyOrder(VariableKind.LOCAL, VariableKind.PARAMETER);
     var diagnostics = document.getDiagnostics();
     assertThat(diagnostics).hasSize(1);
-    assertThat(diagnostics, true).hasRange(1, 8, 17);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную Реквизит1", 1, 8, 17);
   }
 
   @Test

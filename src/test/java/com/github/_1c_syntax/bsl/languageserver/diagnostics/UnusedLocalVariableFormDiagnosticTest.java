@@ -90,9 +90,9 @@ class UnusedLocalVariableFormDiagnosticTest extends AbstractServerContextAwareTe
       КонецПроцедуры
       """);
 
-    assertThat(document.getDiagnostics(), true)
-      .hasRange(11, 8, 20);
-    assertThat(document.getDiagnostics()).hasSize(1);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную ДругойОбъект", 11, 8, 20);
     assertThat(document.getSymbolTree().getVariables())
       .filteredOn(variable -> variable.getName().equalsIgnoreCase("ДругойОбъект"))
       .extracting(VariableSymbol::getKind)
@@ -124,8 +124,9 @@ class UnusedLocalVariableFormDiagnosticTest extends AbstractServerContextAwareTe
       КонецПроцедуры
       """.formatted(directive));
 
-    assertThat(document.getDiagnostics()).hasSize(1);
-    assertThat(document.getDiagnostics(), true).hasRange(2, 2, 14);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную ДругойОбъект", 2, 2, 14);
     assertThat(document.getSymbolTree().getVariables())
       .filteredOn(variable -> variable.getName().equals("ДругойОбъект"))
       .extracting(VariableSymbol::getKind)
@@ -142,8 +143,9 @@ class UnusedLocalVariableFormDiagnosticTest extends AbstractServerContextAwareTe
       КонецПроцедуры
       """);
 
-    assertThat(document.getDiagnostics()).hasSize(1);
-    assertThat(document.getDiagnostics(), true).hasRange(3, 2, 11);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную Локальная", 3, 2, 11);
     assertThat(document.getSymbolTree().getVariables())
       .filteredOn(variable -> variable.getName().equals("ДругойОбъект"))
       .extracting(VariableSymbol::getKind)
@@ -182,8 +184,11 @@ class UnusedLocalVariableFormDiagnosticTest extends AbstractServerContextAwareTe
       КонецФункции
       """.formatted(directive));
 
-    assertThat(document.getDiagnostics()).hasSize(2);
-    assertThat(document.getDiagnostics(), true).hasRange(14, 2, 5).hasRange(15, 14, 25);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(2);
+    assertThat(diagnostics, true)
+      .hasMessageOnRange("Удалите неиспользуемую переменную кэш", 14, 2, 5)
+      .hasMessageOnRange("Удалите неиспользуемую переменную ЭлементКэша", 15, 14, 25);
     var tree = document.getSymbolTree();
     var withContext = tree.getMethodSymbol("ВКонтексте").orElseThrow();
     var noContext = tree.getMethodSymbol("БезКонтекста").orElseThrow();

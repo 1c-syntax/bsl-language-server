@@ -58,8 +58,9 @@ class UnusedLocalVariableModuleDiagnosticTest extends AbstractServerContextAware
     configure(true);
     var document = TestUtils.getDocumentContext(Path.of(path).toUri(), ORPHAN, context);
     assertThat(document.getModuleType()).isEqualTo(ModuleType.UNKNOWN);
-    assertThat(document.getDiagnostics()).hasSize(1);
-    assertThat(document.getDiagnostics(), true).hasRange(3, 6, 19);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную ExplicitLocal", 3, 6, 19);
   }
 
   @ParameterizedTest
@@ -74,8 +75,9 @@ class UnusedLocalVariableModuleDiagnosticTest extends AbstractServerContextAware
       EndProcedure
       """, context);
     assertThat(document.getModuleType()).isEqualTo(ModuleType.UNKNOWN);
-    assertThat(document.getDiagnostics()).hasSize(1);
-    assertThat(document.getDiagnostics(), true).hasRange(1, 2, 8);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную Unread", 1, 2, 8);
   }
 
   @Test
@@ -88,8 +90,9 @@ class UnusedLocalVariableModuleDiagnosticTest extends AbstractServerContextAware
         MyAttribute = Form.MyAttribute;
       EndProcedure
       """, context);
-    assertThat(document.getDiagnostics()).hasSize(1);
-    assertThat(document.getDiagnostics(), true).hasRange(2, 2, 13);
+    var diagnostics = document.getDiagnostics();
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную MyAttribute", 2, 2, 13);
   }
 
   @ParameterizedTest
@@ -129,10 +132,12 @@ class UnusedLocalVariableModuleDiagnosticTest extends AbstractServerContextAware
     var diagnostics = document.getDiagnostics();
     if (exportedForm) {
       assertThat(diagnostics).hasSize(2);
-      assertThat(diagnostics, true).hasRange(11, 2, 7).hasRange(12, 11, 15);
+      assertThat(diagnostics, true)
+        .hasMessageOnRange("Удалите неиспользуемую переменную Cache", 11, 2, 7)
+        .hasMessageOnRange("Удалите неиспользуемую переменную Item", 12, 11, 15);
     } else {
       assertThat(diagnostics).hasSize(1);
-      assertThat(diagnostics, true).hasRange(0, 11, 15);
+      assertThat(diagnostics, true).hasMessageOnRange("Удалите неиспользуемую переменную Item", 0, 11, 15);
     }
   }
 
@@ -166,8 +171,9 @@ class UnusedLocalVariableModuleDiagnosticTest extends AbstractServerContextAware
       """.formatted(directive), context);
     var diagnostics = document.getDiagnostics();
     assertThat(diagnostics).hasSize(2);
-    assertThat(diagnostics, true).hasRange(2, 15, 19);
-    assertThat(diagnostics, true).hasRange(17, 6, 13);
+    assertThat(diagnostics, true)
+      .hasMessageOnRange("Удалите неиспользуемую переменную Item", 2, 15, 19)
+      .hasMessageOnRange("Удалите неиспользуемую переменную Counter", 17, 6, 13);
   }
 
   @Test
