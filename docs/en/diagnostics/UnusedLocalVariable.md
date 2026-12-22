@@ -34,7 +34,3 @@ Procedure CheckExpression(Expression)
     Result = Eval(Expression); // No diagnostic.
 EndProcedure
 ```
-
-## Configuration
-
-The rule is enabled by default in `ON` mode. Enable it explicitly in `ONLY` mode. In `EXCEPT` mode it runs unless listed. `ALL` enables every rule and `OFF` disables all rules. The same scope applies in each mode.
