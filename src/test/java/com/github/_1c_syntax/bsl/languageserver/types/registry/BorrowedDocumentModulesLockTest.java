@@ -43,6 +43,7 @@ import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -87,6 +88,9 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
 
   @Autowired
   private TypeRegistry typeRegistry;
+
+  @Autowired
+  private GlobalScopeProvider globalScopeProvider;
 
   @Autowired
   private ConfigurableApplicationContext applicationContext;
@@ -365,6 +369,81 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
       assertThat(members).extracting(MemberDescriptor::name).contains("Расш1_Найти");
     } finally {
       extensionLock.unlock();
+    }
+  }
+
+  @Test
+  void removedExtensionModuleDropsMembersRefreshesMainAndRebindsReplacement() throws Exception {
+    // given: модуль основной конфигурации присваивает экспортной переменной модуля расширения,
+    // и его дерево считает это обращением к реквизиту типа.
+    initServerContext(FIXTURE);
+    var main = document(MAIN_OBJECT_MODULE);
+    var extension = document(EXTENSION_OBJECT_MODULE);
+    var extensionUri = extension.getUri();
+    var objectType = typeRegistry.resolve("ДокументОбъект.Документ1", FileType.BSL).orElseThrow();
+    var mainContent = Files.readString(FIXTURE.resolve(MAIN_OBJECT_MODULE))
+      + "\nПроцедура СброситьКэшРасширения()\n\tРасш1_Кэш = Неопределено;\nКонецПроцедуры\n";
+    context.rebuildDocument(main, mainContent, 1);
+    assertThat(main.getSymbolTree().getBasis().bareSelfProperties()).contains("Расш1_Кэш");
+
+    // when: модуль расширения удалён из рабочей области.
+    context.removeDocument(extensionUri);
+
+    // then: его члены исчезли из типа, обратная ссылка URI очищена, а дерево основного модуля
+    // перепроверено и больше не считает присваивание обращением к реквизиту.
+    assertThat(globalScopeProvider.moduleTypeRefByUri(extensionUri)).isEmpty();
+    assertThat(typeRegistry.getMembers(objectType, FileType.BSL))
+      .extracting(MemberDescriptor::name)
+      .doesNotContain("Расш1_Кэш", "Расш1_Заполнить");
+    await().pollInSameThread().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+      assertThat(main.getSymbolTree().getBasis().bareSelfProperties()).doesNotContain("Расш1_Кэш")
+    );
+
+    // when: модуль расширения заведён заново по тому же URI с новым экспортным методом.
+    var fresh = context.addDocument(extensionUri);
+    var freshContent = Files.readString(FIXTURE.resolve(EXTENSION_OBJECT_MODULE))
+      + "\nПроцедура Расш1_ПослеВозврата() Экспорт\nКонецПроцедуры\n";
+    context.rebuildDocument(fresh, freshContent, 1);
+
+    // then: члены типа читаются с нового экземпляра без дублирования, а основной модуль снова
+    // признаёт присваивание реквизитом типа.
+    assertThat(fresh).isNotSameAs(extension);
+    var membersAfterReadd = typeRegistry.getMembers(objectType, FileType.BSL);
+    assertThat(membersAfterReadd)
+      .extracting(MemberDescriptor::name)
+      .contains("Расш1_Кэш", "Расш1_ПослеВозврата");
+    assertThat(membersAfterReadd)
+      .filteredOn(member -> member.name().equals("Расш1_ПослеВозврата"))
+      .hasSize(1);
+    await().pollInSameThread().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+      assertThat(main.getSymbolTree().getBasis().bareSelfProperties()).contains("Расш1_Кэш")
+    );
+  }
+
+  @Test
+  void rejectedCoSourceRefreshDoesNotFailRebuild() throws Exception {
+    // given: исполнитель фоновых перепроверок со-источников отклоняет задачи (например, при остановке).
+    initServerContext(FIXTURE);
+    var main = document(MAIN_OBJECT_MODULE);
+    var objectType = typeRegistry.resolve("ДокументОбъект.Документ1", FileType.BSL).orElseThrow();
+    ConfigurationModuleMembersProvider provider = AopTestUtils.getUltimateTargetObject(membersProvider);
+    var refreshExecutor = ReflectionTestUtils.getField(provider, "coSourceRefreshExecutor");
+    AsyncTaskExecutor rejectingExecutor = task -> {
+      throw new TaskRejectedException("rejected");
+    };
+    ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", rejectingExecutor);
+    try {
+      // when: в основном модуле добавлена новая экспортная переменная.
+      var mainContent = "Перем " + LATE_VARIABLE + " Экспорт;\n"
+        + Files.readString(FIXTURE.resolve(MAIN_OBJECT_MODULE));
+      context.rebuildDocument(main, mainContent, 1);
+
+      // then: перестроение и регистрация членов завершаются штатно, без исключения наружу.
+      assertThat(typeRegistry.getMembers(objectType, FileType.BSL))
+        .extracting(MemberDescriptor::name)
+        .contains(LATE_VARIABLE);
+    } finally {
+      ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
     }
   }
 
