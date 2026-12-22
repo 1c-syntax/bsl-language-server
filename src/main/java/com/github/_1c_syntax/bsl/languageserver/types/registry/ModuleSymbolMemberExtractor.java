@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.registry;
 
+import com.github._1c_syntax.bsl.context.api.ContextNames;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
@@ -30,9 +31,11 @@ import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -46,6 +49,14 @@ import java.util.stream.Stream;
 @Component
 @RequiredArgsConstructor
 class ModuleSymbolMemberExtractor {
+
+  /**
+   * Платформенный тип общего модуля синтакс-помощника — единственный,
+   * неспециализируемый по имени (в отличие от {@code СправочникОбъект.<Имя>}
+   * и т.п.): все общие модули структурно одинаковы, различаются только
+   * значением.
+   */
+  private static final String COMMON_MODULE_PLATFORM_TYPE_NAME = "ОбщийМодуль";
 
   private final CommentTypeResolver commentTypeResolver;
   private final DescribedTypeResolver describedTypeResolver;
@@ -65,6 +76,52 @@ class ModuleSymbolMemberExtractor {
       .filter(VariableSymbol::isExport)
       .map(this::toVariableMember);
     return Stream.concat(methodMembers, variableMembers).toList();
+  }
+
+  /**
+   * Платформенные члены общего модуля (сейчас — только {@code ЭтотОбъект}) из
+   * реального типа {@value #COMMON_MODULE_PLATFORM_TYPE_NAME} синтакс-помощника
+   * (HBK либо JSON-фолбек — обычный {@link TypeRegistry#getMembers}). Если тип
+   * не зарегистрирован ни там, ни там — возвращает пусто.
+   * <p>
+   * {@code ЭтотОбъект} специализируется на {@code selfRef} (тип конкретного
+   * общего модуля), а не остаётся с обобщённым возвращаемым типом
+   * {@code ОбщийМодуль}: иначе dot-completion после {@code ЭтотОбъект.} не
+   * показывал бы собственные экспортные методы этого модуля.
+   * <p>
+   * Generic-плейсхолдер {@code <Имя процедуры или функции>} отфильтровывается
+   * по тексту имени, а не по флагу {@code generic} — bsl-context его методам
+   * не проставляет (в отличие от свойств).
+   *
+   * @param typeRegistry реестр типов рабочей области.
+   * @param selfRef      тип конкретного общего модуля.
+   * @return специализированные платформенные члены общего модуля.
+   */
+  List<MemberDescriptor> extractCommonModulePlatformMembers(TypeRegistry typeRegistry, TypeRef selfRef) {
+    var genericRefOpt = typeRegistry.resolve(COMMON_MODULE_PLATFORM_TYPE_NAME, FileType.BSL);
+    if (genericRefOpt.isEmpty()) {
+      return List.of();
+    }
+    var genericRef = genericRefOpt.get();
+    // Общий модуль, буквально названный "ОбщийМодуль", резолвится в сам платформенный
+    // generic-тип: selfRef == genericRef. Специализировать тип на самом себе нельзя, а
+    // getMembers(genericRef) здесь ушёл бы обратно в этот же источник → бесконечная
+    // рекурсия (StackOverflowError). Платформенные члены у него и так уже есть — выходим.
+    if (genericRef.equals(selfRef)) {
+      return List.of();
+    }
+    var members = typeRegistry.getMembers(genericRef, FileType.BSL);
+    var result = new ArrayList<MemberDescriptor>(members.size());
+    for (var member : members) {
+      if (!ContextNames.placeholders(member.name()).isEmpty()) {
+        continue;
+      }
+      if (member.returnTypes().refs().contains(genericRef)) {
+        member = member.withReturnTypes(TypeSet.of(selfRef));
+      }
+      result.add(member);
+    }
+    return result;
   }
 
   private MemberDescriptor toVariableMember(VariableSymbol variable) {
