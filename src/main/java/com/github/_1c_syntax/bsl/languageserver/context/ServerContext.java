@@ -544,22 +544,20 @@ public class ServerContext {
   }
 
   /**
-   * Удалить из контекста данный экземпляр документа, если он по-прежнему зарегистрирован
-   * по своему URI и не открыт в редакторе.
+   * Удалить документ из контекста, если он зарегистрирован по URI и не открыт в редакторе.
    * <p>
-   * Проверка и удаление идут под действующей блокировкой документа на запись (как в
-   * {@link #removeDocument(URI)}). Если к этому моменту по тому же URI заведён другой экземпляр
-   * или данный экземпляр открыт, контекст не меняется.
+   * Проверка и удаление выполняются атомарно под действующей блокировкой документа на запись
+   * (как в {@link #removeDocument(URI)}).
    *
-   * @param documentContext удаляемый экземпляр документа
+   * @param uri нормализованный URI документа
    */
-  public void removeDocumentIfCurrent(DocumentContext documentContext) {
-    var uri = documentContext.getUri();
-    if (isRetired(documentContext)) {
+  public void removeDocumentIfClosed(URI uri) {
+    if (!documents.containsKey(uri)) {
       return;
     }
     runUnderDocumentWriteLock(uri, () -> {
-      if (documents.get(uri) != documentContext || isDocumentOpened(documentContext)) {
+      var documentContext = documents.get(uri);
+      if (documentContext == null || openedDocuments.contains(documentContext)) {
         return;
       }
       removeDocument(uri);
@@ -671,19 +669,6 @@ public class ServerContext {
   }
 
   /**
-   * Снят ли экземпляр документа с URI. Проверка без блокировки: снятый экземпляр обратно не
-   * возвращается, поэтому писатель, которому нужен только он, может уйти, не заводя блокировку
-   * для URI, — иначе после удаления документа она осталась бы в контексте. Ответ «не снят»
-   * писатель перепроверяет под блокировкой.
-   *
-   * @param documentContext экземпляр документа.
-   * @return {@code true}, если по URI документа зарегистрирован не он.
-   */
-  private boolean isRetired(DocumentContext documentContext) {
-    return documents.get(documentContext.getUri()) != documentContext;
-  }
-
-  /**
    * Помечает документ как открытый и перестраивает его содержимое
    * <p>
    * Документы, помеченные как открытые, не будут удаляться из контекста сервера при вызове {@link #removeDocument(URI)},
@@ -716,7 +701,7 @@ public class ServerContext {
    * @return {@code true}, если документ открыт в редакторе, {@code false} в противном случае
    */
   public boolean isDocumentOpened(DocumentContext documentContext) {
-    return !isRetired(documentContext) && openedDocuments.contains(documentContext);
+    return openedDocuments.contains(documentContext);
   }
 
   /**
@@ -740,9 +725,6 @@ public class ServerContext {
    *     контексту ещё ничего не известно.
    */
   public DocumentState getDocumentState(DocumentContext documentContext) {
-    if (isRetired(documentContext)) {
-      return DocumentState.WITHOUT_CONTENT;
-    }
     return states.getOrDefault(documentContext, DocumentState.WITHOUT_CONTENT);
   }
 
@@ -756,7 +738,7 @@ public class ServerContext {
    * @param documentContext документ, который необходимо перестроить.
    */
   public void rebuildDocument(DocumentContext documentContext) {
-    if (isRetired(documentContext) || states.get(documentContext) == DocumentState.WITH_CONTENT) {
+    if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
       return;
     }
 
@@ -802,14 +784,13 @@ public class ServerContext {
    *         {@code false}, если документ открыт в редакторе и очистка пропущена.
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
-    if (isRetired(documentContext) || openedDocuments.contains(documentContext)) {
+    if (openedDocuments.contains(documentContext)) {
       return false;
     }
 
-    var uri = documentContext.getUri();
-    return underDocumentWriteLock(uri, () -> {
-      // Документ могли снять или открыть, пока очистка дожидалась активных читателей.
-      if (documents.get(uri) != documentContext || openedDocuments.contains(documentContext)) {
+    return underDocumentWriteLock(documentContext.getUri(), () -> {
+      // Документ могли открыть, пока очистка дожидалась активных читателей.
+      if (openedDocuments.contains(documentContext)) {
         return false;
       }
 
@@ -828,14 +809,7 @@ public class ServerContext {
    * @param documentContext документ, который необходимо закрыть.
    */
   public void closeDocument(DocumentContext documentContext) {
-    if (isRetired(documentContext)) {
-      return;
-    }
-    var uri = documentContext.getUri();
-    runUnderDocumentWriteLock(uri, () -> {
-      if (documents.get(uri) != documentContext) {
-        return;
-      }
+    runUnderDocumentWriteLock(documentContext.getUri(), () -> {
       openedDocuments.remove(documentContext);
       states.put(documentContext, DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();
@@ -969,9 +943,6 @@ public class ServerContext {
    *     документ уже снят с рабочей области или у него нет текста.
    */
   public boolean rebindDocument(DocumentContext documentContext) {
-    if (isRetired(documentContext)) {
-      return false;
-    }
     var uri = documentContext.getUri();
     return underDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
@@ -998,21 +969,18 @@ public class ServerContext {
    * держится: их слушатели читают дерево разбора, а освободить документ другой писатель
    * может только под этой же блокировкой.
    *
-   * @param documentContext документ.
+   * @param uri нормализованный URI документа.
    * @return {@code true}, если дерево построено заново по уже разобранному тексту;
-   *     {@code false}, если оно годно, документ снят с рабочей области или перечитан из
-   *     файла — о перечитанном оповещает сам разбор.
+   *     {@code false}, если документа нет в рабочей области, дерево годно или документ
+   *     перечитан из файла — о перечитанном оповещает сам разбор.
    */
-  public boolean refreshSymbolTree(DocumentContext documentContext) {
-    var uri = documentContext.getUri();
-    if (isRetired(documentContext)) {
+  public boolean refreshSymbolTree(URI uri) {
+    if (!documents.containsKey(uri)) {
       return false;
     }
     return underDocumentWriteLock(uri, () -> {
-      if (documents.get(uri) != documentContext) {
-        return false;
-      }
-      if (!documentContext.isSymbolTreeStale()) {
+      var documentContext = documents.get(uri);
+      if (documentContext == null || !documentContext.isSymbolTreeStale()) {
         return false;
       }
       if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
