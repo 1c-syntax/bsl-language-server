@@ -63,28 +63,76 @@ final class TypeDecorations {
   /** Слияние плоских карт: пересекающиеся ключи сливаются {@code merger}. */
   static <V> Map<TypeRef, V> mergedFlat(Map<TypeRef, V> first, Map<TypeRef, V> second,
                                         BinaryOperator<V> merger) {
-    if (second.isEmpty()) {
+    if (first == second || second.isEmpty()) {
       return first;
     }
-    var result = new LinkedHashMap<>(first);
-    second.forEach((TypeRef ref, V value) -> result.merge(ref, value, merger));
-    return result;
+    if (first.isEmpty()) {
+      return second;
+    }
+    Map<TypeRef, V> result = null;
+    for (var entry : second.entrySet()) {
+      var ref = entry.getKey();
+      var incoming = entry.getValue();
+      var existing = first.get(ref);
+      var merged = existing == null ? incoming : merger.apply(existing, incoming);
+      if (existing == null || merged != existing) {
+        if (result == null) {
+          result = new LinkedHashMap<>(first);
+        }
+        result.put(ref, merged);
+      }
+    }
+    return result == null ? first : result;
   }
 
   /** Слияние вложенных карт: сливаются и типы-ключи, и записи внутри них. */
   static <V> Map<TypeRef, Map<String, V>> mergedNested(Map<TypeRef, Map<String, V>> first,
                                                        Map<TypeRef, Map<String, V>> second,
                                                        BinaryOperator<V> merger) {
-    if (second.isEmpty()) {
+    if (first == second || second.isEmpty()) {
       return first;
     }
-    var result = new LinkedHashMap<TypeRef, Map<String, V>>();
-    first.forEach((TypeRef ref, Map<String, V> entries) -> result.put(ref, new LinkedHashMap<>(entries)));
-    second.forEach((TypeRef ref, Map<String, V> entries) -> {
-      var target = result.computeIfAbsent(ref, key -> new LinkedHashMap<>());
-      entries.forEach((String name, V value) -> target.merge(name, value, merger));
-    });
-    return result;
+    if (first.isEmpty()) {
+      return second;
+    }
+    Map<TypeRef, Map<String, V>> result = null;
+    for (var entry : second.entrySet()) {
+      var ref = entry.getKey();
+      var incomingMap = entry.getValue();
+      var existingMap = first.get(ref);
+      var mergedMap = existingMap == null ? incomingMap : mergedInner(existingMap, incomingMap, merger);
+      if (existingMap == null || mergedMap != existingMap) {
+        if (result == null) {
+          result = new LinkedHashMap<>(first);
+        }
+        result.put(ref, mergedMap);
+      }
+    }
+    return result == null ? first : result;
+  }
+
+  private static <V> Map<String, V> mergedInner(Map<String, V> first, Map<String, V> second,
+                                                BinaryOperator<V> merger) {
+    if (first == second || second.isEmpty()) {
+      return first;
+    }
+    if (first.isEmpty()) {
+      return second;
+    }
+    Map<String, V> result = null;
+    for (var entry : second.entrySet()) {
+      var name = entry.getKey();
+      var incoming = entry.getValue();
+      var existing = first.get(name);
+      var merged = existing == null ? incoming : merger.apply(existing, incoming);
+      if (existing == null || merged != existing) {
+        if (result == null) {
+          result = new LinkedHashMap<>(first);
+        }
+        result.put(name, merged);
+      }
+    }
+    return result == null ? first : result;
   }
 
   /** Замена ключей плоской карты: сошедшиеся в один ключ значения сливаются. */

@@ -44,7 +44,7 @@ final class CompilationContextMemo {
 
   Optional<MethodContext> contextAt(DocumentContext document, Position position,
                                      CompilationContextResolver resolver) {
-    var symbol = document.getSymbolTree().getSymbolAtPosition(position);
+    var symbol = document.getSymbolTreeNoLock().getSymbolAtPosition(position);
     var method = symbol instanceof MethodSymbol enclosing ? Optional.of(enclosing)
       : symbol.getRootParent(MethodSymbol.class).map(MethodSymbol.class::cast);
     var profile = methodContext(document, method.flatMap(MethodSymbol::getCompilerDirectiveKind), resolver);
