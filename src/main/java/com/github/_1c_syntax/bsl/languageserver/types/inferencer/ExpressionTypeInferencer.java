@@ -100,6 +100,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -144,6 +145,9 @@ public class ExpressionTypeInferencer {
   private static final TypeRef DATE = new TypeRef(TypeKind.PRIMITIVE, "Дата");
   private static final TypeRef UNDEFINED = new TypeRef(TypeKind.PRIMITIVE, "Неопределено");
   private static final TypeRef NULL = new TypeRef(TypeKind.PRIMITIVE, "Null");
+
+  private static final ThreadLocal<Map<ActiveRootCellKey, VariableFlowAnalyzer.FlowSession>> ACTIVE_ROOT_SESSIONS =
+    new ThreadLocal<>();
 
   private final TypeRegistry typeRegistry;
   private final CompilationContextResolver compilationContextResolver;
@@ -366,14 +370,14 @@ public class ExpressionTypeInferencer {
       return TypeSet.EMPTY;
     }
     if (atDepthLimit(ctx)) {
-      ctx.depthCut = true;
+      ctx.noteDepthCut();
       return TypeSet.EMPTY;
     }
     var cacheKey = cacheKeyFor(node, ctx);
     var uri = ctx.documentContext.getUri();
-    var revision = inferredExpressionTypeIndex.inputRevision();
-    if (cacheKey != null) {
-      var cached = inferredExpressionTypeIndex.get(uri, cacheKey);
+    var neutralQuery = cacheKey == null ? null : inferredExpressionTypeIndex.neutralQuery(uri, cacheKey);
+    if (neutralQuery != null) {
+      var cached = neutralQuery.cached();
       if (cached != null) {
         return cached;
       }
@@ -381,8 +385,8 @@ public class ExpressionTypeInferencer {
     ctx.depth++;
     try {
       var result = inferWithContexts(node, ctx, useCallerContext, tryReturnedLocalProjection);
-      if (cacheKey != null && completeRoot(ctx)) {
-        inferredExpressionTypeIndex.put(uri, cacheKey, result, ctx.dependencies, revision);
+      if (neutralQuery != null && completeRoot(ctx)) {
+        inferredExpressionTypeIndex.put(neutralQuery, result, ctx.dependencies);
       }
       return result;
     } finally {
@@ -961,11 +965,9 @@ public class ExpressionTypeInferencer {
     if (member.kind() != expectedKind || !member.matches(memberName)) {
       return TypeSet.EMPTY;
     }
-    if (ctx.contextualReturns.preparingCells) {
-      var source = member.getSourceSymbol().orElse(null);
-      if (source instanceof SourceDefinedSymbol symbol) {
-        notePreparedMemberInput(symbol, ctx);
-      }
+    var source = member.getSourceSymbol().orElse(null);
+    if (source instanceof SourceDefinedSymbol symbol) {
+      noteMemberInput(symbol, ctx);
     }
     // Для метода проектного модуля (в т.ч. вызванного межмодульно как
     // ОбщийМодуль.Метод()) берём полный тип возврата из индекса символов —
@@ -992,13 +994,21 @@ public class ExpressionTypeInferencer {
     return result;
   }
 
-  private void notePreparedMemberInput(SourceDefinedSymbol symbol, InferenceContext ctx) {
+  private void noteMemberInput(SourceDefinedSymbol symbol, InferenceContext ctx) {
     if (symbol.getOwner() != ctx.documentContext) {
       ctx.dependencies.add(symbol.getOwner().getUri());
       return;
     }
     if (symbol instanceof VariableSymbol variable && commentTypeResolver.hasExternalTypeLinks(variable)) {
+      noteExternalCommentLink(ctx);
+    }
+  }
+
+  private static void noteExternalCommentLink(InferenceContext ctx) {
+    if (ctx.contextualReturns.preparingCells) {
       ctx.noteMissingData();
+    } else {
+      ctx.contextualReturns.noteUnshareableRead();
     }
   }
 
@@ -1193,17 +1203,17 @@ public class ExpressionTypeInferencer {
       ctx.dependencies.add(owner.getUri());
       return;
     }
-    if (ctx.contextualReturns.preparingCells && symbolTypeIndex.returnMayReadAnotherDocument(method)) {
-      ctx.noteMissingData();
+    if (symbolTypeIndex.returnMayReadAnotherDocument(method)) {
+      noteExternalCommentLink(ctx);
     }
   }
 
   private TypeSet neutralReferenceType(MethodSymbol method, InferenceContext ctx) {
-    ctx.contextualReturns.noteCellRead();
     TypeSet result;
     if (method.getOwner() == ctx.documentContext) {
       result = neutralReturnTypes(method, ctx);
     } else {
+      ctx.contextualReturns.noteCellRead();
       if (method.isFunction() && !methodReturnTypeIndexer.isIndexed(method)) {
         ctx.noteMissingMethod(method);
       }
@@ -1219,17 +1229,43 @@ public class ExpressionTypeInferencer {
 
   /** Повторный вызов с теми же входами переиспользует и неполный ответ только внутри этого запроса. */
   private TypeSet neutralReturnTypes(MethodSymbol method, InferenceContext ctx) {
+    var diagnosticMemo = diagnosticIncompleteCellReturnMemo(ctx);
+    var diagnosticHit = lookupDiagnosticIncompleteReturn(method, null, diagnosticMemo, ctx);
+    if (diagnosticHit != null) {
+      return diagnosticHit;
+    }
+    var sameFlow = method.getOwner() == ctx.documentContext && ctx.executionContext == null;
+    if (!sameFlow) {
+      ctx.contextualReturns.noteCellRead();
+    }
     var guard = ctx.contextualReturns.guard(new ContextualReturnKey(method, null), ctx);
     var reusable = canUseContextualReturns(ctx);
-    var previous = reusable ? ctx.contextualReturns.get(guard) : null;
+    var allowIndependent = sameFlow && ctx.flowSession.cellsComputing();
+    var previous = reusable ? ctx.contextualReturns.get(guard, allowIndependent) : null;
     if (previous != null) {
       inheritReturn(previous, ctx);
       return previous.types();
     }
+    return computeAndRememberNeutralReturn(method, ctx, guard, reusable, allowIndependent, sameFlow, diagnosticMemo);
+  }
+
+  private TypeSet computeAndRememberNeutralReturn(
+    MethodSymbol method,
+    InferenceContext ctx,
+    ContextualReturnCache.Guard guard,
+    boolean reusable,
+    boolean allowIndependent,
+    boolean sameFlow,
+    @Nullable DiagnosticReturnMemo diagnosticMemo
+  ) {
     var revision = ctx.contextualReturns.revision();
+    var cellReads = ctx.contextualReturns.cellReads();
     var nested = ctx.nested(method.getOwner(), null);
     var inputs = reusable ? ctx.contextualReturns.approximationInputs(guard) : new Object();
     var estimate = computeNeutralReturn(method, ctx, nested, inputs);
+    if (!(estimate instanceof MethodReturnTypeIndexer.ComputedReturnTypes) && sameFlow) {
+      ctx.contextualReturns.noteCellRead();
+    }
     var types = estimate == null ? symbolTypeIndex.getReturnTypes(method)
       : symbolTypeIndex.getReturnTypes(method, estimate.types());
     if (!hasCurrentReturnInputs(ctx)) {
@@ -1238,17 +1274,92 @@ public class ExpressionTypeInferencer {
     var result = returnSnapshot(types, nested);
     inheritReturn(result, ctx);
     ctx.failed |= nested.failed;
-    if (estimate instanceof MethodReturnTypeIndexer.ComputedReturnTypes
-      && reusable && canUseContextualReturns(nested)) {
+    if (estimate instanceof MethodReturnTypeIndexer.ComputedReturnTypes && reusable) {
+      rememberNeutralReturn(ctx, nested, guard, result, allowIndependent, revision, cellReads);
+    }
+    maybeStoreDiagnosticNeutralReturn(method, nested, diagnosticMemo, types);
+    return types;
+  }
+
+  private void maybeStoreDiagnosticNeutralReturn(
+    MethodSymbol method,
+    InferenceContext nested,
+    @Nullable DiagnosticReturnMemo diagnosticMemo,
+    TypeSet types
+  ) {
+    if (diagnosticMemo != null && canStoreDiagnosticIncompleteReturn(nested, diagnosticMemo.inputRevision())
+      && !hasExternalCut(method, nested)) {
+      diagnosticMemo.session().rememberIncompleteCellReturn(method, null, diagnosticMemo.inputRevision(), types);
+    }
+  }
+
+  private static void rememberNeutralReturn(
+    InferenceContext ctx,
+    InferenceContext nested,
+    ContextualReturnCache.Guard guard,
+    ContextualReturnCache.Result result,
+    boolean allowIndependent,
+    long revision,
+    long cellReads
+  ) {
+    if (!canUseContextualReturns(nested)) {
+      return;
+    }
+    if (allowIndependent && canRememberReturn(nested)
+      && revision == ctx.contextualReturns.revision()
+      && cellReads == ctx.contextualReturns.cellReads()) {
+      ctx.contextualReturns.rememberWithoutCellInputs(guard, result);
+    } else {
       ctx.contextualReturns.remember(guard, result, revision);
     }
-    return types;
+  }
+
+  private static @Nullable TypeSet lookupDiagnosticIncompleteReturn(
+    MethodSymbol method,
+    @Nullable ExecutionContext target,
+    @Nullable DiagnosticReturnMemo diagnosticMemo,
+    InferenceContext ctx
+  ) {
+    if (diagnosticMemo == null) {
+      return null;
+    }
+    var cached = diagnosticMemo.session().getIncompleteCellReturn(method, target, diagnosticMemo.inputRevision());
+    if (cached != null) {
+      noteDiagnosticIncompleteCellReturnHit(ctx);
+    }
+    return cached;
+  }
+
+  private boolean canStoreDiagnosticIncompleteReturn(InferenceContext nested, long inputRevision) {
+    return inputRevision == inferredExpressionTypeIndex.inputRevision()
+      && nested.hasIncompleteCellInput()
+      && !nested.failed
+      && !nested.hasOtherMissingInputs();
+  }
+
+  private boolean canUseDiagnosticIncompleteCellReturnMemo(InferenceContext ctx) {
+    if (!workspacePopulated
+      || ctx.contextualReturns.resolvingDeferredReturns
+      || ctx.contextualReturns.preparingCells) {
+      return false;
+    }
+    return ctx.visited.size() == 1
+      && ctx.inProgress.isEmpty()
+      && !ctx.refining
+      && !ctx.flowSession.computing();
+  }
+
+  private static void noteDiagnosticIncompleteCellReturnHit(InferenceContext ctx) {
+    if (ctx.flowSession.contextTracking) {
+      ctx.flowSession.contextSensitive = true;
+    }
+    ctx.noteIncompleteCellInput();
   }
 
   private MethodReturnTypeIndexer.@Nullable OnDemandReturnTypes computeNeutralReturn(
     MethodSymbol method, InferenceContext caller, InferenceContext nested, Object inputs
   ) {
-    if (caller.contextualReturns.preparingCells) {
+    if (caller.contextualReturns.preparingCells || caller.contextualReturns.computingRootCells) {
       return method.isFunction() && !methodReturnTypeIndexer.isIndexed(method) ? returnTypesOfBody(method, nested) : null;
     }
     return methodReturnTypeIndexer.computeOrReuse(method, () -> returnTypesOfBody(method, nested),
@@ -1259,7 +1370,9 @@ public class ExpressionTypeInferencer {
     ctx.inheritMissingInputs(result.missingInputs(), result.incompleteCellInput());
     ctx.cycleCut |= result.cycleCut();
     ctx.bodyInFlowCut |= result.bodyInFlowCut();
-    ctx.depthCut |= result.depthCut();
+    if (result.depthCut()) {
+      ctx.noteDepthCut();
+    }
     ctx.consulted.addAll(result.consulted());
     ctx.cutMethods.addAll(result.cutMethods());
     ctx.flowBodiesRead.addAll(result.flowBodiesRead());
@@ -1269,7 +1382,7 @@ public class ExpressionTypeInferencer {
   private static ContextualReturnCache.Result returnSnapshot(TypeSet types, InferenceContext ctx) {
     return new ContextualReturnCache.Result(types, Set.copyOf(ctx.consulted), Set.copyOf(ctx.dependencies),
       Set.copyOf(ctx.cutMethods), Set.copyOf(ctx.flowBodiesRead), ctx.cycleCut, ctx.bodyInFlowCut, ctx.depthCut,
-      ctx.missingInputSnapshot(), ctx.hasIncompleteCellInput());
+      ctx.missingInputSnapshot(), ctx.hasIncompleteCellInput() || ctx.flowSession.cellsIncomplete());
   }
 
   /** Локальная функция без ограничений компиляции, возвращающая только имена общих модулей. */
@@ -1277,7 +1390,7 @@ public class ExpressionTypeInferencer {
     var owner = method.getOwner();
     if (owner != ctx.documentContext || !method.isFunction() || method.getCompilerDirectiveKind().isPresent()
         || owner.getMdObject().filter(CommonModule.class::isInstance).isEmpty()
-        || !ExecutionContext.forFileType(owner.getFileType()).equals(owner.getSymbolTree().getMethodPreprocessorContexts(method))) {
+        || !ExecutionContext.forFileType(owner.getFileType()).equals(owner.getSymbolTreeNoLock().getMethodPreprocessorContexts(method))) {
       return false;
     }
     var session = DiagnosticDeclarationSession.current();
@@ -1287,7 +1400,7 @@ public class ExpressionTypeInferencer {
       var returns = Trees.findAllRuleNodes(body, BSLParser.RULE_returnStatement);
       if (returns.isEmpty()) return false;
       for (var statement : returns) {
-        var expression = DiagnosticDeclarationSession.expressionTree(((BSLParser.ReturnStatementContext) statement).expression());
+        var expression = variableFlowAnalyzer.expressionTree(owner, ((BSLParser.ReturnStatementContext) statement).expression());
         if (expression == null || !isModuleReference(expression, owner)) return false;
       }
       return !VariableFlowAnalyzer.containsPreprocessor(body);
@@ -1319,6 +1432,7 @@ public class ExpressionTypeInferencer {
       return inferContextualReturnTypes(method, ctx, context);
     }
     ctx.contextualReturns.noteCellRead();
+    ctx.contextualReturns.noteUnshareableRead();
 
     var serverContext = owner.getServerContext();
     var lock = serverContext.getDocumentLock(owner.getUri()).readLock();
@@ -1350,7 +1464,7 @@ public class ExpressionTypeInferencer {
     var profile = ctx.compilation().methodContext(owner, method.getCompilerDirectiveKind(), compilationContextResolver);
     var target = profile.map(value -> compilationContextResolver.targetContext(
       ctx.documentContext, owner, value, context)).orElse(context);
-    var branch = owner.getSymbolTree().getMethodPreprocessorContexts(method);
+    var branch = owner.getSymbolTreeNoLock().getMethodPreprocessorContexts(method);
     if ((profile.isPresent() && !profile.get().contexts().contains(target))
         || (branch != null && !branch.contains(target))) {
       return null;
@@ -1372,55 +1486,169 @@ public class ExpressionTypeInferencer {
    * @param context режим в точке вызова до перехода в целевой метод.
    * @return тип с учётом достижимых возвратов и документирующего комментария.
    */
+  private record DiagnosticReturnMemo(DiagnosticDeclarationSession session, long inputRevision) { }
+
+  private @Nullable DiagnosticReturnMemo diagnosticIncompleteCellReturnMemo(InferenceContext ctx) {
+    if (!canUseDiagnosticIncompleteCellReturnMemo(ctx)) {
+      return null;
+    }
+    var session = DiagnosticDeclarationSession.current();
+    return session == null ? null : new DiagnosticReturnMemo(session, inferredExpressionTypeIndex.inputRevision());
+  }
+
   private TypeSet inferContextualReturnTypes(MethodSymbol method, InferenceContext ctx, ExecutionContext context) {
     var target = reachableReturnContext(method, ctx, context);
     if (target == null) {
       return TypeSet.EMPTY;
+    }
+    var diagnosticMemo = diagnosticIncompleteCellReturnMemo(ctx);
+    var diagnosticHit = lookupDiagnosticIncompleteReturn(method, target, diagnosticMemo, ctx);
+    if (diagnosticHit != null) {
+      return diagnosticHit;
     }
     var key = new ContextualReturnKey(method, target);
     var sameFlow = method.getOwner() == ctx.documentContext && target == ctx.executionContext;
     if (!sameFlow) {
       ctx.contextualReturns.noteCellRead();
     }
-    var reusable = canUseContextualReturns(ctx);
-    var remembered = reusable ? ctx.contextualReturns.get(key) : null;
+    var guard = ctx.contextualReturns.guard(key, ctx);
+    var sharedQuery = canShareContextualReturn(method, ctx)
+      ? inferredExpressionTypeIndex.contextualMethodQuery(method.getOwner().getUri(), method, target)
+      : null;
+    var settled = reuseSettledContextualReturn(sharedQuery, key, guard, sameFlow, ctx);
+    if (settled != null) {
+      return settled;
+    }
+    // Вне расчёта ячеек достаточно обычного чтения результата по ключу.
+    var allowIndependent = sameFlow && ctx.flowSession.cellsComputing();
+    var local = reuseRequestLocalContextualReturn(key, guard, allowIndependent, ctx);
+    if (local != null) {
+      return local;
+    }
+    return computeContextualReturnTypes(method, target, ctx, guard, allowIndependent, sameFlow, sharedQuery,
+      diagnosticMemo);
+  }
+
+  private static @Nullable TypeSet reuseSettledContextualReturn(
+    InferredExpressionTypeIndex.@Nullable ContextualMethodQuery sharedQuery,
+    ContextualReturnKey key,
+    ContextualReturnCache.Guard guard,
+    boolean sameFlow,
+    InferenceContext ctx
+  ) {
+    var settled = sharedQuery == null ? null : sharedQuery.cached();
+    if (settled == null || !matchesSharedContextualReturn(settled, guard, ctx)) {
+      return null;
+    }
+    if (sameFlow && settled.hadCellReads()) {
+      ctx.contextualReturns.noteCellRead();
+    }
+    if (sameFlow && settled.contextSensitive()) {
+      markContextSensitive(ctx);
+    }
+    ctx.dependencies.addAll(settled.dependencies());
+    ctx.consulted.addAll(settled.consulted());
+    ctx.flowBodiesRead.addAll(settled.flowBodiesRead());
+    ctx.contextualReturns.remember(key, settled.types(), 0L);
+    return settled.types();
+  }
+
+  private static @Nullable TypeSet reuseRequestLocalContextualReturn(
+    ContextualReturnKey key,
+    ContextualReturnCache.Guard guard,
+    boolean allowIndependent,
+    InferenceContext ctx
+  ) {
+    if (!canUseContextualReturns(ctx)) {
+      return null;
+    }
+    var remembered = ctx.contextualReturns.get(key);
     if (remembered != null) {
       return remembered;
     }
-
-    var guard = ctx.contextualReturns.guard(key, ctx);
-    // Вне расчёта ячеек достаточно обычного чтения результата по ключу.
-    var allowIndependent = sameFlow && ctx.flowSession.cellsComputing();
-    var partial = reusable ? ctx.contextualReturns.get(guard, allowIndependent) : null;
-    if (partial != null) {
-      inheritReturn(partial, ctx);
-      return partial.types();
+    var partial = ctx.contextualReturns.get(guard, allowIndependent);
+    if (partial == null) {
+      return null;
     }
-    return computeContextualReturnTypes(method, target, ctx, guard, allowIndependent);
+    inheritReturn(partial, ctx);
+    return partial.types();
   }
 
-  private TypeSet computeContextualReturnTypes(MethodSymbol method, ExecutionContext target, InferenceContext ctx,
-                                                ContextualReturnCache.Guard guard, boolean allowIndependent) {
+  private boolean canShareContextualReturn(MethodSymbol method, InferenceContext ctx) {
+    return workspacePopulated
+      && method.getOwner() == ctx.documentContext
+      && isNormalReturnPass(ctx)
+      && isShareableRequestState(ctx);
+  }
+
+  private static boolean isNormalReturnPass(InferenceContext ctx) {
+    return !ctx.failed
+      && !ctx.refining
+      && !ctx.contextualReturns.preparingCells
+      && !ctx.contextualReturns.resolvingDeferredReturns;
+  }
+
+  private static boolean isShareableRequestState(InferenceContext ctx) {
+    return ctx.inProgress.isEmpty()
+      && ctx.contextualReturns.revision() == 0
+      && hasCleanContextualFlow(ctx.flowSession);
+  }
+
+  private static boolean hasCleanContextualFlow(VariableFlowAnalyzer.FlowSession session) {
+    return !session.cellsComputing() && !session.cellsIncomplete();
+  }
+
+  private static boolean matchesSharedContextualReturn(
+    InferredExpressionTypeIndex.SettledContextualReturn entry,
+    ContextualReturnCache.Guard guard,
+    InferenceContext ctx
+  ) {
+    if (ctx.depth > entry.maxVerifiedStartDepth()) {
+      return false;
+    }
+    if (!Collections.disjoint(entry.consulted(), ctx.visited)) {
+      return false;
+    }
+    if (!guard.activeBodies().isEmpty()) {
+      if (!Collections.disjoint(entry.flowBodiesRead(), guard.activeBodies())) {
+        return false;
+      }
+      if (!Collections.disjoint(entry.consulted(), guard.activeMethods())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private record EvaluatedContextualReturn(TypeSet inferred, boolean intrinsicSensitive) { }
+
+  private TypeSet computeContextualReturnTypes(
+    MethodSymbol method,
+    ExecutionContext target,
+    InferenceContext ctx,
+    ContextualReturnCache.Guard guard,
+    boolean allowIndependent,
+    boolean sameFlow,
+    InferredExpressionTypeIndex.@Nullable ContextualMethodQuery sharedQuery,
+    @Nullable DiagnosticReturnMemo diagnosticMemo
+  ) {
     var revision = ctx.contextualReturns.revision();
     var cellReads = ctx.contextualReturns.cellReads();
+    var unshareableReads = ctx.contextualReturns.unshareableReads();
+    if (symbolTypeIndex.returnMayReadAnotherDocument(method)) {
+      ctx.contextualReturns.noteUnshareableRead();
+    }
     var nested = ctx.nested(method.getOwner(), target);
-    var inferred = returnTypesInContext(method, nested, target);
-    ctx.inheritMissingInputs(nested);
-    ctx.failed |= nested.failed;
-    ctx.cycleCut |= nested.cycleCut;
-    ctx.bodyInFlowCut |= nested.bodyInFlowCut;
-    ctx.depthCut |= nested.depthCut;
-    ctx.dependencies.addAll(nested.dependencies);
-    ctx.consulted.addAll(nested.consulted);
-    ctx.cutMethods.addAll(nested.cutMethods);
-    ctx.flowBodiesRead.addAll(nested.flowBodiesRead);
-    var result = symbolTypeIndex.getReturnTypes(method, inferred);
+    var evaluated = evaluateContextualReturnBody(method, target, nested, sameFlow, sharedQuery != null);
+    inheritNestedContextualState(ctx, nested);
+    var result = symbolTypeIndex.getReturnTypes(method, evaluated.inferred());
+    var hadCellReads = cellReads != ctx.contextualReturns.cellReads();
     if (canRememberReturn(nested)) {
-      if (allowIndependent && revision == ctx.contextualReturns.revision()
-          && cellReads == ctx.contextualReturns.cellReads()) {
-        ctx.contextualReturns.rememberWithoutCellInputs(guard, returnSnapshot(result, nested));
-      } else {
-        ctx.contextualReturns.remember(guard.key(), result, revision);
+      rememberCompletedContextualReturn(ctx, nested, guard, result, revision, allowIndependent, hadCellReads);
+      if (sharedQuery != null && unshareableReads == ctx.contextualReturns.unshareableReads()
+        && canPublishSettledContextualReturn(ctx, nested, guard, revision)) {
+        publishSettledContextualReturn(sharedQuery, nested, guard.depth(), result,
+          evaluated.intrinsicSensitive(), hadCellReads);
       }
       return result;
     }
@@ -1428,7 +1656,108 @@ public class ExpressionTypeInferencer {
     if (!nested.hasOtherMissingInputs() && canUseContextualReturns(nested)) {
       ctx.contextualReturns.remember(guard, returnSnapshot(result, nested), revision);
     }
+    if (diagnosticMemo != null && canStoreDiagnosticIncompleteReturn(nested, diagnosticMemo.inputRevision())
+      && !nested.hasCut()) {
+      diagnosticMemo.session().rememberIncompleteCellReturn(method, target, diagnosticMemo.inputRevision(), result);
+    }
     return result;
+  }
+
+  private EvaluatedContextualReturn evaluateContextualReturnBody(
+    MethodSymbol method,
+    ExecutionContext target,
+    InferenceContext nested,
+    boolean sameFlow,
+    boolean trackIntrinsicSensitivity
+  ) {
+    if (!trackIntrinsicSensitivity) {
+      return new EvaluatedContextualReturn(returnTypesInContext(method, nested, target), false);
+    }
+    var callerTracking = nested.flowSession.contextTracking;
+    var callerSensitive = nested.flowSession.contextSensitive;
+    if (!callerTracking) {
+      variableFlowAnalyzer.startContextTracking(nested.flowSession);
+    }
+    nested.flowSession.contextFreeDeclarations = true;
+    nested.flowSession.contextSensitive = false;
+    try {
+      var inferred = returnTypesInContext(method, nested, target);
+      return new EvaluatedContextualReturn(inferred, nested.flowSession.contextSensitive);
+    } finally {
+      var intrinsic = nested.flowSession.contextSensitive;
+      nested.flowSession.contextTracking = callerTracking;
+      nested.flowSession.contextSensitive = restoredSensitivity(sameFlow, callerTracking, callerSensitive, intrinsic);
+    }
+  }
+
+  private static boolean restoredSensitivity(boolean sameFlow, boolean callerTracking,
+                                             boolean callerSensitive, boolean intrinsic) {
+    if (!sameFlow) {
+      return callerSensitive;
+    }
+    return callerSensitive || (callerTracking && intrinsic);
+  }
+
+  private static void rememberCompletedContextualReturn(
+    InferenceContext ctx,
+    InferenceContext nested,
+    ContextualReturnCache.Guard guard,
+    TypeSet result,
+    long revision,
+    boolean allowIndependent,
+    boolean hadCellReads
+  ) {
+    if (allowIndependent && revision == ctx.contextualReturns.revision() && !hadCellReads) {
+      ctx.contextualReturns.rememberWithoutCellInputs(guard, returnSnapshot(result, nested));
+    } else {
+      ctx.contextualReturns.remember(guard.key(), result, revision);
+    }
+  }
+
+  private void publishSettledContextualReturn(
+    InferredExpressionTypeIndex.ContextualMethodQuery sharedQuery,
+    InferenceContext nested,
+    int depth,
+    TypeSet result,
+    boolean intrinsicSensitive,
+    boolean hadCellReads
+  ) {
+    inferredExpressionTypeIndex.put(sharedQuery, new InferredExpressionTypeIndex.SettledContextualReturn(
+      result,
+      Set.copyOf(nested.consulted),
+      Set.copyOf(nested.dependencies),
+      Set.copyOf(nested.flowBodiesRead),
+      depth,
+      intrinsicSensitive,
+      hadCellReads
+    ));
+  }
+
+  private static boolean canPublishSettledContextualReturn(
+    InferenceContext ctx,
+    InferenceContext nested,
+    ContextualReturnCache.Guard guard,
+    long revision
+  ) {
+    return hasCurrentReturnInputs(ctx)
+      && revision == 0
+      && ctx.contextualReturns.revision() == 0
+      && hasCleanContextualFlow(nested.flowSession)
+      && Collections.disjoint(nested.flowBodiesRead, guard.activeBodies());
+  }
+
+  private static void inheritNestedContextualState(InferenceContext ctx, InferenceContext nested) {
+    ctx.inheritMissingInputs(nested);
+    ctx.failed |= nested.failed;
+    ctx.cycleCut |= nested.cycleCut;
+    ctx.bodyInFlowCut |= nested.bodyInFlowCut;
+    if (nested.depthCut) {
+      ctx.noteDepthCut();
+    }
+    ctx.dependencies.addAll(nested.dependencies);
+    ctx.consulted.addAll(nested.consulted);
+    ctx.cutMethods.addAll(nested.cutMethods);
+    ctx.flowBodiesRead.addAll(nested.flowBodiesRead);
   }
 
   /** Только завершённые результаты без текущих приближений переживают вложенный вызов. */
@@ -1459,13 +1788,13 @@ public class ExpressionTypeInferencer {
    * @return {@code true}, если расчёт по телу метода начат и не завершён.
    */
   private static boolean bodyInFlow(MethodSymbol method, InferenceContext ctx) {
-    // Расчёт по потоку идёт только по телам документа, для которого ведётся вывод, — чужие
-    // тела в нём не считаются. Документы сравниваются по ссылке, как и везде здесь.
-    if (method.getOwner() != ctx.documentContext || !ctx.flowSession.computing()) {
-      return false;
-    }
-    var body = VariableFlowAnalyzer.bodyAt(ctx.documentContext, method.getSubNameRange().getStart());
-    return body != null && ctx.flowSession.computing(body);
+    var owner = method.getOwner();
+    var currentSession = owner == ctx.documentContext ? ctx.flowSession : null;
+    return ctx.contextualReturns.isBodyInFlow(
+      owner,
+      currentSession,
+      () -> VariableFlowAnalyzer.bodyAt(owner, method.getSubNameRange().getStart())
+    );
   }
 
   /**
@@ -1569,7 +1898,7 @@ public class ExpressionTypeInferencer {
     InferenceContext ctx
   ) {
     if (atDepthLimit(ctx)) {
-      ctx.depthCut = true;
+      ctx.noteDepthCut();
       return new MethodReturnTypeIndexer.ComputedReturnTypes(TypeSet.EMPTY, Set.of(), false);
     }
     try (var scope = MemberLookupSession.openIfAbsent()) {
@@ -1578,8 +1907,9 @@ public class ExpressionTypeInferencer {
           && needsOwnApproximation(method, ctx)) {
         types = refinedByOwnValue(method, types, ctx);
       }
+      var externalCut = hasExternalCut(method, ctx);
       return new MethodReturnTypeIndexer.ComputedReturnTypes(types, Set.copyOf(ctx.consulted),
-        ctx.sawMissing() || ctx.failed, ctx.incompleteMethodReturns());
+        ctx.sawMissing() || ctx.failed, ctx.incompleteMethodReturns(), externalCut);
     } catch (StackOverflowError | RuntimeException e) {
       // Пустое значение метода сохранится как окончательное, и все его вызывающие останутся
       // ни с чем. Без записи в журнал это выглядит как «у метода не выводится тип», а не
@@ -1592,16 +1922,24 @@ public class ExpressionTypeInferencer {
   }
 
   /**
-   * Вложенный расчёт может быть усечён защитой вызывающего. Самостоятельному запросу
-   * с полными входными данными собственное приближение нужно при повторном входе в этот метод.
-   * В проходе по ячейкам отсечённый вызов уточняет метод, на котором замкнулся цикл.
-   * Промежуточные методы используют это приближение при следующем обходе цикла.
+   * Собственное приближение нужно только тому методу, на котором замкнулся цикл,
+   * и не запускается повторно внутри уже идущего уточнения.
    */
   private static boolean needsOwnApproximation(MethodSymbol method, InferenceContext ctx) {
-    if (ctx.flowSession.cellsComputing()) {
-      return ctx.cutMethods.contains(method);
+    return !ctx.refining && ctx.cutMethods.contains(method);
+  }
+
+  /** Отсечение внешним стеком вызовов, активным телом или лимитом глубины делает результат предварительным. */
+  private static boolean hasExternalCut(MethodSymbol method, InferenceContext ctx) {
+    if (ctx.depthCut || ctx.bodyInFlowCut || ctx.refining) {
+      return true;
     }
-    return ctx.visited.size() > 1 || ctx.flowSession.computing() || ctx.sawMissing() || ctx.cutMethods.contains(method);
+    for (var cut : ctx.cutMethods) {
+      if (cut != method && ctx.visited.contains(cut)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private TypeSet returnTypesInContext(MethodSymbol method, InferenceContext ctx, @Nullable ExecutionContext context) {
@@ -1631,11 +1969,7 @@ public class ExpressionTypeInferencer {
   private TypeSet refinedByOwnValue(MethodSymbol method, TypeSet approximation, InferenceContext ctx) {
     var current = approximation;
     for (var pass = 0; pass < MAX_REFINING_PASSES; pass++) {
-      var refining = ctx.forRefinement();
-      refining.depth = ctx.depth + 1;
-      refining.refining = true;
-      refining.visited.add(method);
-      refining.inProgress.put(method, current);
+      var refining = ctx.forRefinement(method, current);
       var refined = returnTypesInContext(method, refining, null);
       ctx.consulted.addAll(refining.consulted);
       ctx.cutMethods.addAll(refining.cutMethods);
@@ -1643,7 +1977,9 @@ public class ExpressionTypeInferencer {
       ctx.dependencies.addAll(refining.dependencies);
       ctx.inheritMissingInputs(refining);
       ctx.failed |= refining.failed;
-      ctx.depthCut |= refining.depthCut;
+      if (refining.depthCut) {
+        ctx.noteDepthCut();
+      }
       // recursiveKnot использует типы и уточнения приближения. Изменение только признака полноты
       // не меняет вход следующего прохода, а наружу нужно вернуть результат уточнения.
       if (refined.isEmpty() || refined.equals(current.withUnknownAlternative(refined.hasUnknownAlternative()))) {
@@ -1832,7 +2168,9 @@ public class ExpressionTypeInferencer {
       ctx.failed |= nested.failed;
       ctx.cycleCut |= nested.cycleCut;
       ctx.bodyInFlowCut |= nested.bodyInFlowCut;
-      ctx.depthCut |= nested.depthCut;
+      if (nested.depthCut) {
+        ctx.noteDepthCut();
+      }
       ctx.dependencies.addAll(nested.dependencies);
       ctx.consulted.addAll(nested.consulted);
       ctx.cutMethods.addAll(nested.cutMethods);
@@ -1860,7 +2198,8 @@ public class ExpressionTypeInferencer {
    * @return данные для {@link VariableFlowAnalyzer}.
    */
   private FlowInputs flowInputs(VariableSymbol variable, InferenceContext ctx) {
-    var cacheable = ctx.visited.size() <= 1 && !ctx.refining && !ctx.contextualReturns.preparingCells;
+    var maxRootVisited = ctx.contextualReturns.computingRootCells ? 0 : 1;
+    var cacheable = ctx.visited.size() <= maxRootVisited && !ctx.refining && !ctx.contextualReturns.preparingCells;
     var cached = ctx.flowInputs;
     if (cached != null && cached.cacheable() == cacheable) {
       return cached;
@@ -1875,22 +2214,27 @@ public class ExpressionTypeInferencer {
     // слияния и при возврате к объединению по области видимости. У переменной модуля за
     // ответом стоит обход индекса ссылок, поэтому он запоминается на время запроса.
     Map<VariableSymbol, TypeSet> declaredByVariable = new HashMap<>();
+    Set<VariableSymbol> externalLinkVariables = new HashSet<>(0);
     var sharedDeclarations = workspacePopulated ? DiagnosticDeclarationSession.current() : null;
     return (VariableSymbol target) -> {
       var cached = declaredByVariable.get(target);
       if (cached != null) {
+        if (externalLinkVariables.contains(target)) {
+          noteExternalCommentLink(ctx);
+        }
         return cached;
       }
-      return declaredFact(target, ctx, declaredByVariable, sharedDeclarations);
+      return declaredFact(target, ctx, declaredByVariable, externalLinkVariables, sharedDeclarations);
     };
   }
 
   private TypeSet declaredFact(VariableSymbol target, InferenceContext ctx,
                                Map<VariableSymbol, TypeSet> declaredByVariable,
+                               Set<VariableSymbol> externalLinkVariables,
                                @Nullable DiagnosticDeclarationSession sharedDeclarations) {
-    if (ctx.contextualReturns.preparingCells
-      && variableTypeSources.stream().anyMatch(source -> source.hasExternalTypeLinks(target))) {
-      ctx.noteMissingData();
+    if (variableTypeSources.stream().anyMatch(source -> source.hasExternalTypeLinks(target))) {
+      externalLinkVariables.add(target);
+      noteExternalCommentLink(ctx);
     }
     var revision = sharedDeclarations == null ? 0 : inferredExpressionTypeIndex.inputRevision();
     if (sharedDeclarations != null) {
@@ -1916,6 +2260,16 @@ public class ExpressionTypeInferencer {
   }
 
   private FlowInputs createFlowInputs(VariableSymbol variable, InferenceContext ctx, boolean cacheable) {
+    return createFlowInputs(variable, ctx, cacheable, false, false);
+  }
+
+  private FlowInputs createFlowInputs(
+    VariableSymbol variable,
+    InferenceContext ctx,
+    boolean cacheable,
+    boolean rootCellIsolation,
+    boolean transientCellCache
+  ) {
     var declaredOf = declaredFactsFor(ctx);
     // Операторы-мутаторы разбираются лениво и по одному разу на переменную: за ними стоит
     // обход индекса вызовов, а при готовом окружении в кэше они не нужны вовсе.
@@ -1939,10 +2293,25 @@ public class ExpressionTypeInferencer {
         .computeIfAbsent(target, key -> new Lazy<>(() -> propertyMethodInference.outParameterCallsOf(key)))
         .getOrCompute();
     var owner = variable.getOwner();
+    var ownerUri = owner.getUri();
     var variablesByBody = new IdentityHashMap<BSLParser.CodeBlockContext, BodyVariables>();
+    var allowIncomplete = rootCellIsolation || allowIncompleteRootCache(ctx);
+    var canCacheIncomplete = canCacheIncompleteSupplier(ctx, rootCellIsolation);
+    var computeRoot = rootCellsConsumer(ctx, rootCellIsolation);
+    var skipPrepare = rootCellIsolation || ctx.contextualReturns.computingRootCells
+      || ctx.contextualReturns.preparingCells;
+    var cellHooks = new FlowInputs.CellHooks(
+      computeRoot,
+      transientCellCache,
+      ctx.contextualReturns::cellReads,
+      () -> localTargetMemoKey(ctx),
+      ctx::localTargetAbortStamp,
+      () -> buildSettledCellDependencies(owner, ctx),
+      deps -> replaySettledCellDependencies(ctx, deps)
+    );
     return new FlowInputs(
       ctx.flowSession,
-      ctx.flowBodiesRead::add,
+      body -> ctx.flowBodiesRead.add(new InferredExpressionTypeIndex.FlowBodyKey(ownerUri, body.getStart().getTokenIndex())),
       // Тот же критерий, что у кэша выведенных типов переменных: вложенный расчёт
       // (внутри инференса другой переменной) мог быть усечён защитой от циклов,
       // и переиспользовать такой результат как самостоятельный нельзя. Уточняющий
@@ -1964,9 +2333,182 @@ public class ExpressionTypeInferencer {
         callsOf.apply(target), kindsOf.apply(target), propertiesOf.apply(target)),
       narrowingCallback(owner),
       ctx::noteIncompleteCellInput,
-      cellPreparationFor(ctx),
-      ctx.contextualReturns.preparingCells
+      skipPrepare ? null : cellPreparationFor(ctx),
+      ctx.contextualReturns.preparingCells,
+      allowIncomplete,
+      canCacheIncomplete,
+      cellHooks
     );
+  }
+
+  private record LocalTargetMemoKey(
+    Set<SourceDefinedSymbol> visited,
+    Map<SourceDefinedSymbol, TypeSet> inProgress,
+    Set<BSLParser.CodeBlockContext> otherActiveBodies,
+    int effectiveDepth
+  ) {
+  }
+
+  private record MethodReturnSnapshot(boolean indexed, TypeSet types) {
+  }
+
+  private boolean allowIncompleteRootCache(InferenceContext ctx) {
+    if (ctx.contextualReturns.preparingCells || ctx.visited.size() > 1 || !ctx.inProgress.isEmpty() || ctx.refining) {
+      return false;
+    }
+    return !ctx.sharedRootFlow || (workspacePopulated && !ctx.contextualReturns.resolvingDeferredReturns);
+  }
+
+  private static boolean canCacheIncompleteRoot(InferenceContext ctx) {
+    if (ctx.failed || ctx.bodyInFlowCut || ctx.hasUnenumeratedMissingData()) {
+      return false;
+    }
+    if (ctx.depth > 0 && ctx.depthCut) {
+      return false;
+    }
+    if (!Collections.disjoint(ctx.visited, ctx.cutMethods)) {
+      return false;
+    }
+    return !ctx.sharedRootFlow || !ctx.hasOtherMissingInputs();
+  }
+
+  private static LocalTargetMemoKey localTargetMemoKey(InferenceContext ctx) {
+    var inProgress = ctx.inProgress.isEmpty() ? Map.<SourceDefinedSymbol, TypeSet>of() : Map.copyOf(ctx.inProgress);
+    var otherActive = ctx.contextualReturns.otherActiveBodies(ctx.flowSession);
+    return new LocalTargetMemoKey(Set.copyOf(ctx.visited), inProgress, otherActive, ctx.depth > 0 ? ctx.depth : 0);
+  }
+
+  private static BooleanSupplier canCacheIncompleteSupplier(InferenceContext ctx, boolean rootCellIsolation) {
+    if (rootCellIsolation) {
+      return () -> !ctx.failed && !ctx.hasUnenumeratedMissingData();
+    }
+    return () -> canCacheIncompleteRoot(ctx);
+  }
+
+  private @Nullable Consumer<List<VariableSymbol>> rootCellsConsumer(InferenceContext ctx, boolean rootCellIsolation) {
+    if (rootCellIsolation || ctx.contextualReturns.preparingCells) {
+      return null;
+    }
+    return pending -> computeRootCells(ctx, pending);
+  }
+
+  private VariableFlowAnalyzer.@Nullable SettledCellDependencies buildSettledCellDependencies(
+    DocumentContext owner,
+    InferenceContext ctx
+  ) {
+    var missing = ctx.missingInputSnapshot();
+    var missingSet = missing == null ? Set.<MethodSymbol>of() : missing;
+    var externalConsulted = collectExternalConsulted(owner, ctx.consulted);
+    if (externalConsulted.isEmpty() && ctx.dependencies.isEmpty() && missingSet.isEmpty()) {
+      return null;
+    }
+    var consultedCopy = Set.copyOf(ctx.consulted);
+    Map<MethodSymbol, MethodReturnSnapshot> snapshot = new HashMap<>();
+    for (var method : externalConsulted) {
+      snapshot.put(method, new MethodReturnSnapshot(
+        methodReturnTypeIndexer.isIndexed(method), symbolTypeIndex.getReturnTypes(method)));
+    }
+    for (var method : missingSet) {
+      snapshot.putIfAbsent(method, new MethodReturnSnapshot(
+        methodReturnTypeIndexer.isIndexed(method), symbolTypeIndex.getReturnTypes(method)));
+    }
+    var frozenSnapshot = Map.copyOf(snapshot);
+    return new VariableFlowAnalyzer.SettledCellDependencies(
+      consultedCopy,
+      Set.copyOf(ctx.dependencies),
+      missingSet,
+      () -> isExternalSnapshotCurrent(frozenSnapshot)
+    );
+  }
+
+  private static Set<MethodSymbol> collectExternalConsulted(DocumentContext owner, Set<MethodSymbol> consulted) {
+    Set<MethodSymbol> external = null;
+    for (var method : consulted) {
+      if (method.getOwner() != owner) {
+        if (external == null) {
+          external = new HashSet<>();
+        }
+        external.add(method);
+      }
+    }
+    return external == null ? Set.of() : external;
+  }
+
+  private boolean isExternalSnapshotCurrent(Map<MethodSymbol, MethodReturnSnapshot> snapshot) {
+    for (var entry : snapshot.entrySet()) {
+      var method = entry.getKey();
+      var expected = entry.getValue();
+      if (methodReturnTypeIndexer.isIndexed(method) != expected.indexed()
+        || !symbolTypeIndex.getReturnTypes(method).equals(expected.types())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static void replaySettledCellDependencies(
+    InferenceContext ctx,
+    VariableFlowAnalyzer.SettledCellDependencies dependencies
+  ) {
+    ctx.consulted.addAll(dependencies.consulted());
+    ctx.dependencies.addAll(dependencies.uris());
+    if (!dependencies.missingMethods().isEmpty()) {
+      ctx.inheritMissingInputs(dependencies.missingMethods(), false);
+    }
+  }
+
+  private record ActiveRootCellKey(URI uri, @Nullable ExecutionContext mode) {
+  }
+
+  private void computeRootCells(InferenceContext caller, List<VariableSymbol> requested) {
+    if (requested.isEmpty() || caller.contextualReturns.preparingCells || caller.flowSession.cellsComputing()) {
+      return;
+    }
+    var document = caller.documentContext;
+    var activeKey = new ActiveRootCellKey(document.getUri(), caller.executionContext);
+    var activeSessions = ACTIVE_ROOT_SESSIONS.get();
+    if (activeSessions != null && activeSessions.containsKey(activeKey)) {
+      return;
+    }
+    if (activeSessions == null) {
+      activeSessions = new HashMap<>();
+      ACTIVE_ROOT_SESSIONS.set(activeSessions);
+    }
+    var root = new InferenceContext(document, caller.executionContext, caller.compilation(),
+      caller.contextualReturns.returnGeneration);
+    root.contextualReturns.computingRootCells = true;
+    root.contextualReturns.resolvingDeferredReturns = caller.contextualReturns.resolvingDeferredReturns;
+    copySameDocumentActiveSessions(document, activeSessions, root);
+    activeSessions.put(activeKey, root.flowSession);
+    var rootInputs = createFlowInputs(requested.getFirst(), root, true, true, shouldUseTransientRootCellCache(caller));
+    try {
+      variableFlowAnalyzer.ensureCellsFor(document, requested, rootInputs, null);
+    } catch (RuntimeException | StackOverflowError exception) {
+      LOGGER.debug("Корневой расчёт модульных ячеек не завершился: {}", document.getUri(), exception);
+    } finally {
+      activeSessions.remove(activeKey);
+      if (activeSessions.isEmpty()) {
+        ACTIVE_ROOT_SESSIONS.remove();
+      }
+    }
+  }
+
+  private static void copySameDocumentActiveSessions(
+    DocumentContext document,
+    Map<ActiveRootCellKey, VariableFlowAnalyzer.FlowSession> activeSessions,
+    InferenceContext root
+  ) {
+    for (var entry : activeSessions.entrySet()) {
+      if (entry.getKey().uri().equals(document.getUri()) && entry.getValue().cellsComputing()) {
+        root.contextualReturns.copyActiveSession(document, entry.getKey().mode(), entry.getValue());
+      }
+    }
+  }
+
+  private static boolean shouldUseTransientRootCellCache(InferenceContext caller) {
+    var callerMaxRootVisited = caller.contextualReturns.computingRootCells ? 0 : 1;
+    return caller.contextualReturns.resolvingDeferredReturns
+      && (caller.visited.size() > callerMaxRootVisited || !caller.inProgress.isEmpty() || caller.refining);
   }
 
   private @Nullable Consumer<List<VariableSymbol>> cellPreparationFor(InferenceContext ctx) {
@@ -2099,7 +2641,7 @@ public class ExpressionTypeInferencer {
   private static BodyVariables variablesOfBody(DocumentContext owner, BSLParser.CodeBlockContext body) {
     // Раскладку по областям видимости дерево символов уже держит готовой и ленивой —
     // своего перебора всех переменных модуля на каждый расчёт тела не нужно.
-    var symbolTree = owner.getSymbolTree();
+    var symbolTree = owner.getSymbolTreeNoLock();
     SourceDefinedSymbol module = symbolTree.getModule();
     SourceDefinedSymbol scope = scopeOfBody(symbolTree, body)
       .map(SourceDefinedSymbol.class::cast)
@@ -2281,7 +2823,7 @@ public class ExpressionTypeInferencer {
       return false;
     }
     var owner = variable.getOwner();
-    var symbolTree = owner.getSymbolTree();
+    var symbolTree = owner.getSymbolTreeNoLock();
     // Тела сравниваются по ссылке: узлы дерева разбора равенства по содержимому не имеют.
     Map<BSLParser.CodeBlockContext, List<Position>> positionsByBody = new IdentityHashMap<>();
     for (var position : definitionPositions(variable)) {
@@ -2435,7 +2977,7 @@ public class ExpressionTypeInferencer {
     InferenceContext ctx
   ) {
     if (statement instanceof BSLParser.AssignmentContext assignment) {
-      var expression = DiagnosticDeclarationSession.expressionTree(assignment.expression());
+      var expression = variableFlowAnalyzer.expressionTree(owner, assignment.expression());
       var types = expression == null ? TypeSet.EMPTY : inferInternal(expression, ctx);
       return types.union(typesOfAssignmentComment(owner, assignment, ctx));
     }
@@ -2447,7 +2989,7 @@ public class ExpressionTypeInferencer {
       // Связывание «Для Каждого Х Из Коллекция»: тип Х — тип элемента коллекции.
       // Выражение коллекции лежит в самом заголовке, поэтому искать его по позиции
       // спуском по дереву не нужно.
-      return elementTypesOfCollection(forEach.expression(), ctx);
+      return elementTypesOfCollection(owner, forEach.expression(), ctx);
     }
     return inferFromDefinitionPosition(owner, position, ctx);
   }
@@ -2470,8 +3012,11 @@ public class ExpressionTypeInferencer {
     if (ctx.contextualReturns.preparingCells) {
       return commentTypeResolver.ofAssignment(owner, assignment, ctx::noteMissingData, true, ctx.assignmentComments());
     }
-    Runnable onIncomplete = workspacePopulated ? null : ctx::noteMissingData;
-    return commentTypeResolver.ofAssignment(owner, assignment, onIncomplete, ctx.assignmentComments());
+    if (workspacePopulated) {
+      return commentTypeResolver.ofAssignment(owner, assignment, ctx.contextualReturns::noteUnshareableRead, true,
+        ctx.assignmentComments());
+    }
+    return commentTypeResolver.ofAssignment(owner, assignment, ctx::noteMissingData, ctx.assignmentComments());
   }
 
   /**
@@ -2481,11 +3026,15 @@ public class ExpressionTypeInferencer {
    * @param ctx        контекст текущего инференса.
    * @return типы элементов; пустой набор, если коллекция не выводится.
    */
-  private TypeSet elementTypesOfCollection(BSLParser.@Nullable ExpressionContext collection, InferenceContext ctx) {
+  private TypeSet elementTypesOfCollection(
+    DocumentContext owner,
+    BSLParser.@Nullable ExpressionContext collection,
+    InferenceContext ctx
+  ) {
     if (collection == null) {
       return TypeSet.EMPTY;
     }
-    var collectionExpr = ExpressionTreeBuildingVisitor.buildExpressionTree(collection);
+    var collectionExpr = variableFlowAnalyzer.expressionTree(owner, collection);
     return collectionExpr == null ? TypeSet.EMPTY : inferInternal(collectionExpr, ctx).getElementTypes();
   }
 
@@ -2507,7 +3056,7 @@ public class ExpressionTypeInferencer {
   ) {
     var assignment = ExpressionAtPosition.findAssignment(owner, position);
     TypeSet result = assignment.map(BSLParser.AssignmentContext::expression)
-      .map(ExpressionTreeBuildingVisitor::buildExpressionTree)
+      .map(expr -> variableFlowAnalyzer.expressionTree(owner, expr))
       .map(expr -> inferInternal(expr, ctx))
       .orElse(TypeSet.EMPTY);
     if (assignment.isPresent()) {
@@ -2519,7 +3068,7 @@ public class ExpressionTypeInferencer {
     // коллекции.
     var forEach = ExpressionAtPosition.findForEachBindingAt(owner, position);
     if (forEach.isPresent()) {
-      result = result.union(elementTypesOfCollection(forEach.get().expression(), ctx));
+      result = result.union(elementTypesOfCollection(owner, forEach.get().expression(), ctx));
     }
     return result;
   }

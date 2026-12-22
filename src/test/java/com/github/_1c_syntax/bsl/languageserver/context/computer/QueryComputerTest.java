@@ -42,7 +42,7 @@ class QueryComputerTest {
 
     //then
     assertThat(queries).hasSize(10);
-    assertThat(queries.get(0).getTokens().get(1).getLine()).isEqualTo(3);
+    assertThat(queries.getFirst().getTokens().get(1).getLine()).isEqualTo(3);
     assertThat(queries.get(1).getTokens().get(1).getLine()).isEqualTo(5);
     assertThat(queries.get(2).getTokens().get(1).getLine()).isEqualTo(12);
     assertThat(queries.get(3).getTokens().get(1).getLine()).isEqualTo(14);

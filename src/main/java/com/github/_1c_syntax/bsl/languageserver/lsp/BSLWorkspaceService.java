@@ -55,7 +55,7 @@ import java.io.File;
 import java.net.URI;
 import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
-import java.nio.file.Paths;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -262,7 +262,7 @@ public class BSLWorkspaceService implements WorkspaceService {
       return;
     }
 
-    removeDocument(context, uri, documentContext);
+    removeDocument(context, documentContext);
   }
 
   /**
@@ -286,7 +286,7 @@ public class BSLWorkspaceService implements WorkspaceService {
     for (var documentUri : deletedUris) {
       var documentContext = context.getDocument(documentUri);
       if (documentContext != null) {
-        removeDocument(context, documentUri, documentContext);
+        removeDocument(context, documentContext);
       }
     }
   }
@@ -298,16 +298,15 @@ public class BSLWorkspaceService implements WorkspaceService {
    * его показывать и слать по нему запросы, и файл ещё может появиться снова (переключение
    * ветки, атомарная запись). Поэтому открытый документ остаётся в контексте, как и при
    * событиях создания и изменения файла.
+   * <p>
+   * Удаляется именно этот экземпляр: если по тому же URI тем временем заведён новый документ
+   * (файл создан заново), он остаётся.
    *
    * @param context         контекст сервера
-   * @param uri             URI документа
    * @param documentContext контекст документа
    */
-  private static void removeDocument(ServerContext context, URI uri, DocumentContext documentContext) {
-    if (context.isDocumentOpened(documentContext)) {
-      return;
-    }
-    context.removeDocument(uri);
+  private static void removeDocument(ServerContext context, DocumentContext documentContext) {
+    context.removeDocumentIfCurrent(documentContext);
   }
 
   /**
@@ -341,7 +340,7 @@ public class BSLWorkspaceService implements WorkspaceService {
   private static void rebuildOrRemove(ServerContext context, URI uri, DocumentContext documentContext) {
     rebuildAndClearUnderLock(context, documentContext);
     if (isGone(toFile(uri))) {
-      removeDocument(context, uri, documentContext);
+      removeDocument(context, documentContext);
     }
   }
 
@@ -429,7 +428,7 @@ public class BSLWorkspaceService implements WorkspaceService {
   @Nullable
   private static File toFile(URI uri) {
     try {
-      return Paths.get(uri).toFile();
+      return Path.of(uri).toFile();
     } catch (IllegalArgumentException | FileSystemNotFoundException e) {
       LOGGER.debug("Не удалось преобразовать URI в путь файловой системы: {}", uri, e);
       return null;
@@ -504,7 +503,7 @@ public class BSLWorkspaceService implements WorkspaceService {
       return false;
     }
     try {
-      var path = Absolute.path(Paths.get(uri));
+      var path = Absolute.path(Path.of(uri));
       return PathExclusionUtils.isExcluded(path, patterns);
     } catch (IllegalArgumentException e) {
       LOGGER.debug("Не удалось вычислить путь для проверки исключений, путь не считается исключённым: {}", uri, e);

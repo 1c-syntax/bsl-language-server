@@ -220,7 +220,7 @@ class DynamicListTypesRegistrar {
     if (list.getKeyFields().size() != 1) {
       return null;
     }
-    var keyField = list.getKeyFields().get(0);
+    var keyField = list.getKeyFields().getFirst();
     var tableName = list.isCustomQuery() ? "" : list.getMainTable();
     return queryTableResolver.fields(tableName, list).stream()
       .filter(member -> member.matches(keyField))

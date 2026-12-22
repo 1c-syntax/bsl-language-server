@@ -148,26 +148,67 @@ public record TypeSet(
     }
     var unknownAlternative = hasUnknownAlternative || other.hasUnknownAlternative
       || (alternatives && isEmpty() != other.isEmpty());
-    if (other.isEmpty() && !other.hasDecorations()) {
+    if (other.isEmptyPlain()) {
       return withUnknownAlternative(unknownAlternative);
     }
-    if (this.isEmpty() && !this.hasDecorations()) {
+    if (isEmptyPlain()) {
       return other.withUnknownAlternative(unknownAlternative);
     }
-    var merged = new LinkedHashSet<>(this.refs);
-    merged.addAll(other.refs);
+    var sameRefs = containsAllRefs(this.refs, other.refs);
+    if (sameRefs && !other.hasDecorations()) {
+      return withUnknownAlternative(unknownAlternative);
+    }
+    return mergeDecorations(other, sameRefs, alternatives, unknownAlternative);
+  }
 
+  private boolean isEmptyPlain() {
+    return isEmpty() && !hasDecorations();
+  }
+
+  private TypeSet mergeDecorations(TypeSet other, boolean sameRefs, boolean alternatives, boolean unknownAlternative) {
     BinaryOperator<TypeSet> mergeElements = alternatives ? TypeSet::unionAlternatives : TypeSet::union;
     BinaryOperator<LocalField> mergeFields = alternatives ? LocalField::mergeAlternatives : LocalField::merge;
+    var mergedElements = TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, mergeElements);
+    var mergedFields = TypeDecorations.mergedNested(this.localFields, other.localFields, mergeFields);
+    var mergedLazyElements = TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine);
+    var mergedLazyFields = TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge);
+    var mergedDescribed = TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union);
+    var sameEager = mergedElements == this.elementTypes
+      && mergedFields == this.localFields
+      && mergedDescribed == this.describedTypes;
+    var sameLazy = mergedLazyElements == this.lazyElements
+      && mergedLazyFields == this.lazyFields;
+    if (sameRefs && sameEager && sameLazy) {
+      return withUnknownAlternative(unknownAlternative);
+    }
+    var merged = sameRefs ? this.refs : unionRefs(this.refs, other.refs);
     return new TypeSet(
       merged,
-      TypeDecorations.mergedFlat(this.elementTypes, other.elementTypes, mergeElements),
-      TypeDecorations.mergedNested(this.localFields, other.localFields, mergeFields),
-      TypeDecorations.mergedFlat(this.lazyElements, other.lazyElements, LazyTypeSet::combine),
-      TypeDecorations.mergedNested(this.lazyFields, other.lazyFields, LazyField::merge),
-      TypeDecorations.mergedFlat(this.describedTypes, other.describedTypes, TypeSet::union),
+      mergedElements,
+      mergedFields,
+      mergedLazyElements,
+      mergedLazyFields,
+      mergedDescribed,
       unknownAlternative
     );
+  }
+
+  private static boolean containsAllRefs(Set<TypeRef> superset, Set<TypeRef> candidate) {
+    if (superset.size() < candidate.size()) {
+      return false;
+    }
+    for (var ref : candidate) {
+      if (!superset.contains(ref)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static Set<TypeRef> unionRefs(Set<TypeRef> first, Set<TypeRef> second) {
+    var merged = new LinkedHashSet<>(first);
+    merged.addAll(second);
+    return merged;
   }
 
   /**

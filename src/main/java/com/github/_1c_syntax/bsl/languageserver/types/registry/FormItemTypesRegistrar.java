@@ -561,7 +561,7 @@ class FormItemTypesRegistrar {
       }
       var types = attribute.getValueType().getTypes();
       byName.putIfAbsent(name.toLowerCase(Locale.ROOT),
-        types.isEmpty() ? "" : types.get(0).fullName().getRu());
+        types.isEmpty() ? "" : types.getFirst().fullName().getRu());
     }
     return byName;
   }

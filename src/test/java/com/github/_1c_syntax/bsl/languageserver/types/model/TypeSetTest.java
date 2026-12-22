@@ -101,6 +101,19 @@ class TypeSetTest {
   }
 
   @Test
+  void mergeFastPathsPreserveUnknownAlternative() {
+    var known = TypeSet.of(NUMBER);
+    var incomplete = known.withUnknownAlternative(true);
+    var decorated = TypeSet.of(ARRAY).withElement(ARRAY, known);
+
+    assertThat(known.unionAlternatives(TypeSet.EMPTY)).isEqualTo(incomplete);
+    assertThat(TypeSet.EMPTY.unionAlternatives(known)).isEqualTo(incomplete);
+    assertThat(known.union(incomplete)).isEqualTo(incomplete);
+    assertThat(decorated.union(decorated.withUnknownAlternative(true)))
+      .isEqualTo(decorated.withUnknownAlternative(true));
+  }
+
+  @Test
   void withElementAttachesElementTypes() {
     // given / when
     var array = TypeSet.of(ARRAY).withElement(ARRAY, TypeSet.of(NUMBER));

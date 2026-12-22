@@ -64,7 +64,7 @@ class BuiltinQueryTablesGeneratorTest {
     }
     lines.add("]");
     Files.writeString(RESOURCE, String.join("\n", lines) + "\n");
-    System.out.println("Таблиц: " + tables.size()
+    IO.println("Таблиц: " + tables.size()
       + ", полей: " + tables.stream().mapToInt(table -> table.fields().size()).sum()
       + " → " + RESOURCE);
   }

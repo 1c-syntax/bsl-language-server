@@ -323,7 +323,7 @@ class BSLLanguageServerTest {
     var registrations = captor.getValue().getRegistrations();
     assertThat(registrations).hasSize(1);
 
-    var registration = registrations.get(0);
+    var registration = registrations.getFirst();
     assertThat(registration.getMethod()).isEqualTo("workspace/didChangeWatchedFiles");
 
     var options = (DidChangeWatchedFilesRegistrationOptions) registration.getRegisterOptions();
@@ -370,7 +370,7 @@ class BSLLanguageServerTest {
     var registrations = captor.getValue().getRegistrations();
     assertThat(registrations).hasSize(1);
 
-    var options = (DidChangeWatchedFilesRegistrationOptions) registrations.get(0).getRegisterOptions();
+    var options = (DidChangeWatchedFilesRegistrationOptions) registrations.getFirst().getRegisterOptions();
     assertThat(options.getWatchers())
       .allSatisfy(watcher -> assertThat(watcher.getGlobPattern().isRight()).isTrue())
       .extracting(FileSystemWatcher::getGlobPattern)
@@ -418,7 +418,7 @@ class BSLLanguageServerTest {
     verify(client).registerCapability(captor.capture());
 
     var options = (DidChangeWatchedFilesRegistrationOptions)
-      captor.getValue().getRegistrations().get(0).getRegisterOptions();
+      captor.getValue().getRegistrations().getFirst().getRegisterOptions();
     assertThat(options.getWatchers())
       .allSatisfy(watcher -> assertThat(watcher.getGlobPattern().isLeft()).isTrue())
       .extracting(FileSystemWatcher::getGlobPattern)

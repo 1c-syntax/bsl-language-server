@@ -193,7 +193,7 @@ public class ModuleReference {
       var getterName = baseGlobalCall.methodName().IDENTIFIER();
       if (getterName != null && isLocalMethodMatch(getterName.getText(), parsedAccessors)) {
         return buildGetterMethodCall(
-          extractParameterFromDoCall(baseGlobalCall.doCall()), steps.get(0));
+          extractParameterFromDoCall(baseGlobalCall.doCall()), steps.getFirst());
       }
       return Optional.empty();
     }
@@ -201,7 +201,7 @@ public class ModuleReference {
     // Случай: Аксессор.ОбщийМодуль("Имя").Метод(...) — getter является первым шагом цепочки,
     // а метод — непосредственно следующим (соседним) шагом.
     if (baseIdentifier != null && steps.size() >= 2) {
-      var getterCall = steps.get(0);
+      var getterCall = steps.getFirst();
       if (getterCall != null
         && accessCallMethodName(getterCall)
           .filter(name -> isModuleMethodMatch(name, baseIdentifier.getText(), parsedAccessors))
@@ -297,7 +297,7 @@ public class ModuleReference {
     if (modifiers.isEmpty()) {
       return Optional.empty();
     }
-    var lastModifier = modifiers.get(modifiers.size() - 1);
+    var lastModifier = modifiers.getLast();
     return extractMethodNameFromModifier(lastModifier)
       .filter(methodName -> isModuleMethodMatch(methodName, moduleName, parsedAccessors))
       .map(methodName -> lastModifier);

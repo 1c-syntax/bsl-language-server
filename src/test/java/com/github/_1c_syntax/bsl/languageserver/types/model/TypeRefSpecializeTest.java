@@ -38,7 +38,7 @@ class TypeRefSpecializeTest {
   void placeholdersForGenericRef() {
     var placeholders = CATALOG_REF_GENERIC.placeholders();
     assertThat(placeholders).hasSize(1);
-    var p = placeholders.get(0);
+    var p = placeholders.getFirst();
     assertThat(p.name()).isEqualTo("Имя справочника");
     assertThat(p.start()).isEqualTo("СправочникСсылка.".length());
     assertThat(p.end()).isEqualTo("СправочникСсылка.<Имя справочника>".length());

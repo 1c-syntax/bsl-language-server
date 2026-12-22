@@ -21,6 +21,9 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
+import com.github._1c_syntax.bsl.languageserver.cfg.BasicBlockVertex;
+import com.github._1c_syntax.bsl.languageserver.cfg.CfgEdge;
+import com.github._1c_syntax.bsl.languageserver.cfg.CfgEdgeType;
 import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
@@ -117,8 +120,8 @@ class VariableFlowPassTest {
     assertThatThrownBy(pass::computeFacts).isInstanceOf(IllegalStateException.class)
       .hasMessage("Entry fact unavailable");
     assertThat(pass.computeFacts().leaving().types()).containsExactly(number, number, number);
-    assertThat(reads).containsExactly(variables.get(0), variables.get(1),
-      variables.get(0), variables.get(1), variables.get(2));
+    assertThat(reads).containsExactly(variables.getFirst(), variables.get(1),
+      variables.getFirst(), variables.get(1), variables.get(2));
   }
 
   @Test
@@ -146,12 +149,114 @@ class VariableFlowPassTest {
     assertThat(allocated).isBetween(0L, variables.size() * 512L);
   }
 
+  @Test
+  void vertexTraversalIndexesVerticesAndPredecessors() {
+    var traversal = layout.traversal();
+
+    assertThat(traversal.vertices()).isNotEmpty();
+    assertThat(traversal.entry()).isGreaterThanOrEqualTo(0);
+    assertThat(traversal.exit()).isGreaterThanOrEqualTo(0);
+    assertThat(traversal.incoming()).hasNumberOfRows(traversal.vertices().size());
+    assertThat(traversal.predecessors()).hasNumberOfRows(traversal.vertices().size());
+    for (var i = 0; i < traversal.vertices().size(); i++) {
+      assertThat(traversal.predecessors()[i]).hasSize(traversal.incoming()[i].length);
+      for (var predIndex : traversal.predecessors()[i]) {
+        assertThat(predIndex).isBetween(0, traversal.vertices().size() - 1);
+      }
+    }
+  }
+
+  @Test
+  void vertexTraversalPairsEachIncomingEdgeWithItsSourceVertex() {
+    var nonEmptyGraph = new ControlFlowGraph();
+    var entry = new BasicBlockVertex();
+    var branchA = new BasicBlockVertex();
+    var branchB = new BasicBlockVertex();
+    var join = new BasicBlockVertex();
+    var exit = nonEmptyGraph.getExitPoint();
+    nonEmptyGraph.addVertex(entry);
+    nonEmptyGraph.addVertex(branchA);
+    nonEmptyGraph.addVertex(branchB);
+    nonEmptyGraph.addVertex(join);
+    nonEmptyGraph.setEntryPoint(entry);
+    nonEmptyGraph.addEdge(entry, branchA, new CfgEdge(CfgEdgeType.TRUE_BRANCH));
+    nonEmptyGraph.addEdge(entry, branchB, new CfgEdge(CfgEdgeType.FALSE_BRANCH));
+    nonEmptyGraph.addEdge(branchA, join, new CfgEdge(CfgEdgeType.DIRECT));
+    nonEmptyGraph.addEdge(branchB, join, new CfgEdge(CfgEdgeType.DIRECT));
+    nonEmptyGraph.addEdge(join, entry, new CfgEdge(CfgEdgeType.LOOP_ITERATION));
+    nonEmptyGraph.addEdge(join, exit, new CfgEdge(CfgEdgeType.DIRECT));
+
+    var traversal = emptyLayout(nonEmptyGraph).traversal();
+
+    assertThat(traversal.vertices()).hasSize(5);
+    assertThat(traversal.vertices().get(traversal.entry())).isSameAs(entry);
+    assertThat(traversal.vertices().get(traversal.exit())).isSameAs(exit);
+    assertThat(traversal.incoming()).hasNumberOfRows(traversal.vertices().size());
+    assertThat(traversal.predecessors()).hasNumberOfRows(traversal.vertices().size());
+    var totalEdges = 0;
+    for (var i = 0; i < traversal.vertices().size(); i++) {
+      var vertex = traversal.vertices().get(i);
+      var edges = traversal.incoming()[i];
+      var preds = traversal.predecessors()[i];
+      assertThat(preds).hasSize(edges.length);
+      assertThat(edges).hasSameSizeAs(nonEmptyGraph.incomingEdgesOf(vertex));
+      for (var e = 0; e < edges.length; e++) {
+        assertThat(traversal.vertices().get(preds[e])).isSameAs(nonEmptyGraph.getEdgeSource(edges[e]));
+      }
+      totalEdges += edges.length;
+    }
+    assertThat(totalEdges).isEqualTo(6);
+  }
+
+  @Test
+  void vertexTraversalComparesAndFormatsArrayContents() {
+    var vertex = new BasicBlockVertex();
+    var edge = new CfgEdge(CfgEdgeType.DIRECT);
+    var first = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{0}},
+      0,
+      0
+    );
+    var same = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{0}},
+      0,
+      0
+    );
+    var differentPreds = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{1}},
+      0,
+      0
+    );
+    var differentExit = new FlowLayout.VertexTraversal(
+      List.of(vertex),
+      new CfgEdge[][]{{edge}},
+      new int[][]{{0}},
+      0,
+      1
+    );
+
+    assertThat(first)
+      .isEqualTo(same)
+      .hasSameHashCodeAs(same)
+      .isNotEqualTo(differentPreds)
+      .isNotEqualTo(differentExit)
+      .isNotEqualTo("other");
+    assertThat(first.toString())
+      .contains("VertexTraversal[", "entry=0", "exit=0", "predecessors=[[0]]");
+  }
+
   private VariableFlowPass pass(List<VariableSymbol> variables, FlowInputs inputs) {
     var indexes = new IdentityHashMap<VariableSymbol, Integer>();
     for (var i = 0; i < variables.size(); i++) {
       indexes.put(variables.get(i), i);
     }
-    return new VariableFlowPass(analyzer, document, graph, layout, inputs, null,
+    return new VariableFlowPass(analyzer, document, layout, inputs, null,
       new FlowVariables(variables, variables, indexes, Map.of(), Set.of()));
   }
 

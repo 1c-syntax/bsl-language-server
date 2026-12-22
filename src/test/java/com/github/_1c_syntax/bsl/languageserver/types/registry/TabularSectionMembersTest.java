@@ -107,13 +107,13 @@ class TabularSectionMembersTest extends AbstractServerContextAwareTest {
     // принимает строку именно этой табличной части.
     var insert = member(SECTION, "Вставить");
     assertThat(insert.signatures()).isNotEmpty();
-    assertThat(insert.signatures().get(0).returnTypes().refs())
+    assertThat(insert.signatures().getFirst().returnTypes().refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly(ROW);
 
     var indexOf = member(SECTION, "Индекс");
     assertThat(indexOf.signatures()).isNotEmpty();
-    assertThat(indexOf.signatures().get(0).parameters().get(0).types().refs())
+    assertThat(indexOf.signatures().getFirst().parameters().getFirst().types().refs())
       .extracting(TypeRef::qualifiedName)
       .containsExactly(ROW);
     assertThat(indexOf.returnTypes().refs())

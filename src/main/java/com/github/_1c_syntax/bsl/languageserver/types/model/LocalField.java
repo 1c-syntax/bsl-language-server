@@ -65,8 +65,17 @@ public record LocalField(TypeSet types, String description) {
   }
 
   private static LocalField merge(LocalField first, LocalField second, BinaryOperator<TypeSet> mergeTypes) {
+    if (first == second) {
+      return first;
+    }
     var mergedTypes = mergeTypes.apply(first.types, second.types);
     var mergedDescription = first.description.isBlank() ? second.description : first.description;
+    if (mergedTypes == first.types && mergedDescription.equals(first.description)) {
+      return first;
+    }
+    if (mergedTypes == second.types && mergedDescription.equals(second.description)) {
+      return second;
+    }
     return new LocalField(mergedTypes, mergedDescription);
   }
 }

@@ -133,8 +133,8 @@ class GenericReporterTest extends AbstractServerContextAwareTest {
     assertThat(report.getIssues()).isNotNull();
     assertThat(report.getIssues()).hasSize(3);
     assertThat(report.getIssues().getFirst().getPrimaryLocation()).isNotNull();
-    assertThat(report.getIssues().get(0).getSecondaryLocations()).isNotNull();
-    assertThat(report.getIssues().get(0).getSecondaryLocations()).hasSize(1);
+    assertThat(report.getIssues().getFirst().getSecondaryLocations()).isNotNull();
+    assertThat(report.getIssues().getFirst().getSecondaryLocations()).hasSize(1);
     assertThat(report.getIssues().get(2).getRuleId()).isEqualTo(secondInfo.getCode().getStringValue());
     assertThat(report.getIssues().get(1).getSeverity()).isEqualTo(firstInfo.getSeverity().name());
   }

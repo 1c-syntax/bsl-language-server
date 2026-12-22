@@ -149,7 +149,7 @@ public class UsingHardcodeSecretInformationDiagnostic extends AbstractVisitorDia
     var matcherMethod = PATTERN_METHOD_INSERT.matcher(ctx.methodName().getText());
     if (matcherMethod.find()) {
       List<? extends BSLParser.CallParamContext> list = ctx.doCall().callParamList().callParam();
-      var matcher = searchWords.matcher(getClearString(list.get(0).getText()));
+      var matcher = searchWords.matcher(getClearString(list.getFirst().getText()));
       if (matcher.find() && list.size() > 1 && isNotEmptyStringByToken(list.get(1).getStart())) {
         addDiagnosticByAssignment(ctx, BSLParser.RULE_statement);
       }

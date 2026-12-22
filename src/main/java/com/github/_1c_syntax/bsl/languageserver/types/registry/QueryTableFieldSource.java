@@ -75,7 +75,7 @@ interface QueryTableFieldSource {
     var name = field.name().getName();
     var placeholders = ContextNames.placeholders(name);
     return placeholders.size() == 1
-      && placeholders.get(0).start() == 0
-      && placeholders.get(0).end() == name.length();
+      && placeholders.getFirst().start() == 0
+      && placeholders.getFirst().end() == name.length();
   }
 }

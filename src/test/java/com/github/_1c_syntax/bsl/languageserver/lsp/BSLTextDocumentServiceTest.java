@@ -460,7 +460,7 @@ class BSLTextDocumentServiceTest {
     textDocumentService.didOpen(new DidOpenTextDocumentParams(
       new TextDocumentItem(uri.toString(), "bsl", 1, Files.readString(file))));
     var item = textDocumentService.prepareCallHierarchy(
-      new CallHierarchyPrepareParams(identifier, new Position(4, 12))).get().get(0);
+      new CallHierarchyPrepareParams(identifier, new Position(4, 12))).get().getFirst();
     textDocumentService.didClose(new DidCloseTextDocumentParams(identifier));
 
     // when
@@ -1062,7 +1062,7 @@ class BSLTextDocumentServiceTest {
     // then - сервис прозрачно возвращает результат провайдера
     assertThat(result.isRight()).isTrue();
     assertThat(result.getRight()).hasSize(1);
-    assertThat(result.getRight().get(0)).isEqualTo(locationLink);
+    assertThat(result.getRight().getFirst()).isEqualTo(locationLink);
   }
 
   @Test
@@ -1501,7 +1501,7 @@ class BSLTextDocumentServiceTest {
 
       assertThat(prepared).isNotNull().isNotEmpty();
 
-      var hierarchyItem = prepared.get(0);
+      var hierarchyItem = prepared.getFirst();
       var supertypes = textDocumentService
         .typeHierarchySupertypes(new TypeHierarchySupertypesParams(hierarchyItem)).get();
       var subtypes = textDocumentService

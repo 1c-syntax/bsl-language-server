@@ -29,9 +29,9 @@ import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentState;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
-import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextConfigurationBindingChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClearedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClosedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent;
@@ -355,8 +355,20 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
   private @Nullable ComputedReturnTypes computeAndStore(MethodSymbol method,
     Supplier<ComputedReturnTypes> computation, boolean approximate, Object inputs, ConfigurationGeneration generation) {
-    var startedAt = clock.incrementAndGet();
-    var computed = computation.get();
+    return finishComputeAndStore(method, clock.incrementAndGet(), computation.get(), approximate, inputs, generation);
+  }
+
+  private @Nullable ComputedReturnTypes finishComputeAndStore(
+    MethodSymbol method,
+    long startedAt,
+    ComputedReturnTypes computed,
+    boolean approximate,
+    Object inputs,
+    ConfigurationGeneration generation
+  ) {
+    if (computed.externallyCut()) {
+      return generation == configurationGeneration() ? computed : null;
+    }
     var result = store(method, computed, startedAt, provisionalResult(computed, approximate, inputs), true, generation);
     return result != StoreResult.DISCARDED && generation == configurationGeneration() ? computed : null;
   }
@@ -416,16 +428,17 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   /**
-   * Посчитать заново значения документа, у которого изменилась привязка к метаданным
-   * конфигурации. Его дерево символов построено заново, а методы нового дерева не равны
-   * прежним, если сменился их вид, поэтому значения, записанные по прежним, уже не найти.
+   * Посчитать заново значения документа, дерево символов которого построено заново по прежнему
+   * тексту (в том числе после изменения привязки к метаданным конфигурации). Методы нового
+   * дерева не равны прежним, если сменился их вид, поэтому значения, записанные по прежним, уже
+   * не найти.
    *
-   * @param event событие изменения привязки документа.
+   * @param event событие построения дерева символов заново.
    */
   @Order(300)
   @EventListener
   @Override
-  public void handleConfigurationBindingChanged(DocumentContextConfigurationBindingChangedEvent event) {
+  public void handleSymbolTreeRebuilt(DocumentContextSymbolTreeRebuiltEvent event) {
     reindexDocument(event.getSource());
   }
 
@@ -538,7 +551,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return методы, у которых набор типов изменился.
    */
   private List<MethodSymbol> recomputeDocument(DocumentContext documentContext) {
-    try (var scope = MemberLookupSession.openIfAbsent()) {
+    try (var _ = MemberLookupSession.openIfAbsent()) {
       var changed = new ArrayList<MethodSymbol>();
       var methods = new ArrayList<MethodSymbol>();
       for (var method : documentContext.getSymbolTree().getMethods()) {
@@ -623,7 +636,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       while ((generation = configurationGeneration()) == ConfigurationGeneration.RESETTING) {
         try {
           publication.changed.await();
-        } catch (InterruptedException exception) {
+        } catch (InterruptedException _) {
           Thread.currentThread().interrupt();
           return null;
         }
@@ -838,7 +851,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   private boolean recomputeLoaded(URI uri) {
     var methods = methodsByUri.get(uri);
-    if (methods == null || methods.isEmpty() || !isReadable(methods.get(0))) {
+    if (methods == null || methods.isEmpty() || !isReadable(methods.getFirst())) {
       return false;
     }
     return recomputeEach(methods);
@@ -1002,7 +1015,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     List<MethodSymbol> methods
   ) {
     if (component.size() == 1) {
-      recomputeLoading(serverContext, byDocument.get(component.get(0)));
+      recomputeLoading(serverContext, byDocument.get(component.getFirst()));
       return;
     }
     withDocumentsLoaded(serverContext, component, () -> {
@@ -1515,7 +1528,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
     @Override
     CompletableFuture<Void> discard(int item) {
-      var owner = byDocument.get(component.get(item)).get(0).getOwner();
+      var owner = byDocument.get(component.get(item)).getFirst().getOwner();
       // Освобождение берёт замок документа, поэтому не выполняется под замком раздачи.
       // Запись остаётся до успеха: при отказе пула её подхватит releaseUnused.
       return preloads.get(item)
@@ -1531,7 +1544,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     CompletableFuture<Void> perform(int item) {
       var uri = component.get(item);
       var methods = byDocument.get(uri);
-      var owner = methods.get(0).getOwner();
+      var owner = methods.getFirst().getOwner();
       // Разбор впереди уже идёт — расчёт ждёт его, иначе документ разобрали бы дважды. Не начат —
       // документ разбирается тем же путём на своём месте: сбой такого разбора не валит оборот, а
       // повторяется на месте при расчёте.
@@ -1567,7 +1580,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           return;
         }
         nextCertain++;
-        preloads.put(item, preload(byDocument.get(component.get(item)).get(0).getOwner()));
+        preloads.put(item, preload(byDocument.get(component.get(item)).getFirst().getOwner()));
       }
     }
 
@@ -1584,7 +1597,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       }
       return CompletableFuture.allOf(unused.stream()
         .map(entry -> entry.getValue().thenAccept(loaded ->
-          release(byDocument.get(component.get(entry.getKey())).get(0).getOwner(), loaded)))
+          release(byDocument.get(component.get(entry.getKey())).getFirst().getOwner(), loaded)))
         .toArray(CompletableFuture[]::new));
     }
 
@@ -1597,7 +1610,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
             LOGGER.warn("Can't preload document {}", documentContext.getUri(), e);
             return false;
           });
-      } catch (RejectedExecutionException e) {
+      } catch (RejectedExecutionException _) {
         return CompletableFuture.completedFuture(false);
       }
     }
@@ -1724,7 +1737,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если хоть у одного метода набор типов изменился.
    */
   private boolean recomputeLoading(ServerContext serverContext, List<MethodSymbol> methods) {
-    var documentContext = methods.get(0).getOwner();
+    var documentContext = methods.getFirst().getOwner();
     var lock = serverContext.getDocumentLock(documentContext.getUri());
     lock.readLock().lock();
     try {
@@ -2051,9 +2064,11 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    *                   значит его надо повторить, когда рабочая область будет наполнена.
    * @param incompleteMethodReturns все незавершённые входы, если неполнота вызвана только возвратами
    *                                этих функций; {@code null} сохраняет прочие либо неизвестные причины.
+   * @param externallyCut           расчёт был усечён внешним стеком вызовов, активным телом либо лимитом глубины
+   *                                и не должен публиковаться в общий индекс.
    */
   public record ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete,
-                                    @Nullable Set<MethodSymbol> incompleteMethodReturns)
+                                    @Nullable Set<MethodSymbol> incompleteMethodReturns, boolean externallyCut)
     implements OnDemandReturnTypes {
     public ComputedReturnTypes {
       if (incompleteMethodReturns != null) {
@@ -2061,9 +2076,15 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       }
     }
 
+    /** Контракт без признака внешнего отсечения публикует результат в общий индекс. */
+    public ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete,
+                               @Nullable Set<MethodSymbol> incompleteMethodReturns) {
+      this(types, consulted, incomplete, incompleteMethodReturns, false);
+    }
+
     /** Прежний контракт без уточнения причины неполноты не разрешает завершать цикл по предположению. */
     public ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete) {
-      this(types, consulted, incomplete, incomplete ? null : Set.of());
+      this(types, consulted, incomplete, incomplete ? null : Set.of(), false);
     }
   }
 }

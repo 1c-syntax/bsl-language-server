@@ -39,7 +39,10 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Исходные данные расчёта по телу.
@@ -80,6 +83,10 @@ import java.util.function.Predicate;
  * @param noteIncompleteCellInput отметить, что результат опирается на неполный вход ячейки.
  * @param prepareCells        самостоятельный расчёт ячеек при первом обращении во вложенном выводе.
  * @param preparingCells     изолированная подготовка, которой нужны проверенные независимые входы.
+ * @param allowIncompleteRootCache разрешена ли после наполнения области мемоизация корневых ячеек/фактов,
+ *                                 остановленных на цикле или пределе глубины декораций (с воспроизведением неполноты).
+ * @param canCacheIncompleteRoot   допустимо ли кешировать текущий неполный корневой расчёт (без срывов и чужих пропусков).
+ * @param cellHooks                дополнительные колбэки корневых ячеек, сессионной мемоизации и снимка зависимостей.
  *     <p>
  *     Переменные и места изменений отдаются поставщиками, а не значениями: за ними стоит
  *     обход индекса ссылок и разбор документирующих комментариев. При готовом ответе в
@@ -96,8 +103,40 @@ record FlowInputs(
   Function<VariableSymbol, Collection<Position>> definitionPositions,
   Function<VariableSymbol, Collection<Position>> mutationPositions,
   AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing, Runnable noteIncompleteCellInput,
-  @Nullable Consumer<List<VariableSymbol>> prepareCells, boolean preparingCells
+  @Nullable Consumer<List<VariableSymbol>> prepareCells, boolean preparingCells,
+  boolean allowIncompleteRootCache, BooleanSupplier canCacheIncompleteRoot,
+  CellHooks cellHooks
 ) {
+  FlowInputs {
+    if (cellHooks == null) {
+      cellHooks = CellHooks.NONE;
+    }
+  }
+
+  /**
+   * Дополнительные колбэки для корневого расчёта ячеек, отслеживания чтений и снимка зависимостей.
+   *
+   * @param computeRootCells        изолированный корневой расчёт ячеек документа; {@code null} отключает делегирование.
+   * @param transientCellCache      публиковать ли ячейки во временное хранилище документа вместо постоянного {@code cellsOf}.
+   * @param totalCellReads          счётчик всех чтений ячеек (включая кэшированные возвраты); {@code null} использует счётчик сессии.
+   * @param localTargetMemoKey      ключ рекурсии текущего контекста для сессионной мемоизации некэшируемого
+   *                                {@link CellWriterInputs#computeTarget}; {@code null} отключает мемоизацию.
+   * @param localTargetAbortStamp   метка сбоев/отсечений глубины/внешних пропусков для отсеивания неполных записей.
+   * @param settledCellDependencies снимок зависимостей для валидации и воспроизведения сохранённых ячеек.
+   * @param replayCellDependencies  перенос зависимостей сохранённой ячейки в текущий контекст.
+   */
+  record CellHooks(
+    @Nullable Consumer<List<VariableSymbol>> computeRootCells,
+    boolean transientCellCache,
+    @Nullable LongSupplier totalCellReads,
+    @Nullable Supplier<@Nullable Object> localTargetMemoKey,
+    IntSupplier localTargetAbortStamp,
+    @Nullable Supplier<VariableFlowAnalyzer.@Nullable SettledCellDependencies> settledCellDependencies,
+    @Nullable Consumer<VariableFlowAnalyzer.SettledCellDependencies> replayCellDependencies
+  ) {
+    static final CellHooks NONE = new CellHooks(null, false, null, null, () -> 0, null, null);
+  }
+
   /** Входы без отдельного списка чтений сохраняют консервативный расчёт всех видимых переменных. */
   public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
     @Nullable ExecutionContext executionContext,
@@ -109,7 +148,7 @@ record FlowInputs(
     AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing) {
     this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables, null,
       sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned, mutations, narrowing,
-      () -> {}, null, false);
+      () -> {}, null, false, false, () -> false, CellHooks.NONE);
   }
 
   public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
@@ -123,6 +162,76 @@ record FlowInputs(
     AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing, Runnable noteIncompleteCellInput) {
     this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables,
       readModuleVariables, sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned,
-      mutations, narrowing, noteIncompleteCellInput, null, false);
+      mutations, narrowing, noteIncompleteCellInput, null, false, false, () -> false, CellHooks.NONE);
+  }
+
+  public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
+    @Nullable ExecutionContext executionContext,
+    Function<CodeBlockContext, Optional<Set<ExecutionContext>>> compilationContexts, BooleanSupplier sawMissing,
+    Function<CodeBlockContext, Collection<VariableSymbol>> variables,
+    @Nullable Function<CodeBlockContext, Set<VariableSymbol>> readModuleVariables,
+    Predicate<VariableSymbol> sharedWithOtherBodies, Function<VariableSymbol, TypeSet> declaredFact,
+    Function<VariableSymbol, Collection<Position>> definitionPositions,
+    Function<VariableSymbol, Collection<Position>> mutationPositions,
+    AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing, Runnable noteIncompleteCellInput,
+    @Nullable Consumer<List<VariableSymbol>> prepareCells, boolean preparingCells) {
+    this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables,
+      readModuleVariables, sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned,
+      mutations, narrowing, noteIncompleteCellInput, prepareCells, preparingCells, false, () -> false, CellHooks.NONE);
+  }
+
+  public FlowInputs(FlowSession session, Consumer<CodeBlockContext> activeBodyRead, boolean cacheable,
+    @Nullable ExecutionContext executionContext,
+    Function<CodeBlockContext, Optional<Set<ExecutionContext>>> compilationContexts, BooleanSupplier sawMissing,
+    Function<CodeBlockContext, Collection<VariableSymbol>> variables,
+    @Nullable Function<CodeBlockContext, Set<VariableSymbol>> readModuleVariables,
+    Predicate<VariableSymbol> sharedWithOtherBodies, Function<VariableSymbol, TypeSet> declaredFact,
+    Function<VariableSymbol, Collection<Position>> definitionPositions,
+    Function<VariableSymbol, Collection<Position>> mutationPositions,
+    AssignedTypes assigned, Mutations mutations, GuardNarrowing narrowing, Runnable noteIncompleteCellInput,
+    @Nullable Consumer<List<VariableSymbol>> prepareCells, boolean preparingCells,
+    boolean allowIncompleteRootCache, BooleanSupplier canCacheIncompleteRoot,
+    @Nullable Supplier<@Nullable Object> localTargetMemoKey) {
+    this(session, activeBodyRead, cacheable, executionContext, compilationContexts, sawMissing, variables,
+      readModuleVariables, sharedWithOtherBodies, declaredFact, definitionPositions, mutationPositions, assigned,
+      mutations, narrowing, noteIncompleteCellInput, prepareCells, preparingCells, allowIncompleteRootCache,
+      canCacheIncompleteRoot, new CellHooks(null, false, null, localTargetMemoKey, () -> 0, null, null));
+  }
+
+  @Nullable Consumer<List<VariableSymbol>> computeRootCells() {
+    return cellHooks.computeRootCells();
+  }
+
+  boolean transientCellCache() {
+    return cellHooks.transientCellCache();
+  }
+
+  LongSupplier totalCellReads() {
+    var supplier = cellHooks.totalCellReads();
+    return supplier != null ? supplier : session::cellReads;
+  }
+
+  @Nullable Supplier<@Nullable Object> localTargetMemoKey() {
+    return cellHooks.localTargetMemoKey();
+  }
+
+  @Nullable Object unpublishedCellsScopeKey() {
+    if (cacheable) {
+      return null;
+    }
+    var supplier = localTargetMemoKey();
+    return supplier == null ? null : supplier.get();
+  }
+
+  IntSupplier localTargetAbortStamp() {
+    return cellHooks.localTargetAbortStamp();
+  }
+
+  @Nullable Supplier<VariableFlowAnalyzer.@Nullable SettledCellDependencies> settledCellDependencies() {
+    return cellHooks.settledCellDependencies();
+  }
+
+  @Nullable Consumer<VariableFlowAnalyzer.SettledCellDependencies> replayCellDependencies() {
+    return cellHooks.replayCellDependencies();
   }
 }

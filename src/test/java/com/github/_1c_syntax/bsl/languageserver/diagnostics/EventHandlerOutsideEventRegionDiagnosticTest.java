@@ -141,12 +141,12 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
 
     Assertions.assertThat(diagnostics).hasSize(1);
-    Assertions.assertThat(diagnostics.get(0).getMessage().getLeft())
+    Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
       .as("имя области в сообщении")
       .contains("FormEventHandlers")
       .doesNotContain("ОбработчикиСобытийФормы");
 
-    var inserted = edits(getQuickFixes(diagnostics.get(0), documentContext).get(0), documentContext).stream()
+    var inserted = edits(getQuickFixes(diagnostics.getFirst(), documentContext).getFirst(), documentContext).stream()
       .map(TextEdit::getNewText)
       .filter(text -> text.contains("ПриОткрытии"))
       .findFirst()
@@ -205,7 +205,7 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     // Обработчик команды в области команд — на месте; в области событий формы — нет,
     // хотя эта область тоже «обработчиковая».
     Assertions.assertThat(diagnostics).hasSize(1);
-    Assertions.assertThat(diagnostics.get(0).getRange().getStart().getLine()).isEqualTo(9);
+    Assertions.assertThat(diagnostics.getFirst().getRange().getStart().getLine()).isEqualTo(9);
   }
 
   @Test
@@ -240,7 +240,7 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     // Элемент шапки в области шапки и элемент таблицы в области своей таблицы — на
     // местах; элемент шапки в области таблицы — нет.
     Assertions.assertThat(diagnostics).hasSize(1);
-    Assertions.assertThat(diagnostics.get(0).getRange().getStart().getLine()).isEqualTo(12);
+    Assertions.assertThat(diagnostics.getFirst().getRange().getStart().getLine()).isEqualTo(12);
   }
 
   @Test
@@ -287,7 +287,7 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     List<CodeAction> quickFixes = getQuickFixes(diagnostic);
 
     Assertions.assertThat(quickFixes).hasSize(1);
-    var edits = edits(quickFixes.get(0), documentContext);
+    var edits = edits(quickFixes.getFirst(), documentContext);
     Assertions.assertThat(edits).hasSize(2);
   }
 
@@ -304,10 +304,10 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).hasSize(1);
 
-    List<CodeAction> quickFixes = getQuickFixes(diagnostics.get(0), documentContext);
+    List<CodeAction> quickFixes = getQuickFixes(diagnostics.getFirst(), documentContext);
 
     Assertions.assertThat(quickFixes).hasSize(1);
-    var edits = edits(quickFixes.get(0), documentContext);
+    var edits = edits(quickFixes.getFirst(), documentContext);
     var inserted = edits.stream()
       .map(TextEdit::getNewText)
       .filter(text -> text.contains("#Область"))
@@ -339,11 +339,11 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     var fixes = diagnosticInstance.getQuickFixes(diagnostics, fakeParams(documentContext), documentContext);
 
     Assertions.assertThat(fixes).hasSize(1);
-    var edits = edits(fixes.get(0), documentContext);
+    var edits = edits(fixes.getFirst(), documentContext);
     var inserts = edits.stream().map(TextEdit::getNewText).filter(t -> t.contains("#Область")).toList();
     // Одна вставка с одной #Область, в которой оба метода.
     Assertions.assertThat(inserts).hasSize(1);
-    Assertions.assertThat(inserts.get(0))
+    Assertions.assertThat(inserts.getFirst())
       .contains("ПриЗаписи")
       .contains("ПриУдалении");
   }
@@ -373,7 +373,7 @@ class EventHandlerOutsideEventRegionDiagnosticTest
       .thenReturn(true);
     var documentContext = TestUtils.getDocumentContext(src);
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
-    var diagnostic = diagnostics.get(0);
+    var diagnostic = diagnostics.getFirst();
     // искусственно сместим range диагностики за пределы метода
     diagnostic.setRange(new Range(
       new Position(100, 0), new Position(100, 0)));
@@ -397,8 +397,8 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).hasSize(1);
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
-    var inserted = fixes.get(0).getEdit().getChanges()
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
+    var inserted = fixes.getFirst().getEdit().getChanges()
       .get(documentContext.getUri().toString()).stream()
       .map(TextEdit::getNewText)
       .filter(t -> t.contains("#Область ОбработчикиСобытий"))
@@ -423,10 +423,10 @@ class EventHandlerOutsideEventRegionDiagnosticTest
       .thenReturn(true);
     var documentContext = TestUtils.getDocumentContext(src);
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
 
     // Текстовый блок вставки начинается с самого метода (без leading \n).
-    var insertText = fixes.get(0).getEdit().getChanges()
+    var insertText = fixes.getFirst().getEdit().getChanges()
       .get(documentContext.getUri().toString()).stream()
       .filter(e -> e.getNewText().contains("ПриЗаписи"))
       .findFirst()
@@ -448,8 +448,8 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     var documentContext = TestUtils.getDocumentContext(src);
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
-    var inserted = fixes.get(0).getEdit().getChanges()
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
+    var inserted = fixes.getFirst().getEdit().getChanges()
       .get(documentContext.getUri().toString()).stream()
       .map(TextEdit::getNewText)
       .filter(t -> t.contains("#Область"))
@@ -489,7 +489,7 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     // ТоварыПриИзменении в правильной области-префиксе → не срабатывает.
     // ПриОткрытии в неподходящей области → срабатывает.
     Assertions.assertThat(diagnostics).hasSize(1);
-    Assertions.assertThat(diagnostics.get(0).getMessage())
+    Assertions.assertThat(diagnostics.getFirst().getMessage())
       .isInstanceOf(org.eclipse.lsp4j.jsonrpc.messages.Either.class);
   }
 
@@ -509,7 +509,7 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).isNotEmpty();
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
     Assertions.assertThat(fixes).isEmpty();
   }
 
@@ -530,8 +530,8 @@ class EventHandlerOutsideEventRegionDiagnosticTest
     var diagnostics = diagnosticInstance.getDiagnostics(documentContext);
     Assertions.assertThat(diagnostics).hasSize(1);
 
-    var fixes = getQuickFixes(diagnostics.get(0), documentContext);
-    var inserted = fixes.get(0).getEdit().getChanges()
+    var fixes = getQuickFixes(diagnostics.getFirst(), documentContext);
+    var inserted = fixes.getFirst().getEdit().getChanges()
       .get(documentContext.getUri().toString()).stream()
       .map(TextEdit::getNewText)
       .filter(t -> t.contains("#Область"))

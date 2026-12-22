@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics.platform;
 import org.junit.jupiter.api.Test;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
+import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.parser.BSLTokenizer;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import java.util.List;
@@ -56,8 +57,8 @@ class PlatformMemberCallsTest {
       """).getAst());
     var service = mock(TypeService.class);
     var target = new CompatibilityMode("8.2.16");
-    when(service.mayBeDeprecatedMemberName("Устаревший", target)).thenReturn(true);
-    when(service.mayBeUnavailableMemberName("Будущий", target)).thenReturn(true);
+    when(service.mayBeDeprecatedMemberName("Устаревший", MemberKind.METHOD, target)).thenReturn(true);
+    when(service.mayBeUnavailableMemberName("Будущий", MemberKind.METHOD, target)).thenReturn(true);
     var resolved = new ArrayList<String>();
     when(service.accessTargetsAt(same(document), any(TerminalNode.class), isNull())).thenAnswer(call -> {
       resolved.add(((TerminalNode) call.getArgument(1)).getText());
@@ -71,13 +72,65 @@ class PlatformMemberCallsTest {
   }
 
   @Test
+  void globalCallsRespectVersionNamePrefilter() {
+    var document = mock(DocumentContext.class);
+    when(document.getAst()).thenReturn(new BSLTokenizer("""
+      БудущийГлобальный();
+      ЛокальнаяПроцедура();
+      """).getAst());
+    var service = mock(TypeService.class);
+    var target = new CompatibilityMode("8.3.10");
+    when(service.mayBeUnavailableMemberName("БудущийГлобальный", MemberKind.METHOD, target)).thenReturn(true);
+    var resolved = new ArrayList<String>();
+    when(service.accessTargetsAt(same(document), any(TerminalNode.class), isNull())).thenAnswer(call -> {
+      resolved.add(((TerminalNode) call.getArgument(1)).getText());
+      return List.of();
+    });
+
+    PlatformMemberCalls.collectUnavailable(document, service, target);
+
+    assertThat(resolved).containsExactly("БудущийГлобальный");
+  }
+
+  @Test
+  void kindAwarePrefilterSeparatesMethodAndPropertyNames() {
+    var document = mock(DocumentContext.class);
+    when(document.getAst()).thenReturn(new BSLTokenizer("""
+      Объект.ТолькоМетод();
+      Х = Объект.ТолькоМетод;
+      Объект.ТолькоСвойство();
+      У = Объект.ТолькоСвойство;
+      ТолькоМетод();
+      ТолькоСвойство();
+      """).getAst());
+    var service = mock(TypeService.class);
+    var target = new CompatibilityMode("8.3.10");
+    when(service.mayBeUnavailableMemberName("ТолькоМетод", MemberKind.METHOD, target)).thenReturn(true);
+    when(service.mayBeUnavailableMemberName("ТолькоСвойство", MemberKind.PROPERTY, target)).thenReturn(true);
+    var resolved = new ArrayList<String>();
+    when(service.accessTargetsAt(same(document), any(TerminalNode.class), isNull())).thenAnswer(call -> {
+      var node = (TerminalNode) call.getArgument(1);
+      resolved.add(node.getText() + "@" + node.getSymbol().getLine());
+      return List.of();
+    });
+
+    PlatformMemberCalls.collectUnavailable(document, service, target);
+
+    assertThat(resolved).containsExactly(
+      "ТолькоМетод@1",
+      "ТолькоСвойство@4",
+      "ТолькоМетод@5"
+    );
+  }
+
+  @Test
   void versionChecksDoNotRequestArgumentTypes() {
     var document = mock(DocumentContext.class);
     when(document.getAst()).thenReturn(new BSLTokenizer("Получатель.Версионный(Аргумент);\n").getAst());
     var service = mock(TypeService.class);
     var member = mock(TypeService.TypedMember.class);
     var target = new CompatibilityMode("8.2.16");
-    when(service.mayBeDeprecatedMemberName("Версионный", target)).thenReturn(true);
+    when(service.mayBeDeprecatedMemberName("Версионный", MemberKind.METHOD, target)).thenReturn(true);
     when(service.membersAt(same(document), any(TerminalNode.class)))
       .thenThrow(new AssertionError("Version checks need target metadata, not argument inference"));
     when(service.accessTargetsAt(same(document), any(TerminalNode.class), isNull())).thenReturn(List.of(member));

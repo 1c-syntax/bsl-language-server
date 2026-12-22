@@ -196,7 +196,7 @@ public class PathExclusionUtils {
     if (excluders.isEmpty()) {
       return TrueFileFilter.INSTANCE;
     }
-    var excluded = excluders.size() == 1 ? excluders.get(0) : new OrFileFilter(excluders);
+    var excluded = excluders.size() == 1 ? excluders.getFirst() : new OrFileFilter(excluders);
     return new NotFileFilter(excluded);
   }
 

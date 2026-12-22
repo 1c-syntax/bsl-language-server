@@ -136,7 +136,7 @@ class BuiltinTypesJsonLoaderTest {
 
     // then — ровно один двуязычный член, никакой склейки по порядку
     assertThat(addMembers).as("Добавить/Add — один двуязычный член").hasSize(1);
-    var add = addMembers.get(0);
+    var add = addMembers.getFirst();
     assertThat(add.matches("Добавить")).as("находится по русскому имени").isTrue();
     assertThat(add.matches("Add")).as("находится по английскому имени").isTrue();
     assertThat(add.displayName(Language.RU)).isEqualTo("Добавить");
@@ -192,7 +192,7 @@ class BuiltinTypesJsonLoaderTest {
 
     // then
     assertThat(headersMembers).as("Заголовки/Headers — ровно один двуязычный член").hasSize(1);
-    var headers = headersMembers.get(0);
+    var headers = headersMembers.getFirst();
     assertThat(headers.displayName(Language.RU)).isEqualTo("Заголовки");
     assertThat(headers.displayName(Language.EN)).isEqualTo("Headers");
     assertThat(headers.matches("Заголовки")).isTrue();
@@ -218,7 +218,7 @@ class BuiltinTypesJsonLoaderTest {
 
     // when — у метода Вставить(Ключ, Значение) параметры несут типы из HBK
     var insert = member(structure, "Вставить");
-    var firstParam = insert.signatures().get(0).parameters().get(0);
+    var firstParam = insert.signatures().getFirst().parameters().getFirst();
 
     // then
     assertThat(firstParam.name()).isEqualTo("Ключ");

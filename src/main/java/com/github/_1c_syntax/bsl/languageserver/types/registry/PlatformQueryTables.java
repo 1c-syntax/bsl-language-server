@@ -141,7 +141,7 @@ class PlatformQueryTables {
     if (placeholders.isEmpty()) {
       return segmentMatches(templateSegment, segment);
     }
-    var placeholder = placeholders.get(0);
+    var placeholder = placeholders.getFirst();
     if (placeholders.size() != 1 || placeholder.start() != 0
       || placeholder.end() != templateSegment.length() || segment.isBlank()) {
       // Сегмент с плейсхолдером внутри у имён таблиц не встречается; такой

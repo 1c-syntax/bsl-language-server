@@ -89,7 +89,7 @@ record QueryTableRequest(String tableName,
     }
     return table.fields().stream()
       .filter(QueryTableFieldSource::isBarePlaceholder)
-      .map(field -> QueryTableFieldSource.placeholderNames(field).get(0))
+      .map(field -> QueryTableFieldSource.placeholderNames(field).getFirst())
       .distinct()
       .toList();
   }

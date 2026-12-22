@@ -80,7 +80,7 @@ class DefinitionProviderUnitTest {
     assertThat(definitions.isRight()).isTrue();
     assertThat(definitions.getRight()).hasSize(1);
 
-    var link = definitions.getRight().get(0);
+    var link = definitions.getRight().getFirst();
     assertThat(link.getTargetUri()).isEqualTo(SOURCE_URI.toString());
     assertThat(link.getTargetRange()).isEqualTo(sourceRange);
     assertThat(link.getTargetSelectionRange()).isEqualTo(sourceSelectionRange);

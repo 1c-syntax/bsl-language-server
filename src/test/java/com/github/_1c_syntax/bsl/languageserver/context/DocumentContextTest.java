@@ -25,6 +25,9 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.github._1c_syntax.bsl.languageserver.context.computer.MethodSymbolComputer;
+import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.EventHandlerClassifier;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.EventMethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
@@ -42,7 +45,11 @@ import org.apache.commons.lang3.reflect.FieldUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationEvent;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
 import java.io.File;
 import java.io.IOException;
@@ -52,6 +59,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -59,7 +67,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @CleanupContextBeforeClassAndAfterEachTestMethod
+@RecordApplicationEvents
 class DocumentContextTest {
+
+  @Autowired
+  private ApplicationEvents applicationEvents;
 
   @Test
   void testRebuild() throws IOException {
@@ -128,7 +140,7 @@ class DocumentContextTest {
     FieldUtils.writeField(documentContext, "eventHandlerClassifier", everyMethodIsHandler, true);
 
     // when
-    documentContext.rebuild(documentContext.getContent(), documentContext.getVersion() + 1);
+    reread(documentContext);
 
     // then
     assertThat(documentContext.getSymbolTree()).isNotSameAs(symbolTree);
@@ -148,13 +160,157 @@ class DocumentContextTest {
     FieldUtils.writeField(documentContext, "selfMemberClassifier", nameIsSelfProperty, true);
 
     // when
-    documentContext.rebuild(documentContext.getContent(), documentContext.getVersion() + 1);
+    reread(documentContext);
 
     // then: присваивание обращается к реквизиту, переменной нет
     assertThat(documentContext.getSymbolTree()).isNotSameAs(symbolTree);
     assertThat(documentContext.getSymbolTree().getVariables())
       .extracting(VariableSymbol::getName)
       .doesNotContain("А");
+  }
+
+  @Test
+  void refreshedSymbolTreeGetsComplexityOfItsOwnMethods() throws IllegalAccessException {
+    // given: сложность посчитана по дереву, а потом методы модуля стали обработчиками событий
+    var documentContext = getDocumentContext();
+    documentContext.getCognitiveComplexityData();
+    documentContext.getCyclomaticComplexityData();
+    EventHandlerClassifier everyMethodIsHandler = (document, name) -> true;
+    FieldUtils.writeField(documentContext, "eventHandlerClassifier", everyMethodIsHandler, true);
+
+    // when: дерево перепроверено и построено заново по тому же тексту
+    assertThat(documentContext.getServerContext().refreshSymbolTree(documentContext)).isTrue();
+
+    // then: сложность есть у методов нового дерева
+    assertComplexityCoversMethodsOf(documentContext);
+  }
+
+  @Test
+  void failedSymbolTreeRebuildOnRereadFromDiskIsRetriedByNextReread() throws IllegalAccessException {
+    // given: документ освобождён, его дерево устарело, а построение нового дерева при
+    // перечитывании с диска упало
+    var documentContext = getDocumentContext();
+    var serverContext = documentContext.getServerContext();
+    documentContext.getSymbolTree();
+    serverContext.tryClearDocument(documentContext);
+    var newTreeFails = new AtomicBoolean(true);
+    FieldUtils.writeField(documentContext, "eventHandlerClassifier",
+      everyMethodIsHandlerButNewTreeFailsWhile(newTreeFails), true);
+    assertThatThrownBy(() -> serverContext.rebuildDocument(documentContext))
+      .isInstanceOf(IllegalStateException.class);
+
+    // when: причина сбоя ушла, и документ перечитан с диска снова
+    newTreeFails.set(false);
+    serverContext.rebuildDocument(documentContext);
+
+    // then: дерево построено заново
+    assertThat(documentContext.getSymbolTree().getMethods())
+      .isNotEmpty()
+      .allMatch(EventMethodSymbol.class::isInstance);
+  }
+
+  @Test
+  void failedSymbolTreeRefreshOfReleasedDocumentReleasesItsContent() throws IllegalAccessException {
+    // given: документ освобождён, его дерево устарело, а построение нового дерева падает
+    var documentContext = getDocumentContext();
+    var serverContext = documentContext.getServerContext();
+    documentContext.getSymbolTree();
+    serverContext.tryClearDocument(documentContext);
+    FieldUtils.writeField(documentContext, "eventHandlerClassifier",
+      everyMethodIsHandlerButNewTreeFailsWhile(new AtomicBoolean(true)), true);
+
+    // when: перепроверка перечитывает текст с диска и падает на построении дерева
+    assertThatThrownBy(() -> serverContext.refreshSymbolTree(documentContext))
+      .isInstanceOf(IllegalStateException.class);
+
+    // then: перечитанный ради неё текст снова освобождён
+    assertThat(serverContext.getDocumentState(documentContext)).isEqualTo(DocumentState.WITHOUT_CONTENT);
+    assertThat(FieldUtils.readField(documentContext, "content", true)).isNull();
+  }
+
+  @Test
+  void frozenDocumentRereadThatRebuildsSymbolTreeGetsComplexityOfItsOwnMethods() throws IllegalAccessException {
+    // given: у замороженного документа посчитана сложность, а потом методы модуля стали
+    // обработчиками событий
+    var documentContext = getDocumentContext();
+    documentContext.getCognitiveComplexityData();
+    documentContext.getCyclomaticComplexityData();
+    documentContext.freezeComputedData();
+    EventHandlerClassifier everyMethodIsHandler = (document, name) -> true;
+    FieldUtils.writeField(documentContext, "eventHandlerClassifier", everyMethodIsHandler, true);
+
+    // when: тот же текст перечитан, и дерево построено заново
+    reread(documentContext);
+
+    // then: сложность есть у методов нового дерева
+    assertComplexityCoversMethodsOf(documentContext);
+  }
+
+  private static void assertComplexityCoversMethodsOf(DocumentContext documentContext) {
+    var methods = documentContext.getSymbolTree().getMethods();
+    assertThat(methods).isNotEmpty().allMatch(EventMethodSymbol.class::isInstance);
+    assertThat(documentContext.getCognitiveComplexityData().methodsComplexity().keySet())
+      .containsAll(methods);
+    assertThat(documentContext.getCyclomaticComplexityData().methodsComplexity().keySet())
+      .containsAll(methods);
+  }
+
+  @Test
+  void rereadingSameContentThatRebuildsSymbolTreeIsTreeRebuildNotContentChange() throws IllegalAccessException {
+    // given: голое присваивание «А = 0» завело переменную, а потом у своего типа модуля
+    // появился реквизит А
+    var documentContext = getDocumentContext();
+    SelfMemberClassifier nameIsSelfProperty = (document, name) -> "А".equals(name);
+    FieldUtils.writeField(documentContext, "selfMemberClassifier", nameIsSelfProperty, true);
+
+    // when: тот же текст перечитан, и дерево построено заново
+    applicationEvents.clear();
+    reread(documentContext);
+
+    // then: текст прежний, а дерево построено заново — символы уже не те, что были
+    assertThat(documentEvents(documentContext))
+      .hasSize(2)
+      .satisfiesExactly(
+        event -> assertThat(event)
+          .isInstanceOfSatisfying(DocumentContextContentChangedEvent.class,
+            changed -> assertThat(changed.isContentChanged()).isFalse()),
+        event -> assertThat(event).isExactlyInstanceOf(DocumentContextSymbolTreeRebuiltEvent.class)
+      );
+  }
+
+  @Test
+  void rereadingSameContentWithUpToDateSymbolTreeIsNotTreeRebuild() {
+    // given
+    var documentContext = getDocumentContext();
+
+    // when: тот же текст перечитан, дерево годно
+    applicationEvents.clear();
+    reread(documentContext);
+
+    // then
+    assertThat(documentEvents(documentContext))
+      .noneMatch(DocumentContextSymbolTreeRebuiltEvent.class::isInstance);
+  }
+
+  @Test
+  void contentChangeIsNotReportedAsTreeRebuild() throws IllegalAccessException {
+    // given: дерево построено при других ответах классификатора
+    var documentContext = getDocumentContext();
+    SelfMemberClassifier nameIsSelfProperty = (document, name) -> "А".equals(name);
+    FieldUtils.writeField(documentContext, "selfMemberClassifier", nameIsSelfProperty, true);
+
+    // when: текст изменился
+    applicationEvents.clear();
+    documentContext.getServerContext().rebuildDocument(
+      documentContext, documentContext.getContent() + "\n", documentContext.getVersion() + 1);
+
+    // then: о новом дереве говорит изменение содержимого, перестройкой по тому же тексту это
+    // не считается
+    assertThat(documentEvents(documentContext))
+      .hasSize(1)
+      .first()
+      .isInstanceOfSatisfying(DocumentContextContentChangedEvent.class,
+        changed -> assertThat(changed.isContentChanged()).isTrue());
   }
 
   @Test
@@ -172,7 +328,7 @@ class DocumentContextTest {
     FieldUtils.writeField(documentContext, "selfMemberClassifier", selfMemberClassifier, true);
 
     // when: реквизита больше нет
-    documentContext.rebuild(content, documentContext.getVersion() + 1);
+    reread(documentContext);
 
     // then
     assertThat(documentContext.getSymbolTree()).isNotSameAs(symbolTree);
@@ -192,7 +348,7 @@ class DocumentContextTest {
       new SymbolTree.Basis(basis.moduleType(), "Другой.Объект", basis.bareSelfProperties()), true);
 
     // when
-    documentContext.rebuild(documentContext.getContent(), documentContext.getVersion() + 1);
+    reread(documentContext);
 
     // then
     assertThat(documentContext.getSymbolTree()).isNotSameAs(symbolTree);
@@ -270,6 +426,24 @@ class DocumentContextTest {
     // then: посчитанное по прежнему тексту сброшено. Заморозка — политика хранения, а
     // изменение содержимого — факт, и факт сильнее: иначе диагностики остались бы от
     // текста, которого больше нет.
+    var diagnostics = FieldUtils.readField(documentContext, "diagnostics", true);
+    assertThat(FieldUtils.readField(diagnostics, "value", true)).isNull();
+  }
+
+  @Test
+  void frozenDocumentDropsDiagnosticsWhenRereadRebuildsSymbolTree() throws IllegalAccessException {
+    // given: у замороженного документа посчитаны диагностики, а потом методы модуля стали
+    // обработчиками событий
+    var documentContext = getDocumentContext();
+    documentContext.getDiagnostics();
+    documentContext.freezeComputedData();
+    EventHandlerClassifier everyMethodIsHandler = (document, name) -> true;
+    FieldUtils.writeField(documentContext, "eventHandlerClassifier", everyMethodIsHandler, true);
+
+    // when: тот же текст перечитан, и дерево построено заново
+    reread(documentContext);
+
+    // then: диагностики, посчитанные по прежним символам, сброшены
     var diagnostics = FieldUtils.readField(documentContext, "diagnostics", true);
     assertThat(FieldUtils.readField(diagnostics, "value", true)).isNull();
   }
@@ -516,6 +690,40 @@ class DocumentContextTest {
     } finally {
       logger.detachAppender(appender);
     }
+  }
+
+  /**
+   * Классификатор, по которому каждый метод — обработчик события, так что прежнее дерево
+   * устарело. Пока установлен флаг, построение нового дерева (классификация методов в
+   * {@link MethodSymbolComputer}) падает, а проверка годности дерева — нет.
+   */
+  private static EventHandlerClassifier everyMethodIsHandlerButNewTreeFailsWhile(AtomicBoolean newTreeFails) {
+    return (document, name) -> {
+      if (newTreeFails.get() && StackWalker.getInstance().walk(frames -> frames.anyMatch(
+        frame -> frame.getClassName().equals(MethodSymbolComputer.class.getName())))) {
+        throw new IllegalStateException("построение дерева символов упало");
+      }
+      return true;
+    };
+  }
+
+  /**
+   * Перечитать тот же текст документа так, как это делает рабочая область.
+   */
+  private static void reread(DocumentContext documentContext) {
+    documentContext.getServerContext().rebuildDocument(
+      documentContext, documentContext.getContent(), documentContext.getVersion() + 1);
+  }
+
+  /**
+   * События об изменении документа, опубликованные с начала теста или последней очистки.
+   */
+  private List<ApplicationEvent> documentEvents(DocumentContext documentContext) {
+    return applicationEvents.stream()
+      .filter(event -> event instanceof DocumentContextContentChangedEvent
+        || event instanceof DocumentContextSymbolTreeRebuiltEvent)
+      .filter(event -> event.getSource() == documentContext)
+      .toList();
   }
 
   @SneakyThrows

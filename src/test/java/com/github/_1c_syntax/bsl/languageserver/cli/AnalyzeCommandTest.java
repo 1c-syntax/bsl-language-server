@@ -21,6 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.cli;
 
+import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClearedEvent;
 import com.github._1c_syntax.bsl.languageserver.reporters.DiagnosticReporter;
 import com.github._1c_syntax.bsl.languageserver.reporters.JsonReporter;
 import com.github._1c_syntax.bsl.languageserver.reporters.ReportersAggregator;
@@ -28,18 +30,25 @@ import com.github._1c_syntax.bsl.languageserver.reporters.ReportContext;
 import com.github._1c_syntax.bsl.languageserver.reporters.data.FileInfo;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.utils.Absolute;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,6 +64,9 @@ class AnalyzeCommandTest {
 
   @Autowired
   private ReportersAggregator aggregator;
+
+  @Autowired
+  private ConfigurableApplicationContext applicationContext;
 
   @TempDir
   Path tempDir;
@@ -207,6 +219,162 @@ class AnalyzeCommandTest {
       .allSatisfy(fileInfo -> assertThat(fileInfo.getMetrics()).isNull());
   }
 
+  /** Пакетный анализ обрабатывает более крупные модули раньше мелких независимо от типа модуля. */
+  @Test
+  void callProcessesLargerModulesBeforeSmallerModules() throws Exception {
+    var workspace = tempDir.resolve("ordered-workspace");
+    var regularModule = workspace.resolve("Catalogs/CatA/Ext/ObjectModule.bsl");
+    var commonModule = workspace.resolve("CommonModules/CommonA/Ext/Module.bsl");
+    Files.createDirectories(regularModule.getParent());
+    Files.createDirectories(commonModule.getParent());
+    Files.writeString(regularModule, "Процедура Обычная() КонецПроцедуры\n".repeat(20));
+    Files.writeString(commonModule, "Процедура Общая() КонецПроцедуры\n");
+
+    var capturingReporter = new CapturingReporter();
+    var originalExecutor = (ExecutorService) ReflectionTestUtils.getField(analyzeCommand, "cliExecutor");
+    ExecutorService directExecutor = new AbstractExecutorService() {
+      @Override
+      public void shutdown() {
+        // Тестовый исполнитель выполняется синхронно.
+      }
+
+      @Override
+      public List<Runnable> shutdownNow() {
+        return List.of();
+      }
+
+      @Override
+      public boolean isShutdown() {
+        return false;
+      }
+
+      @Override
+      public boolean isTerminated() {
+        return false;
+      }
+
+      @Override
+      public boolean awaitTermination(long timeout, TimeUnit unit) {
+        return true;
+      }
+
+      @Override
+      public void execute(Runnable command) {
+        command.run();
+      }
+    };
+    var emptyConfig = tempDir.resolve("empty-config.json");
+    Files.writeString(emptyConfig, "{}");
+    try {
+      ReflectionTestUtils.setField(analyzeCommand, "cliExecutor", directExecutor);
+      ReflectionTestUtils.setField(analyzeCommand, "srcDirOption", workspace.toAbsolutePath().toString());
+      ReflectionTestUtils.setField(analyzeCommand, "workspaceDirOption", workspace.toAbsolutePath().toString());
+      ReflectionTestUtils.setField(analyzeCommand, "outputDirOption", tempDir.resolve("out").toString());
+      ReflectionTestUtils.setField(analyzeCommand, "configurationOption", emptyConfig.toAbsolutePath().toString());
+      ReflectionTestUtils.setField(analyzeCommand, "silentMode", true);
+      ReflectionTestUtils.setField(aggregator, "filteredReporters", List.of(capturingReporter));
+
+      var exitCode = analyzeCommand.call();
+
+      assertThat(exitCode).isZero();
+      assertThat(capturingReporter.captured())
+        .extracting(fileInfo -> fileInfo.getPath().toString().replace('\\', '/'))
+        .containsExactly(
+          "Catalogs/CatA/Ext/ObjectModule.bsl",
+          "CommonModules/CommonA/Ext/Module.bsl"
+        );
+    } finally {
+      ReflectionTestUtils.setField(analyzeCommand, "cliExecutor", originalExecutor);
+    }
+  }
+
+  /** Сбой воркера с {@link Error} (например {@link LinkageError}) прерывает анализ без тихого коммита отчёта. */
+  @Test
+  void analyzePropagatesWorkerLinkageError() throws Exception {
+    var workspace = tempDir.resolve("error-workspace");
+    var module = workspace.resolve("CommonModules/CommonErr/Ext/Module.bsl");
+    Files.createDirectories(module.getParent());
+    Files.writeString(module, "Процедура Тест() КонецПроцедуры\n");
+
+    var serverContext = org.mockito.Mockito.mock(com.github._1c_syntax.bsl.languageserver.context.ServerContext.class);
+    org.mockito.Mockito.when(serverContext.addDocument(org.mockito.ArgumentMatchers.any()))
+      .thenThrow(new LinkageError("simulated worker linkage error"));
+    var session = org.mockito.Mockito.mock(com.github._1c_syntax.bsl.languageserver.reporters.ReportSession.class);
+    var originalContext = ReflectionTestUtils.getField(analyzeCommand, "serverContext");
+    try {
+      ReflectionTestUtils.setField(analyzeCommand, "serverContext", serverContext);
+      org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        ReflectionTestUtils.invokeMethod(
+          analyzeCommand,
+          "analyze",
+          List.of(module.toFile()),
+          workspace,
+          false,
+          session,
+          null
+        )
+      )
+        .hasRootCauseInstanceOf(LinkageError.class);
+    } finally {
+      ReflectionTestUtils.setField(analyzeCommand, "serverContext", originalContext);
+    }
+  }
+
+  /**
+   * Документ разбирается, анализируется и освобождается под его блокировкой, как у остальных
+   * писателей: иначе писатель, который сам разбирает и освобождает документ, отнял бы у
+   * анализа текст посреди расчёта.
+   */
+  @Test
+  void documentIsAnalyzedUnderItsLock() throws Exception {
+    // given: модуль, разбор и освобождение которого во время анализа отслеживаются
+    var srcDir = Files.createDirectories(tempDir.resolve("src"));
+    var module = srcDir.resolve("Module.bsl");
+    Files.writeString(module, "Процедура Один()\nКонецПроцедуры\n");
+    var moduleUri = Absolute.uri(module.toUri());
+    var reporter = new CapturingReporter();
+    ReflectionTestUtils.setField(analyzeCommand, "srcDirOption", srcDir.toString());
+    ReflectionTestUtils.setField(analyzeCommand, "workspaceDirOption", srcDir.toString());
+    ReflectionTestUtils.setField(analyzeCommand, "outputDirOption", tempDir.resolve("out").toString());
+    // Значение по умолчанию picocli подставляет только при разборе аргументов.
+    ReflectionTestUtils.setField(analyzeCommand, "configurationOption", "");
+    ReflectionTestUtils.setField(analyzeCommand, "silentMode", true);
+    ReflectionTestUtils.setField(aggregator, "filteredReporters", List.of(reporter));
+
+    // Признак «держит ли поток блокировку документа» снимается в момент разбора и в момент
+    // освобождения: оба события публикуются на потоке, который работает с документом.
+    var lockHeld = new CopyOnWriteArrayList<Boolean>();
+    ApplicationListener<ApplicationEvent> listener = event -> {
+      if (!reporter.begun) {
+        return; // наполнение рабочей области, а не анализ
+      }
+      var document = switch (event) {
+        case DocumentContextContentChangedEvent changed -> changed.getSource();
+        case ServerContextDocumentClearedEvent cleared -> cleared.getDocumentContext();
+        default -> null;
+      };
+      if (document != null && document.getUri().equals(moduleUri)) {
+        var lock = (ReentrantReadWriteLock) document.getServerContext().getDocumentLock(moduleUri);
+        lockHeld.add(lock.isWriteLockedByCurrentThread());
+      }
+    };
+    applicationContext.addApplicationListener(listener);
+
+    // when
+    int exitCode;
+    try {
+      exitCode = analyzeCommand.call();
+    } finally {
+      applicationContext.removeApplicationListener(listener);
+    }
+
+    // then: документ разобран и освобождён под его блокировкой на запись — другой писатель не
+    // отнимет у анализа текст посреди расчёта
+    assertThat(exitCode).isZero();
+    assertThat(reporter.captured()).hasSize(1);
+    assertThat(lockHeld).hasSize(2).containsOnly(true);
+  }
+
   private void prepareAnalysis(DiagnosticReporter... activeReporters) {
     ReflectionTestUtils.setField(analyzeCommand, "srcDirOption", METADATA_PATH);
     ReflectionTestUtils.setField(analyzeCommand, "workspaceDirOption", METADATA_PATH);
@@ -222,6 +390,7 @@ class AnalyzeCommandTest {
   private static class CapturingReporter implements DiagnosticReporter {
 
     private final List<FileInfo> captured = new CopyOnWriteArrayList<>();
+    private volatile boolean begun;
 
     @Override
     public String key() {
@@ -231,6 +400,7 @@ class AnalyzeCommandTest {
     @Override
     public void beginReport(ReportContext context, Path outputDir) {
       captured.clear();
+      begun = true;
     }
 
     @Override
@@ -255,7 +425,7 @@ class AnalyzeCommandTest {
       return Path.of("src/test/resources/.bsl-language-server-exclude-paths.json").toAbsolutePath().toString();
     }
     try {
-      return Paths.get(resource.toURI()).toString();
+      return Path.of(resource.toURI()).toString();
     } catch (URISyntaxException e) {
       throw new IllegalStateException(e);
     }

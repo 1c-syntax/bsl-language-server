@@ -57,7 +57,7 @@ class MemberDescriptorSpecializeTest {
     var returnNames = specialized.returnTypes().refs().stream().map(TypeRef::qualifiedName).toList();
     assertThat(returnNames).containsExactlyInAnyOrder("СправочникОбъект.X", "Неопределено");
 
-    var sigReturnNames = specialized.signatures().get(0).returnTypes().refs().stream()
+    var sigReturnNames = specialized.signatures().getFirst().returnTypes().refs().stream()
       .map(TypeRef::qualifiedName).toList();
     assertThat(sigReturnNames).containsExactlyInAnyOrder("СправочникОбъект.X", "Неопределено");
   }
@@ -96,8 +96,8 @@ class MemberDescriptorSpecializeTest {
 
     var specialized = event.specialize(Map.of("Имя справочника", "Контрагенты"), UnaryOperator.identity());
 
-    var params = specialized.signatures().get(0).parameters();
-    assertThat(params.get(0).types().refs().iterator().next().qualifiedName())
+    var params = specialized.signatures().getFirst().parameters();
+    assertThat(params.getFirst().types().refs().iterator().next().qualifiedName())
       .isEqualTo("СправочникОбъект.Контрагенты");
     // Параметр без placeholder в типе остаётся той же ссылкой (без аллокации).
     assertThat(params.get(1)).isSameAs(paramUnrelated);
@@ -115,7 +115,7 @@ class MemberDescriptorSpecializeTest {
     assertThat(replaced).isNotSameAs(member);
     assertThat(replaced.name()).isEqualTo("Event");
     assertThat(replaced.signatures()).hasSize(1);
-    assertThat(replaced.signatures().get(0).parameters()).hasSize(1);
+    assertThat(replaced.signatures().getFirst().parameters()).hasSize(1);
   }
 
   @Test

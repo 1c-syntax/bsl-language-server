@@ -101,7 +101,7 @@ class UnavailableMemberCallDiagnosticTest extends AbstractDiagnosticTest<Unavail
 
       // then — подсвечено имя типа в «Новый Массив()».
       assertThat(diagnostics).hasSize(1);
-      assertThat(DiagnosticMessage.getStringValue(diagnostics.get(0).getMessage()))
+      assertThat(DiagnosticMessage.getStringValue(diagnostics.getFirst().getMessage()))
         .contains("Массив")
         .contains("8.3.20");
     } finally {

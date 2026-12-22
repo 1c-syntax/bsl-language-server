@@ -37,7 +37,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -100,7 +99,7 @@ class ReporterOutputFormatTest extends AbstractServerContextAwareTest {
 
   private String report(DiagnosticReporter reporter, String fileName) throws Exception {
     runReport(reporter);
-    return Files.readString(outputDir.resolve(fileName), StandardCharsets.UTF_8).replace("\r\n", "\n");
+    return Files.readString(outputDir.resolve(fileName)).replace("\r\n", "\n");
   }
 
   private static AnalysisInfo analysisInfo() {

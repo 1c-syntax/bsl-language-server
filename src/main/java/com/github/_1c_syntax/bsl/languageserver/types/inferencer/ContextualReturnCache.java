@@ -21,6 +21,9 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
+import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex.FlowBodyKey;
 import com.github._1c_syntax.bsl.languageserver.types.index.MethodReturnTypeIndexer.ConfigurationGeneration;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
@@ -35,8 +38,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Результаты функций в пределах одного запроса вывода и одной версии приближений.
@@ -63,10 +68,15 @@ final class ContextualReturnCache {
   private final Map<BSLParser.CodeBlockContext, Optional<MethodSymbol>> bodyMethods = new HashMap<>();
   private long revision;
   private long cellReads;
+  private long unshareableReads;
   private @Nullable CellPreparationAttempts preparations;
   private @Nullable ContextualReturnCache preparationOwner;
+  /** Сессии потока в пределах одного запроса: повторный вход в тот же документ и режим переиспользует ячейки. */
+  private @Nullable Map<FlowSessionKey, VariableFlowAnalyzer.FlowSession> flowSessions;
   /** Самостоятельный расчёт ячеек. Его промежуточные результаты остаются внутри запроса. */
   boolean preparingCells;
+  /** Изолированный корневой расчёт ячеек документа; не запускает вложенные корневые расчёты. */
+  boolean computingRootCells;
   /** Стартовое доразрешение может подготовить ячейки после первого наполнения области. */
   boolean resolvingDeferredReturns;
 
@@ -80,10 +90,31 @@ final class ContextualReturnCache {
   }
 
   ContextualReturnCache forRefinement() {
+    return forRefinement(Map.of());
+  }
+
+  ContextualReturnCache forRefinement(Map<SourceDefinedSymbol, TypeSet> refinedInProgress) {
     var result = new ContextualReturnCache(returnGeneration);
     result.preparationOwner = preparationOwner == null ? this : preparationOwner;
     result.preparingCells = preparingCells;
+    result.computingRootCells = computingRootCells;
     result.resolvingDeferredReturns = resolvingDeferredReturns;
+    if (flowSessions != null) {
+      for (var entry : flowSessions.entrySet()) {
+        var sourceSession = entry.getValue();
+        if (!sourceSession.cellsComputing()) {
+          continue;
+        }
+        var targetSession = new VariableFlowAnalyzer.FlowSession(result::invalidate, result::noteCellRead);
+        targetSession.contextTracking = sourceSession.contextTracking;
+        targetSession.contextFreeDeclarations = sourceSession.contextFreeDeclarations;
+        targetSession.contextSensitive = sourceSession.contextSensitive;
+        targetSession.contextGeneration = sourceSession.contextGeneration;
+        sourceSession.copyActiveCellsTo(targetSession);
+        result.registerFlowSession(entry.getKey().document, entry.getKey().context, refinedInProgress, true,
+          targetSession);
+      }
+    }
     return result;
   }
 
@@ -95,10 +126,139 @@ final class ContextualReturnCache {
     return owner.preparations;
   }
 
+  VariableFlowAnalyzer.@Nullable FlowSession flowSession(
+    DocumentContext document,
+    @Nullable ExecutionContext context,
+    Map<SourceDefinedSymbol, TypeSet> inProgress,
+    boolean refining
+  ) {
+    return flowSessions == null ? null : flowSessions.get(new FlowSessionKey(document, context, inProgress, refining));
+  }
+
+  void registerFlowSession(
+    DocumentContext document,
+    @Nullable ExecutionContext context,
+    Map<SourceDefinedSymbol, TypeSet> inProgress,
+    boolean refining,
+    VariableFlowAnalyzer.FlowSession session
+  ) {
+    if (flowSessions == null) {
+      flowSessions = new HashMap<>();
+    }
+    flowSessions.putIfAbsent(new FlowSessionKey(document, context, inProgress, refining), session);
+  }
+
+  Set<BSLParser.CodeBlockContext> otherActiveBodies(VariableFlowAnalyzer.FlowSession current) {
+    if (flowSessions == null) {
+      return Set.of();
+    }
+    Set<BSLParser.CodeBlockContext> active = null;
+    for (var session : flowSessions.values()) {
+      if (session != current && session.computing()) {
+        if (active == null) {
+          active = new HashSet<>();
+        }
+        active.addAll(session.activeBodies());
+      }
+    }
+    return active == null ? Set.of() : Set.copyOf(active);
+  }
+
+  void copyActiveSession(
+    DocumentContext document,
+    @Nullable ExecutionContext context,
+    VariableFlowAnalyzer.FlowSession sourceSession
+  ) {
+    var targetSession = new VariableFlowAnalyzer.FlowSession(this::invalidate, this::noteCellRead);
+    targetSession.contextTracking = sourceSession.contextTracking;
+    targetSession.contextFreeDeclarations = sourceSession.contextFreeDeclarations;
+    targetSession.contextSensitive = sourceSession.contextSensitive;
+    targetSession.contextGeneration = sourceSession.contextGeneration;
+    sourceSession.copyActiveCellsTo(targetSession);
+    registerFlowSession(document, context, Map.of(), false, targetSession);
+  }
+
+  boolean isBodyInFlow(
+    DocumentContext owner,
+    VariableFlowAnalyzer.@Nullable FlowSession currentSession,
+    Supplier<BSLParser.@Nullable CodeBlockContext> bodySupplier
+  ) {
+    var currentComputing = currentSession != null && currentSession.computing();
+    if (!currentComputing && !hasComputingSessionFor(owner, currentSession)) {
+      return false;
+    }
+    var body = bodySupplier.get();
+    if (body == null) {
+      return false;
+    }
+    if (currentComputing && currentSession.computing(body)) {
+      return true;
+    }
+    return isComputingInRegisteredSession(owner, currentSession, body);
+  }
+
+  private boolean hasComputingSessionFor(DocumentContext owner, VariableFlowAnalyzer.@Nullable FlowSession skip) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var entry : flowSessions.entrySet()) {
+      if (entry.getKey().document == owner && entry.getValue() != skip && entry.getValue().computing()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean isComputingInRegisteredSession(
+    DocumentContext owner,
+    VariableFlowAnalyzer.@Nullable FlowSession skip,
+    BSLParser.CodeBlockContext body
+  ) {
+    if (flowSessions == null) {
+      return false;
+    }
+    for (var entry : flowSessions.entrySet()) {
+      var session = entry.getValue();
+      if (entry.getKey().document == owner && session != skip && session.computing(body)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static final class FlowSessionKey {
+    private static final int HASH_FACTOR = 31;
+    private final DocumentContext document;
+    private final @Nullable ExecutionContext context;
+    private final Map<SourceDefinedSymbol, TypeSet> inProgress;
+    private final boolean refining;
+
+    private FlowSessionKey(DocumentContext document, @Nullable ExecutionContext context,
+                           Map<SourceDefinedSymbol, TypeSet> inProgress, boolean refining) {
+      this.document = document;
+      this.context = context;
+      this.inProgress = inProgress.isEmpty() ? Map.of() : Map.copyOf(inProgress);
+      this.refining = refining;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof FlowSessionKey key && document == key.document && context == key.context
+        && refining == key.refining && inProgress.equals(key.inProgress);
+    }
+
+    @Override
+    public int hashCode() {
+      var hash = HASH_FACTOR * System.identityHashCode(document) + Objects.hashCode(context);
+      return HASH_FACTOR * (HASH_FACTOR * hash + Boolean.hashCode(refining)) + inProgress.hashCode();
+    }
+  }
+
   @Nullable TypeSet get(ContextualReturnKey key) {
     var result = values.get(key);
     if (result != null) {
       noteCellRead();
+      noteUnshareableRead();
     }
     return result;
   }
@@ -111,9 +271,21 @@ final class ContextualReturnCache {
     return cellReads;
   }
 
+  long unshareableReads() {
+    return unshareableReads;
+  }
+
   void noteCellRead() {
     // Сюда относятся и чтения готовых значений с неизвестным набором входных ячеек.
     cellReads++;
+    if (preparationOwner != null) {
+      preparationOwner.noteCellRead();
+    }
+  }
+
+  void noteUnshareableRead() {
+    // Чтения чужого AST или локального кеша без полного набора зависимостей не публикуются в общий кеш.
+    unshareableReads++;
   }
 
   Object approximationInputs(Guard guard) {
@@ -139,36 +311,44 @@ final class ContextualReturnCache {
 
   void invalidate() {
     revision++;
-    values.clear();
-    guarded.clear();
-    matchedGuards.clear();
-    approximationInputs.clear();
+    if (!values.isEmpty()) {
+      values.clear();
+    }
+    if (!guarded.isEmpty()) {
+      guarded.clear();
+    }
+    if (!matchedGuards.isEmpty()) {
+      matchedGuards.clear();
+    }
+    if (!approximationInputs.isEmpty()) {
+      approximationInputs.clear();
+    }
   }
 
   /** Защита от повторного входа и остаток глубины на входе в расчёт. */
   record Guard(ContextualReturnKey key, Set<SourceDefinedSymbol> visited,
-               Set<BSLParser.CodeBlockContext> activeBodies, Set<MethodSymbol> activeMethods,
-               Set<BSLParser.CodeBlockContext> otherBodies, int depth, boolean cellsComputing) {
+               Set<FlowBodyKey> activeBodies, Set<MethodSymbol> activeMethods,
+               Set<FlowBodyKey> otherBodies, int depth, boolean cellsComputing) {
     Guard(ContextualReturnKey key, Set<SourceDefinedSymbol> visited,
-          Set<BSLParser.CodeBlockContext> activeBodies, int depth) {
+          Set<FlowBodyKey> activeBodies, int depth) {
       this(key, visited, activeBodies, Set.of(), activeBodies, depth, false);
     }
   }
 
   /** Частичный результат сохраняет признаки отсечения и зависимости для вызывающего расчёта. */
   record Result(TypeSet types, Set<MethodSymbol> consulted, Set<URI> dependencies, Set<MethodSymbol> cutMethods,
-                Set<BSLParser.CodeBlockContext> flowBodiesRead,
+                Set<FlowBodyKey> flowBodiesRead,
                 boolean cycleCut, boolean bodyInFlowCut, boolean depthCut,
                 @Nullable Set<MethodSymbol> missingInputs, boolean incompleteCellInput) {
     Result(TypeSet types, Set<MethodSymbol> consulted, Set<URI> dependencies, Set<MethodSymbol> cutMethods,
-           Set<BSLParser.CodeBlockContext> flowBodiesRead,
+           Set<FlowBodyKey> flowBodiesRead,
            boolean cycleCut, boolean bodyInFlowCut, boolean depthCut) {
       this(types, consulted, dependencies, cutMethods, flowBodiesRead, cycleCut, bodyInFlowCut, depthCut, Set.of(),
         false);
     }
   }
 
-  private record Site(ContextualReturnKey key, Set<BSLParser.CodeBlockContext> otherBodies,
+  private record Site(ContextualReturnKey key, Set<FlowBodyKey> otherBodies,
                       boolean rootFlow, boolean cellsComputing) {
     static Site of(Guard guard) {
       return new Site(guard.key(), guard.otherBodies(), guard.visited().size() <= 1, guard.cellsComputing());
@@ -204,24 +384,47 @@ final class ContextualReturnCache {
   }
 
   Guard guard(ContextualReturnKey key, InferenceContext context) {
-    var activeBodies = context.flowSession.activeBodies();
+    Set<FlowBodyKey> activeBodyKeys = new HashSet<>();
     Set<MethodSymbol> activeMethods = new HashSet<>();
-    Set<BSLParser.CodeBlockContext> otherBodies = new HashSet<>();
-    for (var body : activeBodies) {
-      var method = bodyMethods.computeIfAbsent(body, ignored -> methodOf(body, context));
+    Set<FlowBodyKey> otherBodies = new HashSet<>();
+    collectActiveBodies(context.documentContext, context.flowSession, activeBodyKeys, activeMethods, otherBodies);
+    if (flowSessions != null) {
+      for (var entry : flowSessions.entrySet()) {
+        var session = entry.getValue();
+        if (session != context.flowSession && session.computing()) {
+          collectActiveBodies(entry.getKey().document, session, activeBodyKeys, activeMethods, otherBodies);
+        }
+      }
+    }
+    return new Guard(key, Set.copyOf(context.visited), Set.copyOf(activeBodyKeys), Set.copyOf(activeMethods),
+      Set.copyOf(otherBodies), context.depth, context.flowSession.cellsComputing());
+  }
+
+  private void collectActiveBodies(
+    DocumentContext document,
+    VariableFlowAnalyzer.FlowSession session,
+    Set<FlowBodyKey> activeBodyKeys,
+    Set<MethodSymbol> activeMethods,
+    Set<FlowBodyKey> otherBodies
+  ) {
+    var uri = document.getUri();
+    for (var body : session.activeBodies()) {
+      var bodyKey = new FlowBodyKey(uri, body.getStart().getTokenIndex());
+      if (!activeBodyKeys.add(bodyKey)) {
+        continue;
+      }
+      var method = bodyMethods.computeIfAbsent(body, ignored -> methodOf(body, document));
       if (method.isPresent()) {
         activeMethods.add(method.orElseThrow());
       } else {
-        otherBodies.add(body);
+        otherBodies.add(bodyKey);
       }
     }
-    return new Guard(key, Set.copyOf(context.visited), activeBodies, Set.copyOf(activeMethods), Set.copyOf(otherBodies),
-      context.depth, context.flowSession.cellsComputing());
   }
 
-  private static Optional<MethodSymbol> methodOf(BSLParser.CodeBlockContext body, InferenceContext context) {
+  private static Optional<MethodSymbol> methodOf(BSLParser.CodeBlockContext body, DocumentContext document) {
     BSLParser.SubContext sub = Trees.getAncestorByRuleIndex(body, BSLParser.RULE_sub);
-    return sub == null ? Optional.empty() : context.documentContext.getSymbolTreeNoLock().getMethodSymbol(sub);
+    return sub == null ? Optional.empty() : document.getSymbolTreeNoLock().getMethodSymbol(sub);
   }
 
   @Nullable Result get(Guard guard) {
@@ -232,6 +435,7 @@ final class ContextualReturnCache {
     var matched = matchedGuards.get(guard);
     if (matched != null) {
       noteCellRead();
+      noteUnshareableRead();
       return matched;
     }
     var site = Site.of(guard);
@@ -241,12 +445,14 @@ final class ContextualReturnCache {
         if (entry.matches(guard)) {
           matchedGuards.put(guard, entry.result());
           noteCellRead();
+          noteUnshareableRead();
           return entry.result();
         }
       }
     }
     var independent = allowIndependent && withoutCellInputs != null ? withoutCellInputs.get(guard.key()) : null;
     if (independent != null && Site.of(independent.guard()).equals(site) && independent.matches(guard)) {
+      noteUnshareableRead();
       return independent.result();
     }
     return null;

@@ -72,6 +72,6 @@ class SignatureHelpSelfMemberTest extends AbstractServerContextAwareTest {
 
     assertThat(help).isNotNull();
     assertThat(help.getSignatures()).hasSize(1);
-    assertThat(help.getSignatures().get(0).getLabel()).startsWith("Записать(");
+    assertThat(help.getSignatures().getFirst().getLabel()).startsWith("Записать(");
   }
 }

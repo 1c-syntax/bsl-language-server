@@ -405,7 +405,7 @@ public record MemberDescriptor(
     if (signatures.isEmpty()) {
       return TypeSet.EMPTY;
     }
-    var ret = signatures.get(0).returnType();
+    var ret = signatures.getFirst().returnType();
     return typesOf(ret);
   }
 }

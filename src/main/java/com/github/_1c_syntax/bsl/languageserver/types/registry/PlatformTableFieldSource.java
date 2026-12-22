@@ -125,7 +125,7 @@ class PlatformTableFieldSource implements QueryTableFieldSource {
    * структуру имени задаёт платформа, а подставляемые имена — метаданные.
    */
   private List<MemberDescriptor> expand(ContextQueryTableField field, QueryTableRequest request) {
-    var placeholder = QueryTableFieldSource.placeholderNames(field).get(0);
+    var placeholder = QueryTableFieldSource.placeholderNames(field).getFirst();
     var values = QueryTablePlaceholders.expansionValues(placeholder, request);
     if (values.isEmpty()) {
       return List.of();

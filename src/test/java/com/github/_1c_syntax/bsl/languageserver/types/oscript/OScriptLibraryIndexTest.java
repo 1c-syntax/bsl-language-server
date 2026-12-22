@@ -74,8 +74,8 @@ class OScriptLibraryIndexTest extends AbstractServerContextAwareTest {
     assertThat(classRef).isPresent();
     var ctor = typeRegistry.getConstructors(classRef.get(), FileType.OS);
     assertThat(ctor).hasSize(1);
-    assertThat(ctor.get(0).parameters()).extracting(p -> p.name()).containsExactly("Имя");
-    assertThat(ctor.get(0).returnType()).isEqualTo(classRef.get());
+    assertThat(ctor.getFirst().parameters()).extracting(p -> p.name()).containsExactly("Имя");
+    assertThat(ctor.getFirst().returnType()).isEqualTo(classRef.get());
 
     var classMembers = typeRegistry.getMembers(classRef.get(), FileType.OS);
     assertThat(classMembers).extracting(m -> m.name()).contains("ПолучитьСтроку", "СтатусМодуля");
@@ -126,9 +126,10 @@ class OScriptLibraryIndexTest extends AbstractServerContextAwareTest {
     var dc = context.getDocument(moduleUri);
     assertThat(dc).isNotNull();
 
-    var newContent = ""
-      + "Процедура НоваяПроцедура() Экспорт\n"
-      + "КонецПроцедуры\n";
+    var newContent = """
+      Процедура НоваяПроцедура() Экспорт
+      КонецПроцедуры
+      """;
     context.rebuildDocument(dc, newContent, dc.getVersion() + 1);
 
     assertThat(typeRegistry.getMembers(moduleRef, FileType.OS)).extracting(m -> m.name())

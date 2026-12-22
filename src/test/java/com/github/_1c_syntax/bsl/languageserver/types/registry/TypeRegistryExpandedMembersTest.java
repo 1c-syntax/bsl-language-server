@@ -80,7 +80,7 @@ class TypeRegistryExpandedMembersTest {
       Map.of("Имя картинки", List.of("MyIcon")), FileType.BSL);
 
     assertThat(expanded).hasSize(1);
-    var member = expanded.get(0);
+    var member = expanded.getFirst();
     assertThat(member.bilingualName().primary()).isEqualTo("MyIcon");
     assertThat(member.bilingualName().en()).isEqualTo("MyIcon");
   }

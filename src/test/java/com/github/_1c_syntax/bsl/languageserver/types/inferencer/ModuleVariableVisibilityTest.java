@@ -61,6 +61,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
 @CleanupContextBeforeClassAndAfterClass
@@ -944,6 +945,665 @@ class ModuleVariableVisibilityTest extends AbstractServerContextAwareTest {
 
     ReflectionTestUtils.invokeMethod(target, "methodReturnType", reader, InferenceContext.neutral(document));
     assertThat(indexer.isIndexed(reader)).as("a later complete cell calculation can publish the return").isTrue();
+  }
+
+  @Test
+  void cyclicOpenDataModuleVariablesConvergeQuicklyWithoutExplosion() {
+    var source = new StringBuilder();
+    for (var i = 0; i < 16; i++) {
+      source.append("Перем Ячейка").append(i).append(";\n");
+    }
+    for (var i = 0; i < 16; i++) {
+      var next = (i + 1) % 16;
+      var jump = (i + 3) % 16;
+      source.append("""
+        Процедура Обновить%d(Список)
+          Ячейка%d = Новый Структура("Следующий,Запасной", Ячейка%d, Ячейка%d);
+          Для Каждого Элемент Из Список Цикл
+            Ячейка%d.Вставить("Цикл", Ячейка%d);
+            Ячейка%d.Вставить("Петля", Ячейка%d);
+          КонецЦикла;
+        КонецПроцедуры
+        """.formatted(i, i, next, jump, i, next, next, i));
+    }
+    source.append("""
+      Процедура Проверка()
+        Результат = Ячейка0;
+      КонецПроцедуры
+      """);
+    var document = document(source.toString());
+    var tree = document.getSymbolTree();
+    var cell0 = tree.getVariablesOfScope(tree.getModule()).stream()
+      .filter(variable -> variable.getName().equals("Ячейка0"))
+      .findFirst()
+      .orElseThrow();
+
+    var types = org.junit.jupiter.api.Assertions.assertTimeout(
+      java.time.Duration.ofSeconds(5),
+      () -> typeService.typesOfVariableAt(cell0, cell0.getSelectionRange().getStart())
+    );
+    assertThat(types.refs()).extracting(TypeRef::qualifiedName).contains("Структура");
+    var structRef = types.refs().stream()
+      .filter(ref -> "Структура".equals(ref.qualifiedName()))
+      .findFirst()
+      .orElseThrow();
+    assertThat(types.localFields().get(structRef)).containsKey("Следующий");
+  }
+
+  @Test
+  void mutuallyRecursiveMultiContextModuleWritersReuseRootCellsAfterPopulation() {
+    var document = document("""
+      Перем Первая;
+      Перем Вторая;
+
+      &НаСервере
+      Процедура ШагА()
+        Первая = Новый Структура("Значение", Вторая);
+        #Если Сервер Тогда
+          ШагБ();
+        #КонецЕсли
+      КонецПроцедуры
+
+      &НаСервере
+      Процедура ШагБ()
+        Вторая = Новый Структура("Значение", Первая);
+        #Если Сервер Тогда
+          ШагА();
+        #КонецЕсли
+      КонецПроцедуры
+
+      &НаСервере
+      Процедура Проверка()
+        А = Первая;
+        Б = Вторая;
+      КонецПроцедуры
+      """);
+    publisher.publishEvent(new com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent(context));
+    var exprs = com.github._1c_syntax.bsl.languageserver.utils.Trees
+      .<com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext>findAllRuleNodes(
+        document.getAst(), com.github._1c_syntax.bsl.parser.BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "Первая".equals(expr.getText()) || "Вторая".equals(expr.getText()))
+      .toList();
+    assertThat(exprs).hasSizeGreaterThanOrEqualTo(2);
+
+    org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5), () -> {
+      for (var expr : exprs) {
+        var treeNode = com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor
+          .buildExpressionTree(expr);
+        assertThat(treeNode).isNotNull();
+        var inferred = inferencer.infer(treeNode, document, ExecutionContext.SERVER);
+        assertThat(inferred.refs()).extracting(TypeRef::qualifiedName).contains("Структура");
+      }
+    });
+
+    VariableFlowAnalyzer target = AopTestUtils.getUltimateTargetObject(analyzer);
+    Map<VariableSymbol, VariableFlowAnalyzer.SettledCell> settled =
+      ReflectionTestUtils.invokeMethod(target, "cellsOf", document, ExecutionContext.SERVER);
+    assertThat(settled).isNotEmpty();
+    assertThat(settled.values()).allSatisfy(cell -> assertThat(cell.incomplete()).isTrue());
+  }
+
+  @Test
+  void neutralMultiCycleFunctionsWithCyclicModuleVariablesConvergeQuickly() {
+    var source = new StringBuilder();
+    for (var i = 1; i <= 10; i++) {
+      source.append("Перем Р").append(i).append(";\n");
+    }
+    for (var i = 1; i <= 10; i++) {
+      var next = (i % 10) + 1;
+      var jump = ((i + 3) % 10) + 1;
+      source.append("Функция Ф").append(i).append("(Аргумент = Неопределено, Флаг = Ложь)\n");
+      source.append("  Если Флаг Тогда\n    Возврат 1;\n  КонецЕсли;\n");
+      source.append("  Р").append(i).append(".Вставить(\"Поле\", Ф").append(next).append("(Р").append(jump).append("));\n");
+      for (var k = 0; k < 10; k++) {
+        source.append("  Лок").append(k).append(" = Ф").append(jump).append("(Р").append(next).append(");\n");
+      }
+      source.append("  Возврат Лок0;\n");
+      source.append("КонецФункции\n");
+    }
+    source.append("Процедура Заполнить()\n");
+    for (var i = 1; i <= 10; i++) {
+      source.append("  Р").append(i).append(" = Новый Структура;\n");
+    }
+    source.append("КонецПроцедуры\n");
+    source.append("Процедура ТочкаВхода()\n  А = Ф1();\n  Б = Ф5();\nКонецПроцедуры\n");
+
+    var document = document(source.toString());
+    publisher.publishEvent(new com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent(context));
+    var calls = com.github._1c_syntax.bsl.languageserver.utils.Trees
+      .<com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext>findAllRuleNodes(
+        document.getAst(), com.github._1c_syntax.bsl.parser.BSLParser.RULE_expression)
+      .stream()
+      .filter(expr -> "Ф1()".equals(expr.getText()) || "Ф5()".equals(expr.getText()))
+      .toList();
+    assertThat(calls).hasSize(2);
+
+    ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var original = (ReturnTypeFromBodyInference) ReflectionTestUtils.getField(target, "returnTypeFromBodyInference");
+    var counted = spy(original);
+    ReflectionTestUtils.setField(target, "returnTypeFromBodyInference", counted);
+    try {
+      org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5), () -> {
+        try (var ignored = new DiagnosticDeclarationSession().open()) {
+          for (var call : calls) {
+            var treeNode = com.github._1c_syntax.bsl.languageserver.utils.expressiontree.ExpressionTreeBuildingVisitor
+              .buildExpressionTree(call);
+            assertThat(treeNode).isNotNull();
+            var inferred = inferencer.infer(treeNode, document);
+            assertThat(inferred.refs()).extracting(TypeRef::qualifiedName).contains("Число");
+          }
+        }
+      });
+      var bodyEvaluations = org.mockito.Mockito.mockingDetails(counted).getInvocations().stream()
+        .filter(call -> call.getMethod().getName().equals("of") && call.getMethod().getParameterCount() == 4)
+        .count();
+      assertThat(bodyEvaluations)
+        .as("mutually recursive neutral functions with cyclic module variables must converge in bounded evaluations")
+        .isBetween(1L, 400L);
+    } finally {
+      ReflectionTestUtils.setField(target, "returnTypeFromBodyInference", original);
+    }
+  }
+
+  @Test
+  void crossDocumentReentryDetectsActiveFlowBodyFromRegisteredSession() {
+    var docA = TestUtils.getDocumentContext(
+      java.net.URI.create("file:///cross-doc-a.bsl"),
+      """
+      Функция МетодА(Флаг) Экспорт
+        Результат = 1;
+        Если Флаг Тогда
+          Возврат Результат;
+        КонецЕсли;
+        Возврат Результат;
+      КонецФункции
+      """,
+      context
+    );
+    var docB = TestUtils.getDocumentContext(
+      java.net.URI.create("file:///cross-doc-b.bsl"),
+      """
+      Функция МетодБ() Экспорт
+        Возврат 2;
+      КонецФункции
+      """,
+      context
+    );
+    var methodA = docA.getSymbolTree().getMethodSymbol("МетодА").orElseThrow();
+    var bodyA = VariableFlowAnalyzer.bodyAt(docA, methodA.getSubNameRange().getStart());
+    assertThat(bodyA).isNotNull();
+
+    var ctxA = new InferenceContext(docA, ExecutionContext.SERVER);
+    var pass = mock(VariableFlowPass.class);
+    var active = (Map<Object, Object>) ReflectionTestUtils.getField(ctxA.flowSession, "active");
+    assertThat(active).isNotNull();
+    active.put(bodyA, pass);
+    try {
+      var ctxB = ctxA.nested(docB, ExecutionContext.SERVER);
+      assertThat(ctxB.flowSession).isNotSameAs(ctxA.flowSession);
+      assertThat(ctxB.flowSession.computing()).isFalse();
+
+      Boolean inFlow = ReflectionTestUtils.invokeMethod(ExpressionTypeInferencer.class, "bodyInFlow", methodA, ctxB);
+      assertThat(inFlow).isTrue();
+
+      var guard = ctxB.contextualReturns.guard(new ContextualReturnKey(methodA, ExecutionContext.SERVER), ctxB);
+      assertThat(guard.activeBodies())
+        .contains(new com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex.FlowBodyKey(
+          docA.getUri(), bodyA.getStart().getTokenIndex()));
+      assertThat(guard.activeMethods()).contains(methodA);
+    } finally {
+      active.remove(bodyA);
+    }
+  }
+
+  @Test
+  void externallyCutMutuallyRecursiveHelperDoesNotStayPendingOrPoisonIndex() {
+    var document = document("""
+      Функция Первая(Флаг = Ложь) Экспорт
+        Если Флаг Тогда
+          Возврат 1;
+        КонецЕсли;
+        Возврат Вторая(Ложь);
+      КонецФункции
+
+      Функция Вторая(Флаг = Ложь) Экспорт
+        Если Флаг Тогда
+          Возврат "ок";
+        КонецЕсли;
+        Возврат Первая(Ложь);
+      КонецФункции
+      """);
+    var tree = document.getSymbolTree();
+    var first = tree.getMethodSymbol("Первая").orElseThrow();
+    var second = tree.getMethodSymbol("Вторая").orElseThrow();
+
+    ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
+    var firstTypes = (TypeSet) ReflectionTestUtils.invokeMethod(
+      target, "methodReturnType", first, InferenceContext.neutral(document));
+    assertThat(firstTypes.refs()).extracting(TypeRef::qualifiedName).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(indexer.isIndexed(second))
+      .as("externally cut helper must not be published as complete from caller's cut stack")
+      .isFalse();
+
+    Object indexerTarget = AopTestUtils.getUltimateTargetObject(indexer);
+    var pending = (java.util.Collection<?>) ReflectionTestUtils.getField(indexerTarget, "pending");
+    assertThat(pending).isNotNull();
+    assertThat(pending.contains(second))
+      .as("externally cut helper must not be queued into deferred pending waves")
+      .isFalse();
+
+    var secondTypes = (TypeSet) ReflectionTestUtils.invokeMethod(
+      target, "methodReturnType", second, InferenceContext.neutral(document));
+    assertThat(secondTypes.refs()).extracting(TypeRef::qualifiedName).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(indexer.isIndexed(second)).isTrue();
+  }
+
+  @Test
+  void flowDecorationCapSkipsAllocationWithinDepthLimitAndCapsOverflow() {
+    var structRef = new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PLATFORM, "Структура");
+    var leaf = TypeSet.of(new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PRIMITIVE, "Число"));
+    var d1 = TypeSet.of(structRef).withField(structRef, "Поле", leaf);
+    var d2 = TypeSet.of(structRef).withField(structRef, "Поле", d1);
+    var d3 = TypeSet.of(structRef).withField(structRef, "Поле", d2);
+    var d4 = TypeSet.of(structRef).withField(structRef, "Поле", d3);
+
+    assertThat(FlowDecorationCap.cap(d3)).isSameAs(d3);
+
+    var capped = FlowDecorationCap.cap(d4);
+    assertThat(capped).isNotSameAs(d4);
+    assertThat(FlowDecorationCap.cap(capped)).isSameAs(capped);
+  }
+
+  @Test
+  void nonCacheableTargetFlowReusesFactsWithinSessionForSameVisitedStack() {
+    var document = document("""
+      Функция Помощник(Флаг)
+        Результат = 1;
+        Если Флаг Тогда
+          Возврат Результат;
+        КонецЕсли;
+        Возврат Результат;
+      КонецФункции
+      """);
+    var tree = document.getSymbolTree();
+    var helper = tree.getMethodSymbol("Помощник").orElseThrow();
+    var resultVar = tree.getVariableSymbol("Результат", helper).orElseThrow();
+    var body = VariableFlowAnalyzer.bodyAt(document, helper.getSubNameRange().getStart());
+    assertThat(body).isNotNull();
+
+    var returns = new java.util.ArrayList<>(com.github._1c_syntax.bsl.languageserver.utils.Trees.findAllRuleNodes(
+      body, com.github._1c_syntax.bsl.parser.BSLParser.RULE_returnStatement));
+    assertThat(returns).hasSize(2);
+
+    var session = new VariableFlowAnalyzer.FlowSession();
+    var assignedCalls = new AtomicInteger();
+    var visited = new java.util.ArrayList<Object>(List.of("rootA", helper));
+    var numberType = TypeSet.of(
+      new TypeRef(com.github._1c_syntax.bsl.languageserver.types.model.TypeKind.PRIMITIVE, "Число"));
+    var noNarrowing = new VariableFlowAnalyzer.GuardNarrowing() {
+      @Override
+      public TypeSet narrow(
+        com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol variable,
+        com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext condition,
+        boolean whenTrue,
+        TypeSet incoming
+      ) {
+        return incoming;
+      }
+
+      @Override
+      public java.util.Set<? extends com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol>
+        variablesOf(com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext condition) {
+        return java.util.Set.of();
+      }
+
+      @Override
+      public TypeSet narrowBefore(
+        com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol variable,
+        com.github._1c_syntax.bsl.parser.BSLParser.ExpressionContext condition,
+        org.eclipse.lsp4j.Position usePosition,
+        TypeSet incoming
+      ) {
+        return incoming;
+      }
+    };
+    var inputs = new FlowInputs(
+      session,
+      ignored -> {},
+      false,
+      ExecutionContext.SERVER,
+      ignored -> java.util.Optional.of(java.util.Set.of(ExecutionContext.SERVER)),
+      () -> false,
+      ignored -> List.of(resultVar),
+      ignored -> java.util.Set.of(),
+      ignored -> false,
+      ignored -> TypeSet.EMPTY,
+      variable -> List.of(variable.getSelectionRange().getStart()),
+      ignored -> List.of(),
+      (variable, statement, position) -> {
+        assignedCalls.incrementAndGet();
+        return numberType;
+      },
+      (variable, position, incoming) -> incoming,
+      noNarrowing,
+      () -> {},
+      null,
+      false,
+      false,
+      () -> true,
+      () -> List.copyOf(visited)
+    );
+
+    var first = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(0), resultVar, inputs);
+    var second = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(1), resultVar, inputs);
+    assertThat(first.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(second.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(assignedCalls.get()).isEqualTo(1);
+
+    visited.set(0, "rootB");
+    var third = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(1), resultVar, inputs);
+    assertThat(third.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(assignedCalls.get()).isEqualTo(2);
+
+    session.markCellsIncomplete();
+    var fourth = analyzer.typeAt(document, (org.antlr.v4.runtime.ParserRuleContext) returns.get(1), resultVar, inputs);
+    assertThat(fourth.refs()).extracting(TypeRef::qualifiedName).containsExactly("Число");
+    assertThat(assignedCalls.get()).isEqualTo(3);
+  }
+
+  @Test
+  void largeFormExportRecomputationConvergesWithCappedCellsAndRefinement() {
+    var source = new StringBuilder("""
+      Перем СостояниеФормы;
+      Перем ВспомогательныйКэш;
+
+      Процедура Инициализировать()
+        СостояниеФормы = Новый Структура;
+        СостояниеФормы.Вставить("Узел", СостояниеФормы);
+        СостояниеФормы.Вставить("Значение", РекурсивныйПомощник(Истина));
+        ВспомогательныйКэш = СамозаписывающийПомощник(Истина);
+      КонецПроцедуры
+
+      Функция СамозаписывающийПомощник(Флаг)
+        Если Флаг Тогда
+          ВспомогательныйКэш = СамозаписывающийПомощник(Ложь);
+        Иначе
+          ВспомогательныйКэш = СостояниеФормы;
+        КонецЕсли;
+        Возврат ВспомогательныйКэш;
+      КонецФункции
+
+      Функция РекурсивныйПомощник(Флаг)
+        Результат = Новый Структура;
+        #Если Клиент Тогда
+          Если Флаг Тогда
+            Результат.Вставить("Вложенный", РекурсивныйПомощник(Ложь));
+          Иначе
+            Результат.Вставить("Кэш", СостояниеФормы);
+          КонецЕсли;
+        #Иначе
+          Результат.Вставить("Кэш", ВспомогательныйКэш);
+        #КонецЕсли
+        Возврат Результат;
+      КонецФункции
+
+      &НаКлиенте
+      Функция КлиентскийДоступ()
+        Возврат РекурсивныйПомощник(Истина);
+      КонецФункции
+
+      &НаСервере
+      Функция СерверныйДоступ()
+        Возврат РекурсивныйПомощник(Ложь);
+      КонецФункции
+      """);
+    for (var i = 0; i < 12; i++) {
+      if (i % 2 == 0) {
+        source.append("""
+
+          Функция ЭкспортныйМетод%d() Экспорт
+            Лок = СостояниеФормы;
+            Возврат Лок;
+          КонецФункции
+          """.formatted(i));
+      } else {
+        source.append("""
+
+          &НаКлиенте
+          Функция ЭкспортныйМетод%d() Экспорт
+            Возврат КлиентскийДоступ();
+          КонецФункции
+          """.formatted(i));
+      }
+    }
+
+    var document = document(source.toString());
+    var started = System.nanoTime();
+    indexer.handleContentChanged(new com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent(document));
+    VariableFlowAnalyzer flowTarget = AopTestUtils.getUltimateTargetObject(analyzer);
+    Map<VariableSymbol, VariableFlowAnalyzer.SettledCell> neutralCells =
+      ReflectionTestUtils.invokeMethod(flowTarget, "cellsOf", document, null);
+    Map<VariableSymbol, VariableFlowAnalyzer.SettledCell> clientCells =
+      ReflectionTestUtils.invokeMethod(flowTarget, "cellsOf", document, ExecutionContext.THIN_CLIENT);
+    assertThat(neutralCells).isNotEmpty();
+    assertThat(clientCells).isNotEmpty();
+    publisher.publishEvent(new ServerContextPopulatedEvent(context));
+    var elapsedMillis = (System.nanoTime() - started) / 1_000_000L;
+
+    assertThat(elapsedMillis).isLessThan(10_000L);
+    var directExport = document.getSymbolTree().getMethodSymbol("ЭкспортныйМетод0").orElseThrow();
+    var indirectExport = document.getSymbolTree().getMethodSymbol("ЭкспортныйМетод1").orElseThrow();
+    assertThat(inferencer.inferReturnTypes(directExport).refs())
+      .extracting(TypeRef::qualifiedName)
+      .contains("Структура");
+    assertThat(inferencer.inferReturnTypes(indirectExport).refs())
+      .extracting(TypeRef::qualifiedName)
+      .contains("Структура");
+  }
+
+  @Test
+  void nestedFlowSessionIsolatesCutStateAndReusesWithinSameCut() {
+    var document = document("""
+      Функция Тест()
+        Возврат 1;
+      КонецФункции
+      """);
+    var method = document.getSymbolTree().getMethodSymbol("Тест").orElseThrow();
+    var root = InferenceContext.neutral(document);
+
+    var cleanFirst = root.nested(document, ExecutionContext.SERVER);
+    var cleanSecond = root.nested(document, ExecutionContext.SERVER);
+    assertThat(cleanSecond.flowSession).isSameAs(cleanFirst.flowSession);
+
+    root.inProgress.put(method, TypeSet.EMPTY);
+    var cutFirst = root.nested(document, ExecutionContext.SERVER);
+    var cutSecond = root.nested(document, ExecutionContext.SERVER);
+    assertThat(cutFirst.flowSession).isNotSameAs(cleanFirst.flowSession);
+    assertThat(cutSecond.flowSession).isSameAs(cutFirst.flowSession);
+
+    var refining = root.forRefinement();
+    refining.refining = true;
+    refining.inProgress.put(method, TypeSet.EMPTY);
+    var refiningServer1 = refining.nested(document, ExecutionContext.SERVER);
+    var refiningServer2 = refining.nested(document, ExecutionContext.SERVER);
+    assertThat(refiningServer2.flowSession).isSameAs(refiningServer1.flowSession);
+  }
+
+  @Test
+  void callOrderDoesNotDropCutModuleCellTypesWhenRootComputationIsSkippedOnMissingInputs() {
+    var document = document("""
+      Перем ЯчейкаА;
+      Перем ЯчейкаБ;
+
+      #Если Сервер Тогда
+      Процедура РаздутьА(Список)
+        ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        Для Каждого Элемент Из Список Цикл
+          ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        КонецЦикла;
+      КонецПроцедуры
+
+      Процедура ЗаполнитьБ()
+        ЯчейкаБ = F(Истина);
+      КонецПроцедуры
+
+      Функция F(Флаг)
+        Первая = ЯчейкаА;
+        Вторая = ЯчейкаБ;
+        Если Флаг Тогда
+          Возврат 1;
+        КонецЕсли;
+        Если Первая = Неопределено Тогда
+          Возврат Вторая;
+        КонецЕсли;
+        Возврат 1;
+      КонецФункции
+
+      Функция G()
+        Возврат ЯчейкаБ;
+      КонецФункции
+
+      Функция СерверСначалаF()
+        Результат = Новый Структура("F, G", F(Ложь), G());
+        Возврат Результат;
+      КонецФункции
+
+      Функция СерверСначалаG()
+        Результат = Новый Структура("G, F", G(), F(Ложь));
+        Возврат Результат;
+      КонецФункции
+      #КонецЕсли
+
+      Функция СначалаF()
+        Возврат Новый Структура("F, G", F(Ложь), G());
+      КонецФункции
+
+      Функция СначалаG()
+        Возврат Новый Структура("G, F", G(), F(Ложь));
+      КонецФункции
+      """);
+    var uri = document.getUri();
+    var tree = document.getSymbolTree();
+    var methodG = tree.getMethodSymbol("G").orElseThrow();
+    var firstF = tree.getMethodSymbol("СначалаF").orElseThrow();
+    var firstG = tree.getMethodSymbol("СначалаG").orElseThrow();
+    var serverFirstF = tree.getMethodSymbol("СерверСначалаF").orElseThrow();
+    var serverFirstG = tree.getMethodSymbol("СерверСначалаG").orElseThrow();
+
+    clearCaches(uri);
+    var freshG = inferencer.inferReturnTypes(methodG);
+    assertThat(freshG.refs()).extracting(TypeRef::qualifiedName).contains("Число");
+
+    clearCaches(uri);
+    var neutralFThenG = inferencer.inferReturnTypes(firstF);
+    clearCaches(uri);
+    var neutralGThenF = inferencer.inferReturnTypes(firstG);
+    assertThat(structureFieldTypes(neutralFThenG, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(neutralGThenF, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(neutralFThenG, "F")).isEqualTo(structureFieldTypes(neutralGThenF, "F"));
+
+    clearCaches(uri);
+    var serverFThenG = inferencer.inferReturnTypes(serverFirstF);
+    clearCaches(uri);
+    var serverGThenF = inferencer.inferReturnTypes(serverFirstG);
+    assertThat(structureFieldTypes(serverFThenG, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(serverGThenF, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(serverFThenG, "F")).isEqualTo(structureFieldTypes(serverGThenF, "F"));
+  }
+
+  @Test
+  void bypassedRootComputationDuringCellPreparationPreservesOrderIndependentSiblingReturns() {
+    var document = document("""
+      Перем ЯчейкаА;
+      Перем Кэш;
+
+      #Если Сервер Тогда
+      Процедура РаздутьА(Список)
+        ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        Для Каждого Элемент Из Список Цикл
+          ЯчейкаА = Новый Структура("Следующий", ЯчейкаА);
+        КонецЦикла;
+      КонецПроцедуры
+
+      Процедура Заполнить()
+        Кэш = Новый Структура("Числовое", F(Истина));
+      КонецПроцедуры
+
+      Функция F(Флаг)
+        Если Флаг Тогда
+          Возврат 1;
+        КонецЕсли;
+        Если ЯчейкаА = Неопределено Тогда
+          Возврат Кэш;
+        КонецЕсли;
+        Возврат Кэш;
+      КонецФункции
+
+      Функция G()
+        Возврат Кэш;
+      КонецФункции
+      #КонецЕсли
+
+      Функция СначалаF()
+        Возврат Новый Структура("F, G", F(Ложь), G());
+      КонецФункции
+
+      Функция СначалаG()
+        Возврат Новый Структура("G, F", G(), F(Ложь));
+      КонецФункции
+      """);
+    var uri = document.getUri();
+    var tree = document.getSymbolTree();
+    var methodG = tree.getMethodSymbol("G").orElseThrow();
+    var firstF = tree.getMethodSymbol("СначалаF").orElseThrow();
+    var firstG = tree.getMethodSymbol("СначалаG").orElseThrow();
+    ExpressionTypeInferencer target = AopTestUtils.getUltimateTargetObject(inferencer);
+
+    clearCaches(uri);
+    var freshG = invokeMethodReturnInPreparingCells(target, methodG, InferenceContext.neutral(document));
+    assertThat(structureFieldTypes(freshG, "Числовое").refs())
+      .extracting(TypeRef::qualifiedName).contains("Число");
+
+    clearCaches(uri);
+    var callerFThenG = InferenceContext.neutral(document);
+    var fThenG = invokeMethodReturnInPreparingCells(target, firstF, callerFThenG);
+    assertThat(callerFThenG.nested(document, ExecutionContext.SERVER).flowSession.cellsIncomplete()).isFalse();
+
+    clearCaches(uri);
+    var callerGThenF = InferenceContext.neutral(document);
+    var gThenF = invokeMethodReturnInPreparingCells(target, firstG, callerGThenF);
+    assertThat(callerGThenF.nested(document, ExecutionContext.SERVER).flowSession.cellsIncomplete()).isFalse();
+
+    assertThat(structureFieldTypes(fThenG, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(gThenF, "G")).isEqualTo(freshG);
+    assertThat(structureFieldTypes(fThenG, "F")).isEqualTo(structureFieldTypes(gThenF, "F"));
+  }
+
+  private void clearCaches(java.net.URI uri) {
+    analyzer.clear(uri);
+    indexer.clear(uri);
+    expressions.clear(uri);
+  }
+
+  private static TypeSet invokeMethodReturnInPreparingCells(
+    ExpressionTypeInferencer target,
+    com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol method,
+    InferenceContext caller
+  ) {
+    caller.contextualReturns.preparingCells = true;
+    TypeSet result = ReflectionTestUtils.invokeMethod(target, "methodReturnType", method, caller);
+    assertThat(result).isNotNull();
+    return result;
+  }
+
+  private static TypeSet structureFieldTypes(TypeSet structure, String fieldName) {
+    return structure.localFields().values().stream()
+      .map(fields -> fields.get(fieldName))
+      .filter(java.util.Objects::nonNull)
+      .findFirst()
+      .orElseThrow()
+      .types();
   }
 
   private DocumentContext document(String source) {

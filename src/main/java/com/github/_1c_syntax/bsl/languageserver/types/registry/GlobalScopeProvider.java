@@ -683,7 +683,7 @@ public class GlobalScopeProvider {
     if (types == null || types.isEmpty()) {
       return TypeRef.UNKNOWN;
     }
-    var first = types.get(0);
+    var first = types.getFirst();
     var kind = switch (first.kind()) {
       case PRIMITIVE_TYPE -> TypeKind.PRIMITIVE;
       case TYPE, COLLECTION, ENUM -> TypeKind.PLATFORM;
@@ -818,10 +818,10 @@ public class GlobalScopeProvider {
   @SuppressWarnings("unchecked")
   private static MemberDescriptor withFirstAliasName(MemberDescriptor member, Map<String, Object> entry) {
     var aliases = (List<String>) entry.getOrDefault(ALIASES_FIELD, Collections.emptyList());
-    if (aliases.isEmpty() || aliases.get(0) == null || aliases.get(0).isBlank()) {
+    if (aliases.isEmpty() || aliases.getFirst() == null || aliases.getFirst().isBlank()) {
       return member;
     }
-    return member.withBilingualName(BilingualString.of(member.name(), aliases.get(0)));
+    return member.withBilingualName(BilingualString.of(member.name(), aliases.getFirst()));
   }
 
   @SuppressWarnings("unchecked")
