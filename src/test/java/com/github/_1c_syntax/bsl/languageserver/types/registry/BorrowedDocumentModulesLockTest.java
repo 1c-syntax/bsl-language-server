@@ -60,6 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -529,6 +530,53 @@ class BorrowedDocumentModulesLockTest extends AbstractServerContextAwareTest {
         .contains("Расш1_Кэш", "Расш1_ПослеВозврата");
     } finally {
       applicationContext.removeApplicationListener(addBeforeCleanup);
+    }
+  }
+
+  @Test
+  void staleRebuildWhileResidualRegistrationRemainsDoesNotTriggerRefresh() {
+    // given: модуль расширения снят с рабочей области, но его запись ещё не удалена из
+    // провайдера (до выполнения обработчика ServerContextDocumentRemovedEvent).
+    initServerContext(FIXTURE);
+    var extension = document(EXTENSION_OBJECT_MODULE);
+    var extensionUri = extension.getUri();
+    var deferred = new CopyOnWriteArrayList<Runnable>();
+    ConfigurationModuleMembersProvider provider = AopTestUtils.getUltimateTargetObject(membersProvider);
+    var refreshExecutor = ReflectionTestUtils.getField(provider, "coSourceRefreshExecutor");
+    var staleCheckRan = new AtomicBoolean();
+    var tasksScheduledByStaleRebuild = new AtomicReference<Integer>();
+    SmartApplicationListener staleRebuildBeforeCleanup = new SmartApplicationListener() {
+      @Override
+      public boolean supportsEventType(Class<? extends ApplicationEvent> eventType) {
+        return ServerContextDocumentRemovedEvent.class.isAssignableFrom(eventType);
+      }
+
+      @Override
+      public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+      }
+
+      @Override
+      public void onApplicationEvent(ApplicationEvent event) {
+        var removed = (ServerContextDocumentRemovedEvent) event;
+        if (removed.getUri().equals(extensionUri) && staleCheckRan.compareAndSet(false, true)) {
+          membersProvider.handleEvent(new DocumentContextSymbolTreeRebuiltEvent(extension));
+          tasksScheduledByStaleRebuild.set(deferred.size());
+        }
+      }
+    };
+    ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", deferringExecutor(deferred));
+    applicationContext.addApplicationListener(staleRebuildBeforeCleanup);
+    try {
+      // when: документ удалён, и до очистки записи приходит событие перестройки устаревшего экземпляра.
+      context.removeDocument(extensionUri);
+
+      // then: устаревший экземпляр отвергнут и не поставил задачу перепроверки со-источников.
+      assertThat(staleCheckRan).isTrue();
+      assertThat(tasksScheduledByStaleRebuild.get()).isZero();
+    } finally {
+      applicationContext.removeApplicationListener(staleRebuildBeforeCleanup);
+      ReflectionTestUtils.setField(provider, "coSourceRefreshExecutor", refreshExecutor);
     }
   }
 

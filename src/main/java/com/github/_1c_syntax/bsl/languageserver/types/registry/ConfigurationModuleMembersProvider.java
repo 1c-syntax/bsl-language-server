@@ -368,10 +368,12 @@ public class ConfigurationModuleMembersProvider {
   private boolean rememberSource(ServerContext serverContext, DocumentContext documentContext, TypeRef ref) {
     var uri = documentContext.getUri();
     @Nullable TypeRef[] supersededType = new TypeRef[1];
-    var updated = registeredByUri.compute(uri, (URI key, @Nullable SourceRegistration existing) -> {
+    var accepted = new boolean[1];
+    registeredByUri.compute(uri, (URI key, @Nullable SourceRegistration existing) -> {
       if (serverContext.getDocumentNoLock(key) != documentContext) {
         return existing;
       }
+      accepted[0] = true;
       if (existing != null && !existing.ref().equals(ref)) {
         removeSourceFromType(key, existing.ref());
         supersededType[0] = existing.ref();
@@ -389,7 +391,7 @@ public class ConfigurationModuleMembersProvider {
       typeRegistry.invalidateMembers(previousRef);
       refreshOtherSources(serverContext, uri, previousRef);
     }
-    return updated != null && updated.documentContext() == documentContext;
+    return accepted[0];
   }
 
   private void removeSourceFromType(URI uri, TypeRef ref) {
