@@ -191,6 +191,25 @@ class ServerContextTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void lateWriterOfRemovedDocumentDoesNotDetachLockObtainedByAnotherThread() {
+    // given: документ удалён, а другой поток уже получил блокировку его URI, но ещё не взял её
+    // (так её получает открытие документа в редакторе перед тем, как завести его заново).
+    initServerContext(PATH_TO_METADATA);
+    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
+    var removed = context.getDocumentNoLock(uri);
+    assertThat(removed).isNotNull();
+    context.removeDocument(uri);
+    var obtained = context.getDocumentLock(uri);
+
+    // when: запоздавший писатель обращается к удалённому экземпляру.
+    context.removeDocumentIfCurrent(removed);
+    context.refreshSymbolTree(removed);
+
+    // then: полученная тем потоком блокировка остаётся действующей для URI.
+    assertThat(context.getDocumentLock(uri)).isSameAs(obtained);
+  }
+
+  @Test
   void writerNestedInHeldLockOfRemovedDocumentKeepsThatLockMapped() {
     // given: документ удалён, а поток взял блокировку его URI сам, снаружи писателя.
     initServerContext(PATH_TO_METADATA);

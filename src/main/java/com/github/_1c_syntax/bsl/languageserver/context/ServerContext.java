@@ -555,6 +555,9 @@ public class ServerContext {
    */
   public void removeDocumentIfCurrent(DocumentContext documentContext) {
     var uri = documentContext.getUri();
+    if (isRetired(documentContext)) {
+      return;
+    }
     runUnderDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext || isDocumentOpened(documentContext)) {
         return;
@@ -632,10 +635,6 @@ public class ServerContext {
    * Удаление документа снимает его блокировку с URI. Поток, который дождался её уже после
    * этого, держал бы блокировку, которую остальные писатели не видят: они берут новую, заведённую
    * для URI заново. Такой поток отпускает снятую блокировку и берёт действующую.
-   * <p>
-   * Если после действия документа по URI нет, блокировка снимается с URI так же, как при удалении:
-   * её могли завести заново только ради этого действия. Не снимается она, если поток держал её
-   * и до вызова: держатель отпустит её сам и может искать её для этого по URI.
    *
    * @param uri    URI документа.
    * @param action действие.
@@ -649,20 +648,10 @@ public class ServerContext {
       writeLock.lock();
       try {
         if (documentLocks.get(uri) == documentLock) {
-          return runActionCleaningOrphanLock(uri, documentLock, action);
+          return action.get();
         }
       } finally {
         writeLock.unlock();
-      }
-    }
-  }
-
-  private <T> T runActionCleaningOrphanLock(URI uri, ReadWriteLock documentLock, Supplier<T> action) {
-    try {
-      return action.get();
-    } finally {
-      if (!documents.containsKey(uri) && isHeldOnlyByThisCall(documentLock)) {
-        documentLocks.remove(uri, documentLock);
       }
     }
   }
@@ -681,9 +670,17 @@ public class ServerContext {
     });
   }
 
-  private static boolean isHeldOnlyByThisCall(ReadWriteLock documentLock) {
-    return documentLock instanceof ReentrantReadWriteLock reentrantLock
-      && reentrantLock.getWriteHoldCount() == 1;
+  /**
+   * Снят ли экземпляр документа с URI. Проверка без блокировки: снятый экземпляр обратно не
+   * возвращается, поэтому писатель, которому нужен только он, может уйти, не заводя блокировку
+   * для URI, — иначе после удаления документа она осталась бы в контексте. Ответ «не снят»
+   * писатель перепроверяет под блокировкой.
+   *
+   * @param documentContext экземпляр документа.
+   * @return {@code true}, если по URI документа зарегистрирован не он.
+   */
+  private boolean isRetired(DocumentContext documentContext) {
+    return documents.get(documentContext.getUri()) != documentContext;
   }
 
   /**
@@ -1006,6 +1003,9 @@ public class ServerContext {
    */
   public boolean refreshSymbolTree(DocumentContext documentContext) {
     var uri = documentContext.getUri();
+    if (isRetired(documentContext)) {
+      return false;
+    }
     return underDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
         return false;
