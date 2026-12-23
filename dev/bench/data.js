@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797934334584,
+  "lastUpdate": 1798022726998,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48670,6 +48670,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 3.7827160005406126",
             "extra": "mean: 100.24323113759358 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "eeaf5c245852128b23fbbaac04de1b05fdf07c71",
+          "message": "Merge pull request #5111 from 1c-syntax/feat/bsl-context-0.11.0\n\nfeat(types): обновить bsl-context до 0.11.0 и поддержать ЛюбаяСсылка",
+          "timestamp": "2026-12-23T11:35:03+01:00",
+          "tree_id": "be8ba162d63cb3156ce54392a6996471628f060d",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/eeaf5c245852128b23fbbaac04de1b05fdf07c71"
+        },
+        "date": 1798022722712,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 80.85428031285603,
+            "unit": "sec",
+            "range": "stddev: 2.6152025418990297",
+            "extra": "mean: 80.85428031285603 sec\nrounds: 3"
           }
         ]
       }
