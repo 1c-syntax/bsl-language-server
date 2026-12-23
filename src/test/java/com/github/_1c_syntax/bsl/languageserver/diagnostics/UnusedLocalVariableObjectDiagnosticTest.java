@@ -107,11 +107,13 @@ class UnusedLocalVariableObjectDiagnosticTest extends AbstractServerContextAware
   void acceptsReadsReturnsAndPropertyReceivers() {
     var document = objectDocument("""
       Функция ВозвратЗначения()
+        Перем Результат;
         Результат = Реквизит1;
         Возврат Результат;
       КонецФункции
 
       Процедура ЧитатьИСвойство()
+        Перем Коллекция, Значение;
         Коллекция = Новый Структура;
         Коллекция.Поле = 1;
         Значение = Реквизит2;
