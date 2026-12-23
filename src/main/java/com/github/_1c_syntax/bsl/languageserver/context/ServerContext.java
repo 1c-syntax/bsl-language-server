@@ -536,6 +536,7 @@ public class ServerContext {
       }
 
       removeDocumentMdoRefByUri(uri);
+      openedDocuments.remove(documentContext);
       documentContext.setOpened(false);
       documentContext.setState(DocumentState.WITHOUT_CONTENT);
       documents.remove(uri);
@@ -585,8 +586,10 @@ public class ServerContext {
   public void clear() {
     clearing = true;
     try {
-      for (var uri : new ArrayList<>(documents.keySet())) {
-        removeDocument(uri);
+      while (!documents.isEmpty()) {
+        for (var uri : new ArrayList<>(documents.keySet())) {
+          removeDocument(uri);
+        }
       }
       // safety net: если какие-то карты не очистились через removeDocument'ы
       // (например, документ был оторван от mdoRef'а), убираем что осталось.
@@ -683,10 +686,8 @@ public class ServerContext {
    * @param version         версия документа.
    */
   public void openDocument(DocumentContext documentContext, String content, Integer version) {
-    if (!clearing) {
-      documentContext.setOpened(true);
-      openedDocuments.add(documentContext);
-    }
+    documentContext.setOpened(true);
+    openedDocuments.add(documentContext);
     documentContext.unfreezeComputedData();
     rebuildDocument(documentContext, content, version);
   }
@@ -813,20 +814,23 @@ public class ServerContext {
    * Закрытие дожидается активных читателей под блокировкой записи документа.
    *
    * @param documentContext документ, который необходимо закрыть.
+   * @return {@code true}, если документ был закрыт; {@code false}, если этот экземпляр
+   *     уже снят с рабочей области.
    */
-  public void closeDocument(DocumentContext documentContext) {
+  public boolean closeDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
     if (documents.get(uri) != documentContext) {
-      return;
+      return false;
     }
-    runUnderDocumentWriteLock(uri, () -> {
+    return underDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
-        return;
+        return false;
       }
       documentContext.setOpened(false);
       openedDocuments.remove(documentContext);
       documentContext.setState(DocumentState.WITHOUT_CONTENT);
       documentContext.clearSecondaryData();
+      return true;
     });
   }
 
