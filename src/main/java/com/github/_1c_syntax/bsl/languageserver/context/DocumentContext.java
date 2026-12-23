@@ -36,6 +36,7 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SelfMemberClassifier;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SymbolTree;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.bsl.mdo.MD;
 import com.github._1c_syntax.bsl.parser.BSLLexer;
 import com.github._1c_syntax.bsl.parser.BSLParser;
@@ -511,6 +512,10 @@ public class DocumentContext implements Comparable<DocumentContext> {
    *     и документ не изменился.
    */
   protected boolean rebuildFromFileSystem() {
+    if (!Uris.isPlainFileUri(uri)) {
+      LOGGER.debug("Can't rebuild content from non-file uri: {}", uri);
+      return false;
+    }
     try {
       // Не Files.readString: тот бросает на байтах, недопустимых в UTF-8, и модуль в другой
       // кодировке не загрузился бы вовсе. Конструктор строки заменяет их символом-заменителем.

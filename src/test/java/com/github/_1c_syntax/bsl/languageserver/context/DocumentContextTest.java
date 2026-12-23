@@ -816,4 +816,32 @@ class DocumentContextTest {
     var documentContext = TestUtils.getDocumentContext(content);
     assertThatCode(documentContext::getQueries).doesNotThrowAnyException();
   }
+
+  @Test
+  void rebuildFromFileSystemSkipsNonPlainFileUris() {
+    // given
+    var baseDocument = getDocumentContext();
+    var fragmentUri = URI.create(baseDocument.getUri() + "#1");
+    var serverContext = baseDocument.getServerContext();
+    var fragmentDocument = serverContext.addDocument(fragmentUri);
+    serverContext.rebuildDocument(fragmentDocument, "Перем А;", 1);
+    fragmentDocument.clearSecondaryData();
+
+    var logger = (Logger) LoggerFactory.getLogger(DocumentContext.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      // when
+      var rebuilt = fragmentDocument.rebuildFromFileSystem();
+
+      // then
+      assertThat(rebuilt).isFalse();
+      assertThat(appender.list)
+        .noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.ERROR));
+    } finally {
+      logger.detachAppender(appender);
+      appender.stop();
+    }
+  }
 }

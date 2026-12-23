@@ -38,6 +38,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.net.URI;
 import java.util.List;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
@@ -110,6 +111,22 @@ class RunAllTestsCodeLensSupplierTest {
     // then
     assertThat(resolvedCodeLens.getCommand()).isNotNull();
     assertThat(resolvedCodeLens.getCommand().getTooltip()).isNotBlank();
+  }
+
+  @Test
+  void notApplicableToVirtualFragmentFileUri() {
+    // given
+    initializeServer("Visual Studio Code");
+    var fragmentUri = URI.create(documentContext.getUri() + "#1");
+    var serverContext = documentContext.getServerContext();
+    var virtualDocument = serverContext.addDocument(fragmentUri);
+    serverContext.rebuildDocument(virtualDocument, documentContext.getContent(), 1);
+
+    // when
+    var applicable = supplier.isApplicable(virtualDocument);
+
+    // then
+    assertThat(applicable).isFalse();
   }
 
   private void initializeServer(String clientName) {

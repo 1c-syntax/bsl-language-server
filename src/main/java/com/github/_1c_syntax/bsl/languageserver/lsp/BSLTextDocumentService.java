@@ -58,6 +58,7 @@ import com.github._1c_syntax.bsl.languageserver.providers.SignatureHelpProvider;
 import com.github._1c_syntax.bsl.languageserver.providers.TypeHierarchyProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.utils.Absolute;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -860,9 +861,12 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
    * @return {@code true}, если файла по URI точно нет; для URI не из файловой системы
    *     и для пути, который не удалось проверить, — {@code false}.
    */
-  private static boolean isFileDeleted(URI uri) {
+  static boolean isFileDeleted(URI uri) {
     if (!"file".equals(uri.getScheme())) {
       return false;
+    }
+    if (Uris.hasQueryOrFragment(uri)) {
+      return true;
     }
     try {
       return Files.notExists(Path.of(uri));
@@ -1104,12 +1108,16 @@ public class BSLTextDocumentService implements TextDocumentService, ProtocolExte
     return contentLength;
   }
 
-  private void processDocumentChange(
+  void processDocumentChange(
     DocumentContext documentContext,
     String newContent,
     Integer version
   ) {
-    var serverContext = getContextForDocument(documentContext.getUri().toString());
+    var serverContext = documentContext.getServerContext();
+    if (!serverContext.isDocumentOpened(documentContext)
+      || serverContext.getDocumentNoLock(documentContext.getUri()) != documentContext) {
+      return;
+    }
     serverContext.rebuildDocument(
       documentContext,
       newContent,

@@ -298,8 +298,9 @@ class ArchitectureTest {
     // Поставщики отдельных фич
     .whereLayer("CodeActions").mayOnlyAccessLayers(
       "CodeLenses", "Configuration", "Context", "Diagnostics", "DiagnosticsMetadata", "Types", "Utils")
+    // Utils содержит общую классификацию файловых URI документов.
     .whereLayer("CodeLenses").mayOnlyAccessLayers(
-      "Client", "Commands", "Configuration", "Context", "Databind", "Events", "Types")
+      "Client", "Commands", "Configuration", "Context", "Databind", "Events", "Types", "Utils")
     .whereLayer("Commands").mayOnlyAccessLayers("Databind", "InlayHints")
     // Utils содержит общий канонический словарь ключевых слов.
     .whereLayer("Completion").mayOnlyAccessLayers("Configuration", "Context", "Types", "Utils")

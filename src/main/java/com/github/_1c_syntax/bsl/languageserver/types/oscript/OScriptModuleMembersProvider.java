@@ -38,6 +38,7 @@ import com.github._1c_syntax.bsl.languageserver.types.CommentTypeResolver;
 import com.github._1c_syntax.bsl.languageserver.types.registry.GlobalScopeProvider;
 import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.utils.DescriptionTypes;
+import com.github._1c_syntax.bsl.languageserver.utils.Uris;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -156,6 +157,9 @@ public class OScriptModuleMembersProvider {
    */
   public void register(DocumentContext documentContext) {
     var uri = documentContext.getUri();
+    if (Uris.hasQueryOrFragment(uri)) {
+      return;
+    }
     var libraryEntries = oScriptLibraryIndex.findEntriesByUri(uri);
     if (libraryEntries.isEmpty()) {
       // не библиотечный .os — регистрируем по basename как USER-тип.
