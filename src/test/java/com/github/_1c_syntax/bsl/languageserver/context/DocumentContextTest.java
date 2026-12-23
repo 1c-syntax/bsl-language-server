@@ -28,6 +28,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.github._1c_syntax.bsl.languageserver.context.computer.MethodSymbolComputer;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClosedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.EventHandlerClassifier;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.EventMethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
@@ -815,5 +816,22 @@ class DocumentContextTest {
     // when-then
     var documentContext = TestUtils.getDocumentContext(content);
     assertThatCode(documentContext::getQueries).doesNotThrowAnyException();
+  }
+
+  @Test
+  void closeDocumentPublishesEventOnlyForActiveInstance() {
+    var documentContext = getDocumentContext();
+    var serverContext = documentContext.getServerContext();
+    var uri = documentContext.getUri();
+    serverContext.openDocument(documentContext, documentContext.getContent(), 1);
+
+    applicationEvents.clear();
+    assertThat(serverContext.closeDocument(documentContext)).isTrue();
+    assertThat(applicationEvents.stream(ServerContextDocumentClosedEvent.class)).hasSize(1);
+
+    serverContext.removeDocument(uri);
+    applicationEvents.clear();
+    assertThat(serverContext.closeDocument(documentContext)).isFalse();
+    assertThat(applicationEvents.stream(ServerContextDocumentClosedEvent.class)).isEmpty();
   }
 }

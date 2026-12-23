@@ -22,7 +22,6 @@
 package com.github._1c_syntax.bsl.languageserver.context;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
-import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClosedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.ExpressionTypeInferencer;
@@ -46,8 +45,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.context.event.ApplicationEvents;
-import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -75,16 +72,12 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
 @CleanupContextBeforeClassAndAfterEachTestMethod
-@RecordApplicationEvents
 class ServerContextTest extends AbstractServerContextAwareTest {
 
   private static final String PATH_TO_METADATA = "src/test/resources/metadata/designer";
   private static final String PATH_TO_MODULE_FILE = "CommonModules/ПервыйОбщийМодуль/Ext/Module.bsl";
   private static final String PATH_TO_CATALOG_FILE = "Catalogs/Справочник1/Ext/ManagerModule.bsl";
   private static final String PATH_TO_CATALOG_MODULE_FILE = "Catalogs/Справочник1/Ext/ObjectModule.bsl";
-
-  @Autowired
-  private ApplicationEvents applicationEvents;
 
   @MockitoSpyBean(name = "computeConfigurationExecutor")
   private ExecutorService computeConfigurationExecutor;
@@ -167,18 +160,14 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(context.isDocumentOpened(documentContext)).isTrue();
 
     // when/then: после закрытия условное удаление снимает документ.
-    applicationEvents.clear();
     assertThat(context.closeDocument(documentContext)).isTrue();
-    assertThat(applicationEvents.stream(ServerContextDocumentClosedEvent.class)).hasSize(1);
     context.removeDocumentIfCurrent(documentContext);
     assertThat(context.getDocumentNoLock(uri)).isNull();
 
     // when/then: операции со снятым экземпляром и отсутствующим URI не заводят блокировку и состояние.
-    applicationEvents.clear();
     context.removeDocumentIfCurrent(documentContext);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
     assertThat(context.closeDocument(documentContext)).isFalse();
-    assertThat(applicationEvents.stream(ServerContextDocumentClosedEvent.class)).isEmpty();
     context.rebuildDocument(documentContext);
     assertThat(context.rebindDocument(documentContext)).isFalse();
     assertThat(context.refreshSymbolTree(uri)).isFalse();
@@ -195,11 +184,9 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     context.openDocument(replacement, replacement.getContent(), 1);
     assertThat(context.getDocumentState(documentContext)).isEqualTo(DocumentState.WITHOUT_CONTENT);
     assertThat(context.isDocumentOpened(documentContext)).isFalse();
-    applicationEvents.clear();
     context.removeDocumentIfCurrent(documentContext);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
     assertThat(context.closeDocument(documentContext)).isFalse();
-    assertThat(applicationEvents.stream(ServerContextDocumentClosedEvent.class)).isEmpty();
     assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
     assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
     assertThat(context.isDocumentOpened(replacement)).isTrue();
