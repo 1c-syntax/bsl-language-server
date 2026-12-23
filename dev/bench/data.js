@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798023850889,
+  "lastUpdate": 1798024802206,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48732,6 +48732,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 2.610147713421456",
             "extra": "mean: 89.67934409777324 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "66dbfcc2f83b14778624a008618b02a2f2ba9658",
+          "message": "Merge pull request #5082 from 1c-syntax/perf/deferred-return-indexing-20261209\n\nperf(types): параллельно доразбирать отложенные возвраты и удерживать крупные модули",
+          "timestamp": "2026-12-23T11:43:23+01:00",
+          "tree_id": "e400bcec3a77ffc821d5949befd17629016f20ca",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/66dbfcc2f83b14778624a008618b02a2f2ba9658"
+        },
+        "date": 1798024799683,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 91.34168990453084,
+            "unit": "sec",
+            "range": "stddev: 3.1979537892293672",
+            "extra": "mean: 91.34168990453084 sec\nrounds: 3"
           }
         ]
       }
