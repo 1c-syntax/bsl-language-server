@@ -157,6 +157,10 @@ public class DocumentContext implements Comparable<DocumentContext> {
   @Getter
   private boolean isComputedDataFrozen;
 
+  private volatile DocumentState state = DocumentState.WITHOUT_CONTENT;
+
+  private volatile boolean opened;
+
   private final ReentrantLock computeLock = new ReentrantLock();
   private final ReentrantLock diagnosticsLock = new ReentrantLock();
 
@@ -391,6 +395,22 @@ public class DocumentContext implements Comparable<DocumentContext> {
 
   public void unfreezeComputedData() {
     isComputedDataFrozen = false;
+  }
+
+  DocumentState getState() {
+    return state;
+  }
+
+  void setState(DocumentState state) {
+    this.state = state;
+  }
+
+  boolean isOpened() {
+    return opened;
+  }
+
+  void setOpened(boolean opened) {
+    this.opened = opened;
   }
 
   protected void rebuild(String content, int version) {

@@ -179,7 +179,7 @@ class DocumentContextTest {
     FieldUtils.writeField(documentContext, "eventHandlerClassifier", everyMethodIsHandler, true);
 
     // when: дерево перепроверено и построено заново по тому же тексту
-    assertThat(documentContext.getServerContext().refreshSymbolTree(documentContext)).isTrue();
+    assertThat(documentContext.getServerContext().refreshSymbolTree(documentContext.getUri())).isTrue();
 
     // then: сложность есть у методов нового дерева
     assertComplexityCoversMethodsOf(documentContext);
@@ -220,7 +220,8 @@ class DocumentContextTest {
       everyMethodIsHandlerButNewTreeFailsWhile(new AtomicBoolean(true)), true);
 
     // when: перепроверка перечитывает текст с диска и падает на построении дерева
-    assertThatThrownBy(() -> serverContext.refreshSymbolTree(documentContext))
+    var uri = documentContext.getUri();
+    assertThatThrownBy(() -> serverContext.refreshSymbolTree(uri))
       .isInstanceOf(IllegalStateException.class);
 
     // then: перечитанный ради неё текст снова освобождён

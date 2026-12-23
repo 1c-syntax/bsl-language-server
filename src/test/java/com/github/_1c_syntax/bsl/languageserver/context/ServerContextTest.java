@@ -57,6 +57,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -144,136 +145,82 @@ class ServerContextTest extends AbstractServerContextAwareTest {
   }
 
   @Test
-  void removalOfObservedDocumentThatWaitedForRemovedLockLeavesReplacement() throws Exception {
-    // given: удаление конкретного экземпляра документа встало ждать его блокировку.
+  void removeIfNotOpenedAndRefreshOfMissingUriSkipOpenedAndLeaveNoLockBehind() {
+    // given: документ открыт в редакторе.
     initServerContext(PATH_TO_METADATA);
     var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
-    var removed = context.getDocumentNoLock(uri);
-    assertThat(removed).isNotNull();
-    var removedLock = (ReentrantReadWriteLock) context.getDocumentLock(uri);
-    Future<?> waitingRemoval;
-    DocumentContext replacement;
-    removedLock.writeLock().lock();
-    try {
-      waitingRemoval = workspaceExecutor.submit(() -> context.removeDocumentIfCurrent(removed));
-      await().atMost(Duration.ofSeconds(30)).until(removedLock::hasQueuedThreads);
+    var documentContext = context.getDocumentNoLock(uri);
+    assertThat(documentContext).isNotNull();
+    context.rebuildDocument(documentContext);
+    context.openDocument(documentContext, documentContext.getContent(), 1);
 
-      // when: пока оно ждёт, документ удалён и заведён по тому же URI заново.
-      context.removeDocument(uri);
-      replacement = context.addDocument(uri);
-    } finally {
-      removedLock.writeLock().unlock();
-    }
+    // when/then: условное удаление не трогает открытый документ.
+    context.removeDocumentIfNotOpened(uri);
+    assertThat(context.getDocumentNoLock(uri)).isSameAs(documentContext);
+    assertThat(context.isDocumentOpened(documentContext)).isTrue();
 
-    // then: дождавшееся удаление не снимает новый экземпляр.
-    waitingRemoval.get(30, TimeUnit.SECONDS);
-    assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
-  }
+    // when/then: после закрытия условное удаление снимает документ.
+    context.closeDocument(documentContext);
+    context.removeDocumentIfNotOpened(uri);
+    assertThat(context.getDocumentNoLock(uri)).isNull();
 
-  @Test
-  void writersOfAlreadyRemovedDocumentLeaveNoLockBehind() {
-    // given: документ удалён из контекста, а у писателей остался его экземпляр.
-    initServerContext(PATH_TO_METADATA);
-    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
-    var removed = context.getDocumentNoLock(uri);
-    assertThat(removed).isNotNull();
-    context.removeDocument(uri);
-
-    // when: запоздавшие писатели обращаются к удалённому экземпляру.
-    context.removeDocumentIfCurrent(removed);
-    context.refreshSymbolTree(removed);
-    context.tryClearDocument(removed);
-    context.closeDocument(removed);
-    context.rebindDocument(removed);
-
-    // then: блокировка, взятая ради них, не остаётся в контексте.
+    // when/then: операции по отсутствующему URI не заводят блокировку.
+    context.removeDocumentIfNotOpened(uri);
+    assertThat(context.tryClearDocument(documentContext)).isFalse();
+    assertThat(context.rebindDocument(documentContext)).isFalse();
+    assertThat(context.refreshSymbolTree(uri)).isFalse();
     ServerContext target = AopTestUtils.getUltimateTargetObject(context);
     @SuppressWarnings("unchecked")
     var documentLocks = (Map<URI, ?>) ReflectionTestUtils.getField(target, "documentLocks");
     assertThat(documentLocks).doesNotContainKey(uri);
+    context.removeDocument(uri);
+    assertThat(context.getDocumentNoLock(uri)).isNull();
   }
 
   @Test
-  void lateWriterOfRemovedDocumentDoesNotDetachLockObtainedByAnotherThread() {
-    // given: документ удалён, а другой поток уже получил блокировку его URI, но ещё не взял её
-    // (так её получает открытие документа в редакторе перед тем, как завести его заново).
+  void clearResetsAlreadyOpenedAndConcurrentlyOpeningDocuments() throws Exception {
+    // given: один документ уже открыт, второй открывается под write-локом во время clear(),
+    // а третий регистрируется и открывается уже после первого снимка ключей в clear().
     initServerContext(PATH_TO_METADATA);
-    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
-    var removed = context.getDocumentNoLock(uri);
-    assertThat(removed).isNotNull();
-    context.removeDocument(uri);
-    var obtained = context.getDocumentLock(uri);
+    var openedUri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
+    var concurrentUri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_CATALOG_FILE));
+    var lateUri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_CATALOG_MODULE_FILE));
+    var openedBeforeClear = context.getDocumentNoLock(openedUri);
+    var openingDuringClear = context.getDocumentNoLock(concurrentUri);
+    assertThat(openedBeforeClear).isNotNull();
+    assertThat(openingDuringClear).isNotNull();
 
-    // when: запоздавший писатель обращается к удалённому экземпляру.
-    context.removeDocumentIfCurrent(removed);
-    context.refreshSymbolTree(removed);
-    context.tryClearDocument(removed);
-    context.closeDocument(removed);
-    context.rebindDocument(removed);
+    context.removeDocument(lateUri);
+    context.openDocument(openedBeforeClear, "Процедура ДоОчистки() КонецПроцедуры", 1);
 
-    // then: полученная тем потоком блокировка остаётся действующей для URI.
-    assertThat(context.getDocumentLock(uri)).isSameAs(obtained);
-  }
-
-  @Test
-  void writerNestedInHeldLockOfRemovedDocumentKeepsThatLockMapped() {
-    // given: документ удалён, а поток взял блокировку его URI сам, снаружи писателя.
-    initServerContext(PATH_TO_METADATA);
-    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
-    var removed = context.getDocumentNoLock(uri);
-    assertThat(removed).isNotNull();
-    context.removeDocument(uri);
-    var held = context.getDocumentLock(uri);
-    held.writeLock().lock();
+    var workspaceUri = context.getWorkspaceUri();
+    var lock = (ReentrantReadWriteLock) context.getDocumentLock(concurrentUri);
+    CompletableFuture<Void> clearFuture;
+    DocumentContext lateDocument;
+    lock.writeLock().lock();
     try {
-      // when: под ней он обращается к удалённому экземпляру.
-      context.tryClearDocument(removed);
-
-      // then: блокировка, которую он держит, остаётся действующей для URI — отпустить её
-      // можно, найдя по URI.
-      assertThat(context.getDocumentLock(uri)).isSameAs(held);
+      // when
+      clearFuture = CompletableFuture.runAsync(() -> WorkspaceContextHolder.run(workspaceUri, context::clear));
+      await().until(() -> context.isClearing() && lock.hasQueuedThreads());
+      context.openDocument(openingDuringClear, "Процедура ВоВремяОчистки() КонецПроцедуры", 1);
+      lateDocument = context.addDocument(lateUri);
+      context.openDocument(lateDocument, "Процедура ПозднееОткрытие() КонецПроцедуры", 1);
+      assertThat(context.isDocumentOpened(openingDuringClear)).isTrue();
+      assertThat(context.isDocumentOpened(lateDocument)).isTrue();
     } finally {
-      held.writeLock().unlock();
+      lock.writeLock().unlock();
     }
-  }
 
-  @Test
-  void retiredDocumentOperationsDoNotLeakStateOrCorruptReplacement() {
-    // given: документ удалён из контекста, а у запоздавшего вызывающего остался прежний экземпляр.
-    initServerContext(PATH_TO_METADATA);
-    var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
-    var removed = context.getDocumentNoLock(uri);
-    assertThat(removed).isNotNull();
-    context.removeDocument(uri);
-
-    // when/then: повторное удаление идемпотентно, а очистка снятого экземпляра не возвращает его в states.
-    context.removeDocument(uri);
-    assertThat(context.tryClearDocument(removed)).isFalse();
-    ServerContext target = AopTestUtils.getUltimateTargetObject(context);
-    @SuppressWarnings("unchecked")
-    var states = (Map<DocumentContext, DocumentState>) ReflectionTestUtils.getField(target, "states");
-    assertThat(states).doesNotContainKey(removed);
-
-    // when/then: по тому же URI заведён новый экземпляр без текста — перечитывание старого игнорируется.
-    var replacement = context.addDocument(uri);
-    assertThat(replacement).isNotSameAs(removed);
-    context.rebuildDocument(removed);
-    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITHOUT_CONTENT);
-
-    // when/then: новый экземпляр разобран — очистка старого не сбрасывает состояние замены.
-    context.rebuildDocument(replacement);
-    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
-    assertThat(context.getDocumentState(removed)).isEqualTo(DocumentState.WITHOUT_CONTENT);
-    assertThat(context.tryClearDocument(removed)).isFalse();
-    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
-
-    // when/then: новый экземпляр открыт — закрытие старого не снимает флаг открытия и текст замены.
-    context.openDocument(replacement, replacement.getContent(), 1);
-    assertThat(context.isDocumentOpened(replacement)).isTrue();
-    assertThat(context.isDocumentOpened(removed)).isFalse();
-    context.closeDocument(removed);
-    assertThat(context.isDocumentOpened(replacement)).isTrue();
-    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
+    // then
+    clearFuture.get(30, TimeUnit.SECONDS);
+    assertThat(context.getDocuments()).isEmpty();
+    assertThat(context.getOpenedDocuments()).isEmpty();
+    assertThat(context.isDocumentOpened(openedBeforeClear)).isFalse();
+    assertThat(context.isDocumentOpened(openingDuringClear)).isFalse();
+    assertThat(context.isDocumentOpened(lateDocument)).isFalse();
+    assertThat(context.getDocumentState(openedBeforeClear)).isEqualTo(DocumentState.WITHOUT_CONTENT);
+    assertThat(context.getDocumentState(openingDuringClear)).isEqualTo(DocumentState.WITHOUT_CONTENT);
+    assertThat(context.getDocumentState(lateDocument)).isEqualTo(DocumentState.WITHOUT_CONTENT);
   }
 
   @Autowired

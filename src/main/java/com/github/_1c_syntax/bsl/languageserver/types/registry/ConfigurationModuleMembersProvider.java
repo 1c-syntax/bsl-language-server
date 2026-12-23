@@ -514,12 +514,7 @@ public class ConfigurationModuleMembersProvider {
   private void drainRefresh(ServerContext serverContext, URI targetUri) {
     while (pendingRefreshes.replace(targetUri, Boolean.TRUE, Boolean.FALSE)) {
       try {
-        // Без блокировки чтения: она завела бы блокировку для уже удалённого URI. Тот ли это
-        // документ, refreshSymbolTree проверяет сам под блокировкой документа.
-        var targetDocument = serverContext.getDocumentNoLock(targetUri);
-        if (targetDocument != null) {
-          serverContext.refreshSymbolTree(targetDocument);
-        }
+        serverContext.refreshSymbolTree(targetUri);
       } catch (RuntimeException e) {
         LOGGER.error("Failed to refresh symbol tree of co-source {}", targetUri, e);
       }
