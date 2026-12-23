@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798022726998,
+  "lastUpdate": 1798023850889,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48701,6 +48701,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 2.6152025418990297",
             "extra": "mean: 80.85428031285603 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f17392d74036ad54ded3b4815ae42bbc93277a4f",
+          "message": "Merge pull request #5110 from 1c-syntax/refactor/server-context-uri-lifecycle\n\nrefactor(context): убрать isRetired и перенести state/opened в DocumentContext",
+          "timestamp": "2026-12-23T11:37:52+01:00",
+          "tree_id": "1b90d975fbf073ecfde8db7ca408ecbb5b6faa2f",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/f17392d74036ad54ded3b4815ae42bbc93277a4f"
+        },
+        "date": 1798023848840,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 89.67934409777324,
+            "unit": "sec",
+            "range": "stddev: 2.610147713421456",
+            "extra": "mean: 89.67934409777324 sec\nrounds: 3"
           }
         ]
       }
