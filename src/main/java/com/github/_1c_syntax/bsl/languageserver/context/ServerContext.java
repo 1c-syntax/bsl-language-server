@@ -815,24 +815,25 @@ public class ServerContext {
    * Закрытие дожидается активных читателей под блокировкой записи документа.
    *
    * @param documentContext документ, который необходимо закрыть.
-   * @return {@code true}, если документ был закрыт; {@code false}, если этот экземпляр
-   *     уже снят с рабочей области.
    */
-  public boolean closeDocument(DocumentContext documentContext) {
+  public void closeDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
     if (documents.get(uri) != documentContext) {
-      return false;
+      return;
     }
-    return underDocumentWriteLock(uri, () -> {
+    runUnderDocumentWriteLock(uri, () -> {
       if (documents.get(uri) != documentContext) {
-        return false;
+        return;
       }
-      documentContext.setOpened(false);
-      openedDocuments.remove(documentContext);
-      documentContext.setState(DocumentState.WITHOUT_CONTENT);
-      documentContext.clearSecondaryData();
-      return true;
+      doCloseDocument(documentContext);
     });
+  }
+
+  private void doCloseDocument(DocumentContext documentContext) {
+    documentContext.setOpened(false);
+    openedDocuments.remove(documentContext);
+    documentContext.setState(DocumentState.WITHOUT_CONTENT);
+    documentContext.clearSecondaryData();
   }
 
   /**

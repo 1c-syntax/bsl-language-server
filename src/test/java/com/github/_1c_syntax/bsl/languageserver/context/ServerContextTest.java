@@ -160,14 +160,14 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(context.isDocumentOpened(documentContext)).isTrue();
 
     // when/then: после закрытия условное удаление снимает документ.
-    assertThat(context.closeDocument(documentContext)).isTrue();
+    context.closeDocument(documentContext);
     context.removeDocumentIfCurrent(documentContext);
     assertThat(context.getDocumentNoLock(uri)).isNull();
 
     // when/then: операции со снятым экземпляром и отсутствующим URI не заводят блокировку и состояние.
     context.removeDocumentIfCurrent(documentContext);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
-    assertThat(context.closeDocument(documentContext)).isFalse();
+    context.closeDocument(documentContext);
     context.rebuildDocument(documentContext);
     assertThat(context.rebindDocument(documentContext)).isFalse();
     assertThat(context.refreshSymbolTree(uri)).isFalse();
@@ -186,7 +186,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(context.isDocumentOpened(documentContext)).isFalse();
     context.removeDocumentIfCurrent(documentContext);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
-    assertThat(context.closeDocument(documentContext)).isFalse();
+    context.closeDocument(documentContext);
     assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
     assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
     assertThat(context.isDocumentOpened(replacement)).isTrue();

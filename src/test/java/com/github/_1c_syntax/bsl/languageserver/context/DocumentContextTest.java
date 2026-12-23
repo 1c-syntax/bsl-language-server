@@ -826,12 +826,12 @@ class DocumentContextTest {
     serverContext.openDocument(documentContext, documentContext.getContent(), 1);
 
     applicationEvents.clear();
-    assertThat(serverContext.closeDocument(documentContext)).isTrue();
+    serverContext.closeDocument(documentContext);
     assertThat(applicationEvents.stream(ServerContextDocumentClosedEvent.class)).hasSize(1);
 
     serverContext.removeDocument(uri);
     applicationEvents.clear();
-    assertThat(serverContext.closeDocument(documentContext)).isFalse();
+    serverContext.closeDocument(documentContext);
     assertThat(applicationEvents.stream(ServerContextDocumentClosedEvent.class)).isEmpty();
   }
 }

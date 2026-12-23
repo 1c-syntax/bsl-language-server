@@ -189,14 +189,9 @@ public class EventPublisherAspect {
     publishEvent(new ServerContextDocumentRemovedEvent((ServerContext) joinPoint.getThis(), uri));
   }
 
-  @AfterReturning(
-    pointcut = "Pointcuts.isServerContext() && Pointcuts.isCloseDocumentCall() && args(documentContext)",
-    returning = "closed"
-  )
-  public void serverContextCloseDocument(JoinPoint joinPoint, DocumentContext documentContext, boolean closed) {
-    if (closed) {
-      publishEvent(new ServerContextDocumentClosedEvent((ServerContext) joinPoint.getThis(), documentContext));
-    }
+  @AfterReturning("Pointcuts.isServerContext() && Pointcuts.isDoCloseDocumentCall() && args(documentContext)")
+  public void serverContextCloseDocument(JoinPoint joinPoint, DocumentContext documentContext) {
+    publishEvent(new ServerContextDocumentClosedEvent((ServerContext) joinPoint.getThis(), documentContext));
   }
 
   @AfterReturning(
