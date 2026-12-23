@@ -26,6 +26,7 @@ import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextH
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.mdclasses.CF;
+import com.github._1c_syntax.bsl.mdo.AccountingRegister;
 import com.github._1c_syntax.bsl.mdo.MD;
 import com.github._1c_syntax.bsl.mdo.storage.form.FormDynamicListAttribute;
 import com.github._1c_syntax.bsl.types.MDOType;
@@ -85,11 +86,13 @@ public class QueryTableResolver {
   }
 
   private List<MemberDescriptor> resolve(String tableName, @Nullable FormDynamicListAttribute list) {
-    var match = platformTables.find(tableName);
     var configuration = currentConfiguration();
+    var mdo = findMdo(tableName, configuration);
+    var correspondence = !(mdo instanceof AccountingRegister register) || register.isCorrespondence();
+    var match = platformTables.find(tableName, correspondence);
     var request = new QueryTableRequest(
       tableName,
-      findMdo(tableName, configuration),
+      mdo,
       configuration,
       match == null ? null : match.table(),
       match == null ? Map.of() : match.nameBindings(),

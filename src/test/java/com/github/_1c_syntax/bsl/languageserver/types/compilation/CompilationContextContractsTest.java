@@ -231,6 +231,7 @@ class CompilationContextContractsTest extends AbstractServerContextAwareTest {
     assertThat(resolver.typeContexts(document, platform).orElseThrow()).contains(ExecutionContext.SERVER)
       .doesNotContain(ExecutionContext.THIN_CLIENT);
     assertThat(resolver.typeContexts(document, TypeRef.ANY)).isEmpty();
+    assertThat(resolver.typeContexts(document, TypeRef.ANY_REF)).isEmpty();
     assertThat(resolver.typeContexts(document, TypeRef.UNKNOWN)).isEmpty();
     var server = mock(ServerContext.class);
     when(server.getLanguageServerConfiguration()).thenReturn(context.getLanguageServerConfiguration());

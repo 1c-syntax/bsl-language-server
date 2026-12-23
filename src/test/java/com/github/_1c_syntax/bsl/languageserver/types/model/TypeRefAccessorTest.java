@@ -78,6 +78,19 @@ class TypeRefAccessorTest {
     assertThat(new TypeRef(TypeKind.PRIMITIVE, "Число").isOpenType()).isFalse();
     assertThat(new TypeRef(TypeKind.PLATFORM, "Массив").isOpenType()).isFalse();
     assertThat(new TypeRef(TypeKind.CONFIGURATION, "СправочникСсылка.Контрагенты").isOpenType()).isFalse();
+
+    var userAnyRef = new TypeRef(TypeKind.USER, "AnyRef");
+    var userAnyRefRu = new TypeRef(TypeKind.USER, "ЛюбаяСсылка");
+    var userArbitrary = new TypeRef(TypeKind.USER, "Arbitrary");
+    assertThat(userAnyRef.kind()).isEqualTo(TypeKind.USER);
+    assertThat(userAnyRef.qualifiedName()).isEqualTo("AnyRef");
+    assertThat(userAnyRef.isOpenType()).isFalse();
+    assertThat(userAnyRefRu.kind()).isEqualTo(TypeKind.USER);
+    assertThat(userAnyRefRu.qualifiedName()).isEqualTo("ЛюбаяСсылка");
+    assertThat(userAnyRefRu.isOpenType()).isFalse();
+    assertThat(userArbitrary.kind()).isEqualTo(TypeKind.USER);
+    assertThat(userArbitrary.qualifiedName()).isEqualTo("Arbitrary");
+    assertThat(userArbitrary.isOpenType()).isFalse();
   }
 
   @Test

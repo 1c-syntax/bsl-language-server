@@ -11,7 +11,7 @@ The diagnostic detects references to methods and properties that do not exist â€
 Type names follow the project's script variant, while diagnostic text follows the server language.
 User-defined method and property names are preserved without translation.
 
-The diagnostic relies on type inference and member data from the 1C platform syntax assistant (via `bsl-context`) or the bundled reference. Each known receiver type is checked independently: a member present on one possible type does not hide its absence on another. Unresolved and arbitrary types do not prove an error and are skipped.
+The diagnostic relies on type inference and member data from the 1C platform syntax assistant (via `bsl-context`) or the bundled reference. Each known receiver type is checked independently: a member present on one possible type does not hide its absence on another. Unresolved types, as well as the open `Arbitrary` and `AnyRef` types, do not prove an error and are skipped.
 
 When module metadata is available, receiver types are inferred separately for each compilation context, taking method directives and preprocessor branches into account. Checked contexts are selected automatically from the root configuration metadata, following the `auto` policy of `MemberAccessUnavailable`. Related information identifies the context in which the member is missing. Files without metadata retain ordinary checks of known types and names.
 

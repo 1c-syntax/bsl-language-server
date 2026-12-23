@@ -23,6 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.types.util;
 
 import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 
@@ -212,14 +213,7 @@ public final class SignatureSelection {
   private static boolean typesIntersect(TypeSet a, TypeSet b) {
     for (var refA : a.refs()) {
       for (var refB : b.refs()) {
-        if (refA.qualifiedName().equalsIgnoreCase(refB.qualifiedName())) {
-          return true;
-        }
-        if (refA.equals(TypeRef.ANY) || refB.equals(TypeRef.ANY)) {
-          return true;
-        }
-        if ((refA.equals(TypeRef.ANY_REF) && isReferenceType(refB))
-          || (refB.equals(TypeRef.ANY_REF) && isReferenceType(refA))) {
+        if (refsIntersect(refA, refB)) {
           return true;
         }
       }
@@ -227,9 +221,23 @@ public final class SignatureSelection {
     return false;
   }
 
+  private static boolean refsIntersect(TypeRef refA, TypeRef refB) {
+    if (refA.qualifiedName().equalsIgnoreCase(refB.qualifiedName())) {
+      return true;
+    }
+    if (refA.equals(TypeRef.ANY) || refB.equals(TypeRef.ANY)) {
+      return true;
+    }
+    return (refA.equals(TypeRef.ANY_REF) && isReferenceType(refB))
+      || (refB.equals(TypeRef.ANY_REF) && isReferenceType(refA));
+  }
+
   private static boolean isReferenceType(TypeRef ref) {
     if (ref.equals(TypeRef.ANY_REF)) {
       return true;
+    }
+    if (ref.kind() == TypeKind.USER) {
+      return false;
     }
     var name = ref.qualifiedName();
     var dot = name.indexOf('.');
