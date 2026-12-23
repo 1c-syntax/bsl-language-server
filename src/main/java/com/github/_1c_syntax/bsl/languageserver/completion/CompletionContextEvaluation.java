@@ -158,7 +158,7 @@ final class CompletionContextEvaluation {
     Set<TypeRef> owners = null;
     for (var context : scope.orElseThrow().contexts()) {
       var refs = typeContext.receiverTypes(context).refs();
-      if (refs.size() < MIN_RECEIVER_UNION_SIZE || refs.contains(TypeRef.ANY) || refs.contains(TypeRef.UNKNOWN)) {
+      if (refs.size() < MIN_RECEIVER_UNION_SIZE || refs.stream().anyMatch(TypeRef::isOpenType)) {
         return;
       }
       if (owners != null && !owners.equals(refs)) {
@@ -212,7 +212,7 @@ final class CompletionContextEvaluation {
         return null;
       }
       var candidate = receiver.refs().iterator().next();
-      if (candidate.equals(TypeRef.ANY) || candidate.equals(TypeRef.UNKNOWN)
+      if (candidate.isOpenType()
         || !receiver.getLocalFields(candidate).isEmpty()) {
         return null;
       }
@@ -245,7 +245,7 @@ final class CompletionContextEvaluation {
 
   private int rankReceiver(String name, MemberDescriptor member, @Nullable CompletionMethodHint hint,
                            ExecutionContext context, TypeSet receiver, TypeRef owner) {
-    if (owner.equals(TypeRef.ANY) || owner.equals(TypeRef.UNKNOWN)) {
+    if (owner.isOpenType()) {
       if (hint != null) {
         hint.unknownReceiver();
       }

@@ -27,6 +27,8 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Утилиты выбора подходящего варианта сигнатуры из перегрузок метода/конструктора.
@@ -36,6 +38,21 @@ import java.util.List;
  * completion ({@code detail}).
  */
 public final class SignatureSelection {
+
+  private static final Set<String> REFERENCE_FAMILIES = Set.of(
+    "справочникссылка", "catalogref",
+    "документссылка", "documentref",
+    "перечислениессылка", "enumref",
+    "планвидовхарактеристикссылка", "chartofcharacteristictypesref",
+    "плансчетовссылка", "chartofaccountsref",
+    "планвидоврасчетассылка", "chartofcalculationtypesref",
+    "планобменассылка", "exchangeplanref",
+    "бизнеспроцессссылка", "businessprocessref",
+    "задачассылка", "taskref",
+    "точкамаршрутабизнеспроцессассылка", "businessprocessroutepointref",
+    "внешнийисточникданныхтаблицассылка", "externaldatasourcetableref",
+    "внешнийисточникданныхкубтаблицаизмеренияссылка", "externaldatasourcecubedimensiontableref"
+  );
 
   private SignatureSelection() {
   }
@@ -201,9 +218,23 @@ public final class SignatureSelection {
         if (refA.equals(TypeRef.ANY) || refB.equals(TypeRef.ANY)) {
           return true;
         }
+        if ((refA.equals(TypeRef.ANY_REF) && isReferenceType(refB))
+          || (refB.equals(TypeRef.ANY_REF) && isReferenceType(refA))) {
+          return true;
+        }
       }
     }
     return false;
+  }
+
+  private static boolean isReferenceType(TypeRef ref) {
+    if (ref.equals(TypeRef.ANY_REF)) {
+      return true;
+    }
+    var name = ref.qualifiedName();
+    var dot = name.indexOf('.');
+    var family = (dot < 0 ? name : name.substring(0, dot)).toLowerCase(Locale.ROOT);
+    return REFERENCE_FAMILIES.contains(family);
   }
 
   /**

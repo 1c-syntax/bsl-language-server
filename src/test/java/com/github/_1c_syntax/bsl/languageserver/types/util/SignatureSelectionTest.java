@@ -215,6 +215,27 @@ class SignatureSelectionTest {
   }
 
   @Test
+  void pickIndexByTypesMatchesReferenceTypesAgainstAnyRef() {
+    // given
+    var sigs = List.of(
+      signature(List.of(param("a", false, TypeSet.of(STRING)))),
+      signature(List.of(param("a", false, TypeSet.of(TypeRef.ANY_REF))))
+    );
+    var catalogRef = new TypeRef(TypeKind.CONFIGURATION, "СправочникСсылка.Контрагенты");
+    var genericDocumentRef = new TypeRef(TypeKind.PLATFORM, "ДокументСсылка.<Имя документа>");
+    var englishCatalogRef = new TypeRef(TypeKind.CONFIGURATION, "CatalogRef.Items");
+    var wsRef = new TypeRef(TypeKind.CONFIGURATION, "WSСсылка.Сервис");
+
+    // when / then
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(catalogRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(genericDocumentRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(englishCatalogRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(TypeRef.ANY_REF)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(STRING)))).isZero();
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(wsRef)))).isZero();
+  }
+
+  @Test
   void pickIndexByActiveParameterEmptySignaturesReturnsZero() {
     // when / then
     assertThat(SignatureSelection.pickIndexByActiveParameter(List.of(), 0)).isZero();

@@ -74,7 +74,7 @@ import java.util.stream.Collectors;
  * Соответствие категорий bsl-context → {@link TypeKind} type-system v2:
  * <ul>
  *   <li>{@code PRIMITIVE_TYPE} → {@link TypeKind#PRIMITIVE} — примитивы языка
- *       (Строка, Число, Дата, Булево, Тип, Null, Неопределено, Произвольный);</li>
+ *       (Строка, Число, Дата, Булево, Тип, Null, Неопределено, Произвольный, ЛюбаяСсылка);</li>
  *   <li>{@code TYPE} → {@link TypeKind#PLATFORM} — платформенные типы со
  *       свойствами и методами;</li>
  *   <li>{@code ENUM} → {@link TypeKind#PLATFORM} — системные перечисления;
@@ -334,14 +334,7 @@ public class BslContextPlatformTypesProvider implements PlatformTypesProvider {
       var members = new ArrayList<MemberDescriptor>(
         type.methods().size() + type.properties().size() + type.events().size());
       for (var property : type.properties()) {
-        var member = toMemberDescriptor(property, enLookup, typeNames);
-        // Сырая ссылка «ЭлементыФормы» в HBK неоднозначна. Подчинённые элементы
-        // управляемой группы/таблицы относятся к FormItems, а не к обычным Controls.
-        var preciseType = formCollectionPropertyType(context, property, typeRefs);
-        if (preciseType != null) {
-          member = member.withReturnTypes(TypeSet.of(preciseType));
-        }
-        members.add(member);
+        members.add(toMemberDescriptor(property, enLookup, typeNames));
       }
       for (var method : type.methods()) {
         members.add(toMemberDescriptor(method, enLookup, typeNames));
@@ -372,22 +365,6 @@ public class BslContextPlatformTypesProvider implements PlatformTypesProvider {
       return List.copyOf(members);
     }
     return Collections.emptyList();
-  }
-
-  private static boolean matchesName(ContextName name, String value) {
-    return value.equalsIgnoreCase(name.getName()) || value.equalsIgnoreCase(name.getAlias());
-  }
-
-  private static @Nullable TypeRef formCollectionPropertyType(Context owner, ContextProperty property,
-                                                              Map<String, TypeRef> typeRefs) {
-    if ((matchesName(owner.name(), "FormGroup") || matchesName(owner.name(), "FormTable"))
-        && matchesName(property.name(), "ChildItems")) {
-      return typeRefs.get("formitems");
-    }
-    if (matchesName(owner.name(), "Form") && matchesName(property.name(), "Controls")) {
-      return typeRefs.get("controls");
-    }
-    return null;
   }
 
   static MemberDescriptor toMemberDescriptor(ContextProperty property,

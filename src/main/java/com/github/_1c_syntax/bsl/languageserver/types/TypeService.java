@@ -1002,7 +1002,7 @@ public class TypeService implements SelfMemberClassifier {
     }
     var ownersWithMember = match.members().stream().map(TypedMember::owner).collect(Collectors.toSet());
     var missing = match.receiverTypes().refs().stream()
-      .filter(ref -> !ref.equals(TypeRef.ANY) && !ref.equals(TypeRef.UNKNOWN) && !ownersWithMember.contains(ref))
+      .filter(ref -> !ref.isOpenType() && !ownersWithMember.contains(ref))
       .toList();
     return missing.isEmpty() ? Optional.empty() : Optional.of(TypeSet.of(missing));
   }

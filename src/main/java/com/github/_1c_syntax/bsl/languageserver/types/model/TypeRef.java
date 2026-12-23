@@ -48,20 +48,23 @@ public record TypeRef(TypeKind kind, String qualifiedName) implements Comparable
 
   public static final TypeRef UNKNOWN = new TypeRef(TypeKind.UNKNOWN, "Unknown");
   public static final TypeRef ANY = new TypeRef(TypeKind.ANY, "Any");
+  /** {@code ЛюбаяСсылка} — открытый ссылочный надтип объектов информационной базы. */
+  public static final TypeRef ANY_REF = new TypeRef(TypeKind.PRIMITIVE, "ЛюбаяСсылка");
   /** {@code Неопределено} — «значения нет»; в наборе типов встречается чаще прочих примитивов. */
   public static final TypeRef UNDEFINED = new TypeRef(TypeKind.PRIMITIVE, "Неопределено");
 
   /**
-   * Канонизация на самом нижнем уровне: универсальный тип-вершина решётки,
-   * приходящий из платформенных метаданных под именем {@code Произвольный}/
-   * {@code Arbitrary} (синтакс-помощник, JSON-пакеты, JsDoc-fallback), всегда
-   * сводится к {@link #ANY}. Благодаря этому весь движок распознаёт «any»
-   * сравнением с {@link #ANY}, без проверки имени где-либо выше.
+   * Канонизация встроенных открытых типов: {@code Произвольный}/{@code Arbitrary}
+   * всегда сводится к {@link #ANY}, а {@code ЛюбаяСсылка}/{@code AnyRef} — к
+   * {@link #ANY_REF}.
    */
   public TypeRef {
     if ("Произвольный".equalsIgnoreCase(qualifiedName) || "Arbitrary".equalsIgnoreCase(qualifiedName)) {
       kind = TypeKind.ANY;
       qualifiedName = "Any";
+    } else if ("ЛюбаяСсылка".equalsIgnoreCase(qualifiedName) || "AnyRef".equalsIgnoreCase(qualifiedName)) {
+      kind = TypeKind.PRIMITIVE;
+      qualifiedName = "ЛюбаяСсылка";
     }
   }
 
@@ -74,6 +77,16 @@ public record TypeRef(TypeKind kind, String qualifiedName) implements Comparable
    * (для платформы 1С — сотни). Не освобождается — пожизненно на JVM.
    */
   private static final Map<String, List<Placeholder>> PLACEHOLDER_CACHE = new ConcurrentHashMap<>();
+
+  /**
+   * Открытый тип без закрытого перечня собственных членов
+   * ({@link #UNKNOWN}, {@link #ANY}, {@link #ANY_REF}).
+   *
+   * @return {@code true}, если тип не задаёт исчерпывающего набора членов.
+   */
+  public boolean isOpenType() {
+    return equals(UNKNOWN) || equals(ANY) || equals(ANY_REF);
+  }
 
   /**
    * Каноническое (регистронезависимое) представление имени, используемое для
