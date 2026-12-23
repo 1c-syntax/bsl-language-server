@@ -94,6 +94,19 @@ class SharedReceiverRankingTest {
   }
 
   @Test
+  void anAnyRefReceiverInAnotherModeKeepsConservativeHints() {
+    var fixture = fixture(true, TypeRef.ANY_REF);
+    var evaluation = fixture.evaluation();
+    for (var member : List.of(fixture.first(), fixture.second())) {
+      var hint = new CompletionMethodHint();
+      assertThat(evaluation.rankDotSourceMember(member.name(), member, hint)).isZero();
+      assertThat(new CompletionMethodHintRenderer()
+        .apply(hint, new CompletionItem("method"), Language.RU, true)).isEmpty();
+    }
+    verify(fixture.resolver(), times(1)).availability(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
   void privateMethodsOfAnotherDocumentStayUnavailable() {
     var fixture = fixture(false, false);
     var evaluation = fixture.evaluation();
@@ -123,6 +136,10 @@ class SharedReceiverRankingTest {
   }
 
   private static Fixture fixture(boolean exported, boolean unknownInClient) {
+    return fixture(exported, unknownInClient ? TypeRef.UNKNOWN : TypeRef.UNDEFINED);
+  }
+
+  private static Fixture fixture(boolean exported, TypeRef clientReceiver) {
     var caller = mock(DocumentContext.class);
     var callee = mock(DocumentContext.class);
     when(caller.getUri()).thenReturn(URI.create("file:///caller.bsl"));
@@ -147,7 +164,7 @@ class SharedReceiverRankingTest {
     when(types.receiverTypesQuery(caller, position)).thenReturn(mode -> types.receiverTypesAt(caller, position, mode));
     when(types.receiverTypesAt(caller, position, ExecutionContext.SERVER)).thenReturn(TypeSet.of(TypeRef.UNDEFINED));
     when(types.receiverTypesAt(caller, position, ExecutionContext.THIN_CLIENT))
-      .thenReturn(TypeSet.of(unknownInClient ? TypeRef.UNKNOWN : TypeRef.UNDEFINED));
+      .thenReturn(TypeSet.of(clientReceiver));
     when(types.getMembers(TypeRef.UNDEFINED, FileType.BSL)).thenReturn(List.of(first, second));
     return new Fixture(caller, position, resolver, types, first, second);
   }

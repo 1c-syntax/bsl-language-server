@@ -43,7 +43,9 @@ import com.github._1c_syntax.bsl.context.platform.PlatformContextSignatureParame
 import com.github._1c_syntax.bsl.context.platform.PlatformContextType;
 import com.github._1c_syntax.bsl.context.platform.PlatformGlobalContext;
 import com.github._1c_syntax.bsl.context.platform.PlatformLanguageKeyword;
+import com.github._1c_syntax.bsl.context.platform.internal.LinkedTypeNames;
 import com.github._1c_syntax.bsl.context.platform.internal.PlatformContextStorage;
+import com.github._1c_syntax.bsl.context.platform.primitive.AnyRefType;
 import com.github._1c_syntax.bsl.context.platform.primitive.PrimitivePlaceholderType;
 import com.github._1c_syntax.bsl.languageserver.types.model.AccessMode;
 import com.github._1c_syntax.bsl.languageserver.types.model.Availability;
@@ -113,26 +115,45 @@ class BslContextPlatformTypesProviderTest {
   }
 
   @Test
+  void anyRefTypeBecomesCanonicalPrimitiveTypeDecl() {
+    var provider = providerOf(new AnyRefType());
+
+    var types = new BslContextPlatformTypesProvider(holderOf(provider)).getTypes();
+
+    assertThat(types).singleElement().satisfies(decl -> {
+      assertThat(decl.kind()).isEqualTo(TypeKind.PRIMITIVE);
+      assertThat(decl.qualifiedName()).isEqualTo(TypeRef.ANY_REF.qualifiedName());
+      assertThat(decl.name().ru()).isEqualTo("ЛюбаяСсылка");
+      assertThat(decl.name().en()).isEqualTo("AnyRef");
+      assertThat(decl.members()).isEmpty();
+    });
+  }
+
+  @Test
   void homonymousTypesHaveDistinctKeysAndPreserveReferencedIdentity() {
     for (var reversed : List.of(false, true)) {
       var ordinary = PlatformContextType.builder()
         .name(new ContextName("ЭлементыФормы", "Controls"))
+        .pagePath("objects/Controls.html")
         .properties(List.of()).methods(List.of()).events(List.of()).constructors(List.of())
         .availabilities(List.of(com.github._1c_syntax.bsl.context.api.Availability.THICK_CLIENT)).build();
       var managed = PlatformContextType.builder()
         .name(new ContextName("ЭлементыФормы", "FormItems"))
+        .pagePath("objects/FormItems.html")
         .properties(List.of()).methods(List.of()).events(List.of()).constructors(List.of())
         .availabilities(List.of(com.github._1c_syntax.bsl.context.api.Availability.THIN_CLIENT)).build();
       var children = PlatformContextProperty.builder()
         .name(new ContextName("ПодчиненныеЭлементы", "ChildItems"))
-        .rawTypes(List.of("ЭлементыФормы")).availabilities(List.of()).build();
+        .rawTypes(LinkedTypeNames.append(new ArrayList<>(), "ЭлементыФормы", "objects/FormItems.html"))
+        .availabilities(List.of()).build();
       var group = PlatformContextType.builder()
         .name(new ContextName("ГруппаФормы", "FormGroup"))
         .properties(new ArrayList<>(List.of(children)))
         .methods(List.of()).events(List.of()).constructors(List.of()).build();
       var controls = PlatformContextProperty.builder()
         .name(new ContextName("ЭлементыФормы", "Controls"))
-        .rawTypes(List.of("ЭлементыФормы")).availabilities(List.of()).build();
+        .rawTypes(LinkedTypeNames.append(new ArrayList<>(), "ЭлементыФормы", "objects/Controls.html"))
+        .availabilities(List.of()).build();
       var form = PlatformContextType.builder()
         .name(new ContextName("Форма", "Form"))
         .properties(new ArrayList<>(List.of(controls)))

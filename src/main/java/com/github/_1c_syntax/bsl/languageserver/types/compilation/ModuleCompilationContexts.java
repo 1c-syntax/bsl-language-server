@@ -120,7 +120,7 @@ class ModuleCompilationContexts {
    * @return известные контексты, включая пустой набор; пустой Optional при недостатке сведений.
    */
   public Optional<Set<ExecutionContext>> typeContexts(DocumentContext document, TypeRef type) {
-    if (type.equals(TypeRef.ANY) || type.equals(TypeRef.UNKNOWN)) {
+    if (type.isOpenType()) {
       return Optional.empty();
     }
     if (type.kind() == TypeKind.CONFIGURATION) {

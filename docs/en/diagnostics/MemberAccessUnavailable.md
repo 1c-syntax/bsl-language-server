@@ -24,7 +24,7 @@ variables or function results. Platform methods and properties, including global
 Syntax Assistant availability. Application specializations inherit availability from their base type,
 such as `DocumentManager`. Unknown availability does not prove a restriction.
 Each known target in a union is checked independently: an available
-target does not hide an unavailable one. The Arbitrary type is skipped without suppressing other targets.
+target does not hide an unavailable one. The `Arbitrary` and `AnyRef` types are skipped without suppressing other targets.
 Before reporting, type inference is refined for the checked compilation context. Assignments and function
 returns in inactive preprocessor branches do not contribute targets in that context.
 If a called function's body has been released, its known indexed return types are preserved;

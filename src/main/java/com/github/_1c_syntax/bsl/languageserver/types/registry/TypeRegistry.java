@@ -382,6 +382,10 @@ public class TypeRegistry {
     aliasIndex.put(new NameKey("Произвольный"), TypeRef.ANY);
     aliasIndex.put(new NameKey("Arbitrary"), TypeRef.ANY);
     registerDisplayName(TypeRef.ANY, BilingualString.of("Произвольный", "Arbitrary"));
+
+    aliasIndex.put(new NameKey("ЛюбаяСсылка"), TypeRef.ANY_REF);
+    aliasIndex.put(new NameKey("AnyRef"), TypeRef.ANY_REF);
+    registerDisplayName(TypeRef.ANY_REF, BilingualString.of("ЛюбаяСсылка", "AnyRef"));
   }
 
   /**

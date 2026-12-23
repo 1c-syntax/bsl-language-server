@@ -188,7 +188,8 @@ final class MemberAccessAnalysis {
   }
 
   private static boolean isPlatformTarget(TypedMember member, MemberKind expected) {
-    return member.descriptor().kind() == expected && !TypeRef.ANY.equals(member.owner())
+    return member.descriptor().kind() == expected
+      && (member.owner() == null || !member.owner().isOpenType())
       && !(member.descriptor().getSourceSymbol().orElse(null) instanceof MethodSymbol);
   }
 

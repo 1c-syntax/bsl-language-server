@@ -23,10 +23,13 @@ package com.github._1c_syntax.bsl.languageserver.types.util;
 
 import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Утилиты выбора подходящего варианта сигнатуры из перегрузок метода/конструктора.
@@ -36,6 +39,21 @@ import java.util.List;
  * completion ({@code detail}).
  */
 public final class SignatureSelection {
+
+  private static final Set<String> REFERENCE_FAMILIES = Set.of(
+    "справочникссылка", "catalogref",
+    "документссылка", "documentref",
+    "перечислениессылка", "enumref",
+    "планвидовхарактеристикссылка", "chartofcharacteristictypesref",
+    "плансчетовссылка", "chartofaccountsref",
+    "планвидоврасчетассылка", "chartofcalculationtypesref",
+    "планобменассылка", "exchangeplanref",
+    "бизнеспроцессссылка", "businessprocessref",
+    "задачассылка", "taskref",
+    "точкамаршрутабизнеспроцессассылка", "businessprocessroutepointref",
+    "внешнийисточникданныхтаблицассылка", "externaldatasourcetableref",
+    "внешнийисточникданныхкубтаблицаизмеренияссылка", "externaldatasourcecubedimensiontableref"
+  );
 
   private SignatureSelection() {
   }
@@ -195,15 +213,36 @@ public final class SignatureSelection {
   private static boolean typesIntersect(TypeSet a, TypeSet b) {
     for (var refA : a.refs()) {
       for (var refB : b.refs()) {
-        if (refA.qualifiedName().equalsIgnoreCase(refB.qualifiedName())) {
-          return true;
-        }
-        if (refA.equals(TypeRef.ANY) || refB.equals(TypeRef.ANY)) {
+        if (refsIntersect(refA, refB)) {
           return true;
         }
       }
     }
     return false;
+  }
+
+  private static boolean refsIntersect(TypeRef refA, TypeRef refB) {
+    if (refA.qualifiedName().equalsIgnoreCase(refB.qualifiedName())) {
+      return true;
+    }
+    if (refA.equals(TypeRef.ANY) || refB.equals(TypeRef.ANY)) {
+      return true;
+    }
+    return (refA.equals(TypeRef.ANY_REF) && isReferenceType(refB))
+      || (refB.equals(TypeRef.ANY_REF) && isReferenceType(refA));
+  }
+
+  private static boolean isReferenceType(TypeRef ref) {
+    if (ref.equals(TypeRef.ANY_REF)) {
+      return true;
+    }
+    if (ref.kind() == TypeKind.USER) {
+      return false;
+    }
+    var name = ref.qualifiedName();
+    var dot = name.indexOf('.');
+    var family = (dot < 0 ? name : name.substring(0, dot)).toLowerCase(Locale.ROOT);
+    return REFERENCE_FAMILIES.contains(family);
   }
 
   /**

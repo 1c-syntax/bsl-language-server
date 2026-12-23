@@ -103,7 +103,7 @@ dependencies {
     api("io.github.1c-syntax:mdclasses:0.22.0")
     api("io.github.1c-syntax:bsl-common-library:0.13.0")
     api("io.github.1c-syntax:supportconf:0.17.2")
-    api("io.github.1c-syntax:bsl-context:0.10.2")
+    api("io.github.1c-syntax:bsl-context:0.11.0")
 
     // nullability annotations
     api("org.jspecify:jspecify:1.0.1")
