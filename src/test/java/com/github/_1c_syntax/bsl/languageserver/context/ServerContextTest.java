@@ -145,7 +145,7 @@ class ServerContextTest extends AbstractServerContextAwareTest {
   }
 
   @Test
-  void removeIfCurrentAndRefreshOfMissingUriSkipOpenedAndLeaveNoLockBehind() {
+  void removeIfNotOpenedAndRefreshOfMissingUriSkipOpenedAndLeaveNoLockBehind() {
     // given: документ открыт в редакторе.
     initServerContext(PATH_TO_METADATA);
     var uri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
@@ -155,20 +155,18 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     context.openDocument(documentContext, documentContext.getContent(), 1);
 
     // when/then: условное удаление не трогает открытый документ.
-    context.removeDocumentIfCurrent(documentContext);
+    context.removeDocumentIfNotOpened(uri);
     assertThat(context.getDocumentNoLock(uri)).isSameAs(documentContext);
     assertThat(context.isDocumentOpened(documentContext)).isTrue();
 
     // when/then: после закрытия условное удаление снимает документ.
     context.closeDocument(documentContext);
-    context.removeDocumentIfCurrent(documentContext);
+    context.removeDocumentIfNotOpened(uri);
     assertThat(context.getDocumentNoLock(uri)).isNull();
 
-    // when/then: операции со снятым экземпляром и отсутствующим URI не заводят блокировку и состояние.
-    context.removeDocumentIfCurrent(documentContext);
+    // when/then: операции по отсутствующему URI не заводят блокировку.
+    context.removeDocumentIfNotOpened(uri);
     assertThat(context.tryClearDocument(documentContext)).isFalse();
-    context.closeDocument(documentContext);
-    context.rebuildDocument(documentContext);
     assertThat(context.rebindDocument(documentContext)).isFalse();
     assertThat(context.refreshSymbolTree(uri)).isFalse();
     ServerContext target = AopTestUtils.getUltimateTargetObject(context);
@@ -177,20 +175,6 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(documentLocks).doesNotContainKey(uri);
     context.removeDocument(uri);
     assertThat(context.getDocumentNoLock(uri)).isNull();
-
-    // when/then: снятый экземпляр не удаляет и не сбрасывает заведённый по тому же URI новый документ.
-    var replacement = context.addDocument(uri);
-    context.rebuildDocument(replacement);
-    context.openDocument(replacement, replacement.getContent(), 1);
-    assertThat(context.getDocumentState(documentContext)).isEqualTo(DocumentState.WITHOUT_CONTENT);
-    assertThat(context.isDocumentOpened(documentContext)).isFalse();
-    context.removeDocumentIfCurrent(documentContext);
-    assertThat(context.tryClearDocument(documentContext)).isFalse();
-    context.closeDocument(documentContext);
-    assertThat(context.getDocumentNoLock(uri)).isSameAs(replacement);
-    assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
-    assertThat(context.isDocumentOpened(replacement)).isTrue();
-    assertThat(context.getOpenedDocuments()).singleElement().isSameAs(replacement);
   }
 
   @Test

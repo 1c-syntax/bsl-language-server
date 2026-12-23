@@ -545,22 +545,22 @@ public class ServerContext {
   }
 
   /**
-   * Удалить из контекста данный экземпляр документа, если он по-прежнему зарегистрирован
-   * по своему URI и не открыт в редакторе.
+   * Удалить документ по URI из контекста, если он зарегистрирован и не открыт в редакторе.
    * <p>
-   * Проверка и удаление идут под действующей блокировкой документа на запись (как в
-   * {@link #removeDocument(URI)}). Если к этому моменту по тому же URI заведён другой экземпляр
-   * или данный экземпляр открыт, контекст не меняется.
+   * Проверка и удаление выполняются под действующей блокировкой документа на запись
+   * (как в {@link #removeDocument(URI)}). Если документа по URI уже нет или он открыт,
+   * контекст не меняется.
    *
-   * @param documentContext удаляемый экземпляр документа
+   * @param uri нормализованный URI документа
    */
-  public void removeDocumentIfCurrent(DocumentContext documentContext) {
-    var uri = documentContext.getUri();
-    if (documents.get(uri) != documentContext || documentContext.isOpened()) {
+  public void removeDocumentIfNotOpened(URI uri) {
+    var current = documents.get(uri);
+    if (current == null || current.isOpened()) {
       return;
     }
     runUnderDocumentWriteLock(uri, () -> {
-      if (documents.get(uri) != documentContext || documentContext.isOpened()) {
+      var documentContext = documents.get(uri);
+      if (documentContext == null || documentContext.isOpened()) {
         return;
       }
       removeDocument(uri);
@@ -744,8 +744,7 @@ public class ServerContext {
    * @param documentContext документ, который необходимо перестроить.
    */
   public void rebuildDocument(DocumentContext documentContext) {
-    if (documents.get(documentContext.getUri()) != documentContext
-      || documentContext.getState() == DocumentState.WITH_CONTENT) {
+    if (documentContext.getState() == DocumentState.WITH_CONTENT) {
       return;
     }
 
@@ -792,13 +791,13 @@ public class ServerContext {
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
-    if (documents.get(uri) != documentContext || documentContext.isOpened()) {
+    if (!documents.containsKey(uri) || documentContext.isOpened()) {
       return false;
     }
 
     return underDocumentWriteLock(uri, () -> {
       // Документ могли снять или открыть, пока очистка дожидалась активных читателей.
-      if (documents.get(uri) != documentContext || documentContext.isOpened()) {
+      if (!documents.containsKey(uri) || documentContext.isOpened()) {
         return false;
       }
 
@@ -817,23 +816,12 @@ public class ServerContext {
    * @param documentContext документ, который необходимо закрыть.
    */
   public void closeDocument(DocumentContext documentContext) {
-    var uri = documentContext.getUri();
-    if (documents.get(uri) != documentContext) {
-      return;
-    }
-    runUnderDocumentWriteLock(uri, () -> {
-      if (documents.get(uri) != documentContext) {
-        return;
-      }
-      doCloseDocument(documentContext);
+    runUnderDocumentWriteLock(documentContext.getUri(), () -> {
+      documentContext.setOpened(false);
+      openedDocuments.remove(documentContext);
+      documentContext.setState(DocumentState.WITHOUT_CONTENT);
+      documentContext.clearSecondaryData();
     });
-  }
-
-  private void doCloseDocument(DocumentContext documentContext) {
-    documentContext.setOpened(false);
-    openedDocuments.remove(documentContext);
-    documentContext.setState(DocumentState.WITHOUT_CONTENT);
-    documentContext.clearSecondaryData();
   }
 
   /**
@@ -964,11 +952,11 @@ public class ServerContext {
    */
   public boolean rebindDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
-    if (documents.get(uri) != documentContext) {
+    if (!documents.containsKey(uri)) {
       return false;
     }
     return underDocumentWriteLock(uri, () -> {
-      if (documents.get(uri) != documentContext) {
+      if (!documents.containsKey(uri)) {
         return false;
       }
       removeDocumentMdoRefByUri(uri);

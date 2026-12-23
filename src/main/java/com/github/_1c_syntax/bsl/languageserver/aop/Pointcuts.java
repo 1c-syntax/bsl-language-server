@@ -182,10 +182,10 @@ public class Pointcuts {
   }
 
   /**
-   * Это вызов метода doCloseDocument.
+   * Это вызов метода closeDocument.
    */
-  @Pointcut("isBSLLanguageServerScope() && execution(* doCloseDocument(..))")
-  public void isDoCloseDocumentCall() {
+  @Pointcut("isBSLLanguageServerScope() && execution(* closeDocument(..))")
+  public void isCloseDocumentCall() {
     // no-op
   }
 
