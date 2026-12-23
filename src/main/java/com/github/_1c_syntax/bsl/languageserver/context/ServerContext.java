@@ -586,13 +586,14 @@ public class ServerContext {
   public void clear() {
     clearing = true;
     try {
-      while (!documents.isEmpty()) {
-        for (var uri : new ArrayList<>(documents.keySet())) {
-          removeDocument(uri);
-        }
+      for (var uri : new ArrayList<>(documents.keySet())) {
+        removeDocument(uri);
       }
       // safety net: если какие-то карты не очистились через removeDocument'ы
-      // (например, документ был оторван от mdoRef'а), убираем что осталось.
+      // (например, документ был оторван от mdoRef'а или добавлен после снимка), убираем что осталось.
+      while (!documents.isEmpty()) {
+        new ArrayList<>(documents.keySet()).forEach(this::resetRemainingDocument);
+      }
       documents.clear();
       openedDocuments.clear();
       documentsByMDORef.clear();
@@ -1070,6 +1071,17 @@ public class ServerContext {
       mdoRef,
       k -> Collections.synchronizedMap(new EnumMap<>(ModuleType.class))
     ).put(documentContext.getModuleType(), documentContext);
+  }
+
+  private void resetRemainingDocument(URI uri) {
+    runUnderDocumentWriteLock(uri, () -> {
+      var documentContext = documents.remove(uri);
+      if (documentContext != null) {
+        openedDocuments.remove(documentContext);
+        documentContext.setOpened(false);
+        documentContext.setState(DocumentState.WITHOUT_CONTENT);
+      }
+    });
   }
 
   private void removeDocumentMdoRefByUri(URI uri) {
