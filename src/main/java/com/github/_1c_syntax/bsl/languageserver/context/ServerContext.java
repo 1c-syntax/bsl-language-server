@@ -531,11 +531,12 @@ public class ServerContext {
       if (documentContext == null) {
         return;
       }
-      if (documentContext.isOpened()) {
+      if (!clearing && documentContext.isOpened()) {
         throw new IllegalStateException("Document %s is opened".formatted(uri));
       }
 
       removeDocumentMdoRefByUri(uri);
+      documentContext.setOpened(false);
       documentContext.setState(DocumentState.WITHOUT_CONTENT);
       documents.remove(uri);
       documentLocks.remove(uri);
@@ -574,8 +575,8 @@ public class ServerContext {
    * {@link com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex}
    * и прочие singleton'ы со state, индексирующим документы).
    * <p>
-   * Open-документы сначала «закрываются» сбросом {@code openedDocuments}, чтобы
-   * {@link #removeDocument(URI)} не падал на guard'е «document is opened».
+   * При {@link #isClearing()} {@link #removeDocument(URI)} сбрасывает флаг открытости
+   * документа под его блокировкой записи, не падая на guard'е «document is opened».
    * После — финальная очистка карт, не привязанных к конкретному URI
    * ({@code configurationMetadata}).
    * <p>
@@ -584,14 +585,13 @@ public class ServerContext {
   public void clear() {
     clearing = true;
     try {
-      openedDocuments.forEach(documentContext -> documentContext.setOpened(false));
-      openedDocuments.clear();
       for (var uri : new ArrayList<>(documents.keySet())) {
         removeDocument(uri);
       }
       // safety net: если какие-то карты не очистились через removeDocument'ы
       // (например, документ был оторван от mdoRef'а), убираем что осталось.
       documents.clear();
+      openedDocuments.clear();
       documentsByMDORef.clear();
       mdoRefs.clear();
       documentLocks.clear();
@@ -683,8 +683,10 @@ public class ServerContext {
    * @param version         версия документа.
    */
   public void openDocument(DocumentContext documentContext, String content, Integer version) {
-    documentContext.setOpened(true);
-    openedDocuments.add(documentContext);
+    if (!clearing) {
+      documentContext.setOpened(true);
+      openedDocuments.add(documentContext);
+    }
     documentContext.unfreezeComputedData();
     rebuildDocument(documentContext, content, version);
   }

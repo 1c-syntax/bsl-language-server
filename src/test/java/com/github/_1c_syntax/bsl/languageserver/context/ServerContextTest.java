@@ -57,6 +57,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -190,6 +191,42 @@ class ServerContextTest extends AbstractServerContextAwareTest {
     assertThat(context.getDocumentState(replacement)).isEqualTo(DocumentState.WITH_CONTENT);
     assertThat(context.isDocumentOpened(replacement)).isTrue();
     assertThat(context.getOpenedDocuments()).singleElement().isSameAs(replacement);
+  }
+
+  @Test
+  void clearResetsAlreadyOpenedAndConcurrentlyOpeningDocuments() throws Exception {
+    // given: один документ уже открыт, а второй открывается под write-локом во время clear().
+    initServerContext(PATH_TO_METADATA);
+    var openedUri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_MODULE_FILE));
+    var concurrentUri = Absolute.uri(new File(PATH_TO_METADATA, PATH_TO_CATALOG_FILE));
+    var openedBeforeClear = context.getDocumentNoLock(openedUri);
+    var openingDuringClear = context.getDocumentNoLock(concurrentUri);
+    assertThat(openedBeforeClear).isNotNull();
+    assertThat(openingDuringClear).isNotNull();
+
+    context.openDocument(openedBeforeClear, "Процедура ДоОчистки() КонецПроцедуры", 1);
+
+    var workspaceUri = context.getWorkspaceUri();
+    var lock = (ReentrantReadWriteLock) context.getDocumentLock(concurrentUri);
+    CompletableFuture<Void> clearFuture;
+    lock.writeLock().lock();
+    try {
+      // when
+      clearFuture = CompletableFuture.runAsync(() -> WorkspaceContextHolder.run(workspaceUri, context::clear));
+      await().until(() -> context.isClearing() && lock.hasQueuedThreads());
+      context.openDocument(openingDuringClear, "Процедура ВоВремяОчистки() КонецПроцедуры", 1);
+    } finally {
+      lock.writeLock().unlock();
+    }
+
+    // then
+    clearFuture.get(30, TimeUnit.SECONDS);
+    assertThat(context.getDocuments()).isEmpty();
+    assertThat(context.getOpenedDocuments()).isEmpty();
+    assertThat(context.isDocumentOpened(openedBeforeClear)).isFalse();
+    assertThat(context.isDocumentOpened(openingDuringClear)).isFalse();
+    assertThat(context.getDocumentState(openedBeforeClear)).isEqualTo(DocumentState.WITHOUT_CONTENT);
+    assertThat(context.getDocumentState(openingDuringClear)).isEqualTo(DocumentState.WITHOUT_CONTENT);
   }
 
   @Autowired
