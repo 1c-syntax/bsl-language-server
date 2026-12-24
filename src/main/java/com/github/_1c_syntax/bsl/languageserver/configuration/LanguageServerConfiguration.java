@@ -55,6 +55,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Scope;
 import org.springframework.context.annotation.ScopedProxyMode;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
@@ -321,9 +322,16 @@ public class LanguageServerConfiguration {
       .build();
 
     LanguageServerConfiguration configuration;
-    try (var inputStream = Files.newInputStream(configurationFile.toPath())) {
-      configuration = mapper.readValue(inputStream, LanguageServerConfiguration.class);
-    } catch (IOException e) {
+    try (
+      var inputStream = Files.newInputStream(configurationFile.toPath());
+      var parser = mapper.createParser(inputStream)
+    ) {
+      if (parser.nextToken() == null) {
+        LOGGER.debug("Configuration file {} is empty, skipping deserialization", configurationFile);
+        return;
+      }
+      configuration = mapper.readValue(parser, LanguageServerConfiguration.class);
+    } catch (IOException | JacksonException e) {
       LOGGER.error("Can't deserialize configuration file", e);
       return;
     }

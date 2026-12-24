@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 class GlobalLanguageServerConfigurationTest {
 
@@ -203,6 +204,53 @@ class GlobalLanguageServerConfigurationTest {
 
     // then — syncFuzzySearch вернулся к false
     assertThat(configuration.getWorkspaceSymbol().isSyncFuzzySearch()).isFalse();
+  }
+
+  @Test
+  void onApplicationReady_blankOrMalformedConfig_usesDefaults() throws Exception {
+    // given
+    var emptyConfig = tempDir.resolve("empty-config.json");
+    Files.writeString(emptyConfig, "");
+    var configuration = createConfiguration(
+      emptyConfig.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+
+    // when / then
+    assertThatCode(configuration::onApplicationReady).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.DEFAULT_LANGUAGE);
+
+    var brokenConfig = tempDir.resolve("broken-config.json");
+    Files.writeString(brokenConfig, "{ broken");
+    var brokenConfiguration = createConfiguration(
+      brokenConfig.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+
+    assertThatCode(brokenConfiguration::onApplicationReady).doesNotThrowAnyException();
+    assertThat(brokenConfiguration.getLanguage()).isEqualTo(Language.DEFAULT_LANGUAGE);
+  }
+
+  @Test
+  void update_blankOrMalformedConfig_keepsPreviousConfiguration() throws Exception {
+    // given
+    var configFile = tempDir.resolve("config.json");
+    Files.writeString(configFile, "{\"language\": \"en\"}");
+    var configuration = createConfiguration(
+      configFile.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+    configuration.onApplicationReady();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    // when / then: пустой файл и битый JSON не сбрасывают и не роняют обновление
+    Files.writeString(configFile, "  \n ");
+    assertThatCode(() -> configuration.update(configFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    Files.writeString(configFile, "{ broken");
+    assertThatCode(() -> configuration.update(configFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
   }
 
   private static GlobalLanguageServerConfiguration createConfiguration(

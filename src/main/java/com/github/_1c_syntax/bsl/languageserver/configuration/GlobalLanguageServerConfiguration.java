@@ -36,6 +36,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
@@ -164,14 +165,21 @@ public class GlobalLanguageServerConfiguration {
       .enable(ACCEPT_CASE_INSENSITIVE_ENUMS)
       .build();
 
-    try (var inputStream = Files.newInputStream(file.toPath())) {
-      var loaded = mapper.readValue(inputStream, GlobalLanguageServerConfiguration.class);
+    try (
+      var inputStream = Files.newInputStream(file.toPath());
+      var parser = mapper.createParser(inputStream)
+    ) {
+      if (parser.nextToken() == null) {
+        LOGGER.debug("Global configuration file {} is empty, skipping deserialization", file);
+        return;
+      }
+      var loaded = mapper.readValue(parser, GlobalLanguageServerConfiguration.class);
       this.language = loaded.language;
       this.sendErrors = loaded.sendErrors;
       this.traceLog = loaded.traceLog;
       this.capabilities.getTextDocumentSync().setChange(loaded.capabilities.getTextDocumentSync().getChange());
       this.workspaceSymbol.setSyncFuzzySearch(loaded.workspaceSymbol.isSyncFuzzySearch());
-    } catch (IOException e) {
+    } catch (IOException | JacksonException e) {
       LOGGER.error("Can't deserialize global configuration file", e);
     }
   }

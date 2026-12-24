@@ -34,6 +34,7 @@ import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -46,6 +47,7 @@ import java.util.Map;
 
 import static com.github._1c_syntax.bsl.languageserver.configuration.Language.DEFAULT_LANGUAGE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 @SpringBootTest
 @CleanupContextBeforeClassAndAfterEachTestMethod
@@ -220,6 +222,40 @@ class LanguageServerConfigurationTest {
       .containsExactly("./libs", "/opt/oscript-lib");
     assertThat(oscriptOptions.isUseEnvLibLocation()).isTrue();
     assertThat(oscriptOptions.isShowImplicitLibraryEntriesInCompletion()).isTrue();
+  }
+
+  @Test
+  void updateFromBlankFilesKeepsPreviousConfiguration(@TempDir Path tempDir) throws IOException {
+    // given
+    configuration.update(new File(PATH_TO_CONFIGURATION_FILE));
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    var zeroBytesFile = tempDir.resolve("empty.json");
+    Files.writeString(zeroBytesFile, "");
+
+    var whitespaceFile = tempDir.resolve("whitespace.json");
+    Files.writeString(whitespaceFile, "   \n\t  ");
+
+    // when / then
+    assertThatCode(() -> configuration.update(zeroBytesFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    assertThatCode(() -> configuration.update(whitespaceFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+  }
+
+  @Test
+  void updateFromMalformedJsonKeepsPreviousConfiguration(@TempDir Path tempDir) throws IOException {
+    // given
+    configuration.update(new File(PATH_TO_CONFIGURATION_FILE));
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    var brokenFile = tempDir.resolve("broken.json");
+    Files.writeString(brokenFile, "{ broken");
+
+    // when / then
+    assertThatCode(() -> configuration.update(brokenFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
   }
 
 }
