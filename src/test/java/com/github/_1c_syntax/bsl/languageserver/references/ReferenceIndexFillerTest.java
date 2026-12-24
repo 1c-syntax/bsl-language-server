@@ -593,7 +593,7 @@ class ReferenceIndexFillerTest extends AbstractServerContextAwareTest {
   }
 
   @Test
-  void testCommonModuleReceiverShadowedInNoContextFormMethod() throws IOException {
+  void testCommonModuleReceiverShadowedInNoContextFormMethod() {
     initServerContext(PATH_TO_METADATA);
     var file = new File(PATH_TO_METADATA, "Catalogs/Справочник1/Forms/ФормаЭлемента/Ext/Form/Module.bsl");
     var document = TestUtils.getDocumentContext(Absolute.uri(file), """
@@ -602,12 +602,12 @@ class ReferenceIndexFillerTest extends AbstractServerContextAwareTest {
 
       &НаСервере
       Процедура ИнициализироватьПолучатель()
-        Получатель = ОбщийМодуль("ГлобальныйСерверныйМодуль");
+        Получатель = ОбщегоНазначения.ОбщийМодуль("ГлобальныйСерверныйМодуль");
       КонецПроцедуры
 
       &НаСервереБезКонтекста
       Функция ВызватьЧерезЛокальнуюПеременную()
-        Получатель = ОбщийМодуль("ПервыйОбщийМодуль");
+        Получатель = ОбщегоНазначения.ОбщийМодуль("ПервыйОбщийМодуль");
         получатель.НеУстаревшаяПроцедура();
         Возврат получатель.НеУстаревшаяФункция();
       КонецФункции
@@ -623,11 +623,20 @@ class ReferenceIndexFillerTest extends AbstractServerContextAwareTest {
     referenceIndexFiller.fill(document);
 
     var uri = document.getUri();
-    assertThat(referenceIndex.getReference(uri, new Position(11, 13))).isPresent();
-    assertThat(referenceIndex.getReference(uri, new Position(12, 21))).isPresent();
-    assertThat(referenceIndex.getReference(uri, new Position(17, 13))).isPresent();
-    assertThat(referenceIndex.getReference(uri, new Position(18, 13))).isEmpty();
-    assertThat(referenceIndex.getReference(uri, new Position(19, 22))).isEmpty();
+    var localReceiverModule = context.findCommonModule("ПервыйОбщийМодуль").orElseThrow()
+      .getMdoReference().getMdoRef();
+    var moduleReceiverModule = context.findCommonModule("ГлобальныйСерверныйМодуль").orElseThrow()
+      .getMdoReference().getMdoRef();
+    assertThat(locations.findByPosition(uri, new Position(11, 13)).map(occ -> occ.symbol().mdoRef()))
+      .contains(localReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(12, 21)).map(occ -> occ.symbol().mdoRef()))
+      .contains(localReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(17, 13)).map(occ -> occ.symbol().mdoRef()))
+      .contains(moduleReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(18, 13)).map(occ -> occ.symbol().mdoRef()))
+      .contains(moduleReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(19, 22)).map(occ -> occ.symbol().mdoRef()))
+      .contains(moduleReceiverModule);
   }
 
   @Test
