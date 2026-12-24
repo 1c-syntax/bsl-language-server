@@ -310,9 +310,29 @@ class PlatformMemberHoverBuilderTest {
     // then
     var value = content.getValue();
     assertThat(value)
-      .contains("`Опц`: Число?")
+      .contains("`Опц?`: Число")
       .doesNotContain("[optionalParameter]")
       .contains("= 0");
+  }
+
+  @Test
+  void optionalParameterWithUnionTypesPlacesQuestionMarkAtName() {
+    // given
+    var param = new ParameterDescriptor(
+      BilingualString.of("Опц"), TypeSet.of(NUMBER, STRING), true,
+      BilingualString.EMPTY, "0");
+    var signature = new SignatureDescriptor(List.of(param), TypeSet.of(NUMBER), "");
+    var descriptor = MemberDescriptor.method("X", "", List.of(signature));
+
+    // when
+    var content = builder.build(null, descriptor, 0);
+
+    // then
+    var value = content.getValue();
+    assertThat(value)
+      .containsAnyOf("- `Опц?`: Число | Строка", "- `Опц?`: Строка | Число")
+      .doesNotContain("Число?")
+      .doesNotContain("Строка?");
   }
 
   @Test

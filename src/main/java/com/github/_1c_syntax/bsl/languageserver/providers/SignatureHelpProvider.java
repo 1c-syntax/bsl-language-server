@@ -542,23 +542,23 @@ public final class SignatureHelpProvider {
   }
 
   /**
-   * Дописать в {@code label} один параметр ({@code Имя: Тип? = Значение}) и вернуть
+   * Дописать в {@code label} один параметр ({@code Имя?: Тип = Значение}) и вернуть
    * соответствующий {@link ParameterInformation}. Метка параметра задаётся офсетами
    * {@code [start, end)} в строке label сигнатуры, если клиент объявил labelOffsetSupport;
    * иначе — строкой-подстрокой того же диапазона (LSP-офсеты — опциональная фича клиента).
-   * Необязательный параметр помечается «?»: знак приклеивается к типу
-   * ({@code Имя: Тип?}), а при отсутствии типа — к имени ({@code Имя?}).
+   * Необязательный параметр помечается «?» сразу после имени
+   * ({@code Имя?: Тип}, {@code Имя?}).
    */
   private ParameterInformation appendParameter(StringBuilder label, ParamUnit unit, Language lang) {
     var p = unit.descriptor();
     var start = label.length();
     label.append(unit.name());
+    if (p.optional()) {
+      label.append('?');
+    }
     var typesLabel = renderTypes(p.types(), lang);
     if (!typesLabel.isEmpty()) {
       label.append(": ").append(typesLabel);
-    }
-    if (p.optional()) {
-      label.append('?');
     }
     if (p.optional() && !p.defaultValue().isBlank()) {
       // Платформенный синтаксис: «ИмяПараметра = ЗначениеПоУмолчанию».

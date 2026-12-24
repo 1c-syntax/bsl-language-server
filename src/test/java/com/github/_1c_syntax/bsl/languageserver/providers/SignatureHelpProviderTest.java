@@ -495,6 +495,33 @@ class SignatureHelpProviderTest {
   }
 
   @Test
+  void localMethodWithTypedOptionalUnionParameterPlacesQuestionMarkAfterName() {
+    initSignatureHelpCapabilities(true, false);
+    var content =
+      """
+      // Параметры:
+      //  Парам - Неопределено, Строка
+      Процедура МояПроцедура(Парам = Неопределено) Экспорт
+      КонецПроцедуры
+
+      МояПроцедура("x");
+      """;
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new SignatureHelpParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(5, "МояПроцедура(".length()));
+
+    var help = signatureHelpProvider.getSignatureHelp(documentContext, params);
+
+    assertThat(help.getSignatures()).hasSize(1);
+    var sig = help.getSignatures().getFirst();
+    assertThat(sig.getLabel()).isEqualTo("МояПроцедура(Парам?: Неопределено, Строка)");
+    var offsets = sig.getParameters().getFirst().getLabel().getRight();
+    assertThat(sig.getLabel().substring(offsets.getFirst(), offsets.getSecond()))
+      .isEqualTo("Парам?: Неопределено, Строка");
+  }
+
+  @Test
   void signatureHelpForArrayInsertMethod() {
     // given — Массив.Вставить(...) — access call на платформенном типе.
     var content = "А = Новый Массив;\nА.Вставить(0, \"X\");\n";
