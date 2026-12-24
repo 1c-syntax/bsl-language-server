@@ -593,6 +593,44 @@ class ReferenceIndexFillerTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void testCommonModuleReceiverShadowedInNoContextFormMethod() throws IOException {
+    initServerContext(PATH_TO_METADATA);
+    var file = new File(PATH_TO_METADATA, "Catalogs/Справочник1/Forms/ФормаЭлемента/Ext/Form/Module.bsl");
+    var document = TestUtils.getDocumentContext(Absolute.uri(file), """
+      &НаСервере
+      Перем Получатель;
+
+      &НаСервере
+      Процедура ИнициализироватьПолучатель()
+        Получатель = ОбщийМодуль("ГлобальныйСерверныйМодуль");
+      КонецПроцедуры
+
+      &НаСервереБезКонтекста
+      Функция ВызватьЧерезЛокальнуюПеременную()
+        Получатель = ОбщийМодуль("ПервыйОбщийМодуль");
+        получатель.НеУстаревшаяПроцедура();
+        Возврат получатель.НеУстаревшаяФункция();
+      КонецФункции
+
+      &НаСервере
+      Процедура ВызватьЧерезПеременнуюМодуля()
+        Получатель.ГлобальнаяСервернаяПроцедура();
+        Получатель.НеУстаревшаяПроцедура();
+        Сообщить(Получатель.НеУстаревшаяФункция());
+      КонецПроцедуры
+      """, context);
+
+    referenceIndexFiller.fill(document);
+
+    var uri = document.getUri();
+    assertThat(referenceIndex.getReference(uri, new Position(11, 13))).isPresent();
+    assertThat(referenceIndex.getReference(uri, new Position(12, 21))).isPresent();
+    assertThat(referenceIndex.getReference(uri, new Position(17, 13))).isPresent();
+    assertThat(referenceIndex.getReference(uri, new Position(18, 13))).isEmpty();
+    assertThat(referenceIndex.getReference(uri, new Position(19, 22))).isEmpty();
+  }
+
+  @Test
   void testCommonModuleVariableIsolationBetweenMethods() throws IOException {
     initServerContext(PATH_TO_METADATA);
 
