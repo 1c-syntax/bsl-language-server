@@ -181,12 +181,13 @@ public class DescriptionFormatter {
       .map(MethodDescription::getReturnedValue)
       .orElseGet(List::of)
       .stream()
+      .filter(type -> !(type instanceof HyperlinkTypeDescription))
       // Автор вправе перечислить типы через запятую одной строкой — тогда это несколько
       // объявленных имён, а не одно.
       .flatMap(type -> Stream.of(type.name().split(",")))
       .map(DescriptionFormatter::headName)
       .filter(name -> !name.isEmpty())
-      .forEach(head -> {
+      .forEach((String head) -> {
         describedNames.add(head);
         describedRefs.addAll(typeRegistry.resolveSet(head).refs());
         if (isBsl) {

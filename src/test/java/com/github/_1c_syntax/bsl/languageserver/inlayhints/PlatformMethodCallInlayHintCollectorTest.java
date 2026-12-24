@@ -89,18 +89,19 @@ class PlatformMethodCallInlayHintCollectorTest extends AbstractServerContextAwar
 
     // then — tooltip с info про parameter присутствует у хотя бы одного hint,
     // а тип Произвольный (TypeRef.ANY) рендерится локализованным именем, не «Any».
-    assertThat(hints).anySatisfy(hint -> {
-      assertThat(hint.getTooltip()).isNotNull();
-      var tooltip = hint.getTooltip().getRight();
-      assertThat(tooltip).isNotNull();
-      assertThat(tooltip.getValue()).contains("Произвольный");
-    });
-    assertThat(hints).allSatisfy(hint -> {
-      var tooltip = hint.getTooltip() == null ? null : hint.getTooltip().getRight();
-      if (tooltip != null) {
-        assertThat(tooltip.getValue()).doesNotContain(": Any");
-      }
-    });
+    assertThat(hints)
+      .anySatisfy(hint -> {
+        assertThat(hint.getTooltip()).isNotNull();
+        var tooltip = hint.getTooltip().getRight();
+        assertThat(tooltip).isNotNull();
+        assertThat(tooltip.getValue()).contains("Произвольный");
+      })
+      .allSatisfy(hint -> {
+        var tooltip = hint.getTooltip() == null ? null : hint.getTooltip().getRight();
+        if (tooltip != null) {
+          assertThat(tooltip.getValue()).doesNotContain(": Any");
+        }
+      });
   }
 
   @Test

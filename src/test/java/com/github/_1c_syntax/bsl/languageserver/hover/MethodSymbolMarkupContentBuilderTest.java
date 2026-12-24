@@ -350,6 +350,33 @@ class MethodSymbolMarkupContentBuilderTest extends AbstractServerContextAwareTes
   }
 
   @Test
+  void testHyperlinkNamedLikeTypeAliasDoesNotSuppressInferredNote() {
+    // given: гиперссылка «См. Произвольный» ссылается на метод, а не объявляет тип Произвольный.
+    var documentContext = TestUtils.getDocumentContext("""
+      Функция Произвольный() Экспорт
+        Возврат "ок";
+      КонецФункции
+
+      // Параметры:
+      //  Значение - Произвольный
+      // Возвращаемое значение:
+      //  См. Произвольный
+      Функция Обертка(Значение) Экспорт
+        Возврат Значение;
+      КонецФункции
+      """, context);
+    var methodSymbol = documentContext.getSymbolTree().getMethodSymbol("Обертка").orElseThrow();
+
+    // when
+    var content = markupContentBuilder.getContent(referenceTo(documentContext, methodSymbol)).getValue();
+
+    // then: расхождение с выведенным Произвольный (TypeRef.ANY) не скрыто гиперссылкой.
+    assertThat(content)
+      .contains("**Выведено по коду:** Произвольный")
+      .doesNotContain("Any");
+  }
+
+  @Test
   void testOptionalParameterWithUnionTypePlacesQuestionMarkAtParameterName() {
     // given: необязательный параметр с составным типом.
     var documentContext = TestUtils.getDocumentContext("""
