@@ -195,7 +195,7 @@ class ConstructorHoverBuilderTest {
     // then
     var value = content.getValue();
     assertThat(value)
-      .contains("`Опц`: Число?")
+      .contains("`Опц?`: Число")
       .doesNotContain("[optionalParameter]")
       .contains("= 42");
   }

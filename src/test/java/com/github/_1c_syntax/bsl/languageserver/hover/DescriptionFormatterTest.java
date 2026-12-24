@@ -47,4 +47,24 @@ class DescriptionFormatterTest {
     assertThat(description).isEqualTo("&Повторяемый Парам1, Парам2");
   }
 
+  @Test
+  void whenOptionalParameterHasUnionTypes_thenQuestionMarkIsPlacedAfterParameterName() {
+    // given
+    var documentContext = TestUtils.getDocumentContext("""
+      // Параметры:
+      //  Пользователь - Неопределено, Булево - пользователь
+      //  Флаг - Булево - признак
+      Процедура Тест(Пользователь = Неопределено, Флаг = Ложь)
+      КонецПроцедуры
+      """);
+    var methodSymbol = documentContext.getSymbolTree().getMethodSymbol("Тест").orElseThrow();
+
+    // when
+    var description = descriptionFormatter.getParametersSignatureDescription(methodSymbol);
+
+    // then
+    assertThat(description)
+      .isEqualTo("Пользователь?: Неопределено | Булево = Неопределено, Флаг?: Булево = Ложь");
+  }
+
 }

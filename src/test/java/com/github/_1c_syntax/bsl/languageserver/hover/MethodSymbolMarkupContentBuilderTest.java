@@ -67,7 +67,7 @@ class MethodSymbolMarkupContentBuilderTest extends AbstractServerContextAwareTes
     assertThat(blocks).hasSize(5);
     assertThat(blocks.getFirst()).isEqualTo("""
       ```bsl
-      Функция ИмяФункции(Знач П1: Дата | Число, П2: Число? = -10, П2_5, Знач П3: Структура? = "", П4: Массив | СписокЗначений, ПДата: ОбщийМодуль.СуперМетод? = '20100101', ПДатаВремя? = '20110101121212', П6? = Ложь, П7? = Истина, П8? = Неопределено, П9? = NULL) Экспорт: Строка | Структура
+      Функция ИмяФункции(Знач П1: Дата | Число, П2?: Число = -10, П2_5, Знач П3?: Структура = "", П4: Массив | СписокЗначений, ПДата?: ОбщийМодуль.СуперМетод = '20100101', ПДатаВремя? = '20110101121212', П6? = Ложь, П7? = Истина, П8? = Неопределено, П9? = NULL) Экспорт: Строка | Структура
       ```
 
       """);
@@ -285,6 +285,91 @@ class MethodSymbolMarkupContentBuilderTest extends AbstractServerContextAwareTes
 
     // then
     assertThat(content).doesNotContain("Выведено по коду");
+  }
+
+  @Test
+  void testDescribedArbitraryMatchesInferredAnyWithoutNote() {
+    // given: автор описал Произвольный, тело возвращает Произвольный (TypeRef.ANY).
+    var documentContext = TestUtils.getDocumentContext("""
+      // Параметры:
+      //  Значение - Произвольный
+      // Возвращаемое значение:
+      //  Произвольный
+      Функция JSONВЗначение(Значение) Экспорт
+        Возврат Значение;
+      КонецФункции
+      """, context);
+    var methodSymbol = documentContext.getSymbolTree().getMethodSymbol("JSONВЗначение").orElseThrow();
+
+    // when
+    var content = markupContentBuilder.getContent(referenceTo(documentContext, methodSymbol)).getValue();
+
+    // then: Произвольный и выведенный TypeRef.ANY схлопываются в один тип.
+    assertThat(content)
+      .contains("Произвольный")
+      .doesNotContain("Выведено по коду")
+      .doesNotContain("Any");
+  }
+
+  @Test
+  void testUndescribedInferredAnyRendersLocalizedDisplayName() {
+    // given: функция без описания и функция с описанием другого типа возвращают TypeRef.ANY.
+    var documentContext = TestUtils.getDocumentContext("""
+      // Параметры:
+      //  Значение - Произвольный
+      Функция БезОписания(Значение) Экспорт
+        Возврат Значение;
+      КонецФункции
+
+      // Параметры:
+      //  Флаг - Булево
+      //  Значение - Произвольный
+      // Возвращаемое значение:
+      //  Строка
+      Функция СРасхождением(Флаг, Значение) Экспорт
+        Если Флаг Тогда
+          Возврат "ок";
+        КонецЕсли;
+        Возврат Значение;
+      КонецФункции
+      """, context);
+    var withoutDesc = documentContext.getSymbolTree().getMethodSymbol("БезОписания").orElseThrow();
+    var withDivergence = documentContext.getSymbolTree().getMethodSymbol("СРасхождением").orElseThrow();
+
+    // when
+    var contentWithoutDesc = markupContentBuilder.getContent(referenceTo(documentContext, withoutDesc)).getValue();
+    var contentWithDivergence = markupContentBuilder.getContent(referenceTo(documentContext, withDivergence)).getValue();
+
+    // then: отображается локализованное «Произвольный», а не внутреннее «Any».
+    assertThat(contentWithoutDesc)
+      .contains("**Возвращаемое значение:**\n\nПроизвольный")
+      .doesNotContain("Any");
+    assertThat(contentWithDivergence)
+      .contains("**Выведено по коду:** Произвольный")
+      .doesNotContain("Any");
+  }
+
+  @Test
+  void testOptionalParameterWithUnionTypePlacesQuestionMarkAtParameterName() {
+    // given: необязательный параметр с составным типом.
+    var documentContext = TestUtils.getDocumentContext("""
+      // Параметры:
+      //  Пользователь - Неопределено, СправочникСсылка.Справочник1, Булево - пользователь
+      //  ПроверятьПрава - Булево - признак
+      Функция ЭтоПолноправныйПользователь(Пользователь = Неопределено, ПроверятьПрава = Ложь) Экспорт
+        Возврат Истина;
+      КонецФункции
+      """, context);
+    var methodSymbol = documentContext.getSymbolTree()
+      .getMethodSymbol("ЭтоПолноправныйПользователь").orElseThrow();
+
+    // when
+    var content = markupContentBuilder.getContent(referenceTo(documentContext, methodSymbol)).getValue();
+
+    // then: «?» стоит сразу после имени параметра, а не после последнего типа.
+    assertThat(content).contains(
+      "Пользователь?: Неопределено | СправочникСсылка.Справочник1 | Булево = Неопределено, "
+        + "ПроверятьПрава?: Булево = Ложь");
   }
 
   private static Reference referenceTo(DocumentContext documentContext, SourceDefinedSymbol symbol) {

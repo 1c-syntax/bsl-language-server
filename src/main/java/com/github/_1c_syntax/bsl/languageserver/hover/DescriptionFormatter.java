@@ -23,12 +23,14 @@ package com.github._1c_syntax.bsl.languageserver.hover;
 
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
+import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.AnnotationSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ModuleSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ParameterDefinition;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex;
+import com.github._1c_syntax.bsl.languageserver.types.registry.TypeRegistry;
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
 import com.github._1c_syntax.bsl.parser.description.HyperlinkTypeDescription;
@@ -39,6 +41,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -67,6 +70,7 @@ public class DescriptionFormatter {
   private final Resources resources;
   private final OScriptLibraryIndex oScriptLibraryIndex;
   private final LanguageServerConfiguration configuration;
+  private final TypeRegistry typeRegistry;
 
   public void addSectionIfNotEmpty(StringJoiner markupBuilder, String newContent) {
     if (!newContent.isEmpty()) {
@@ -151,10 +155,11 @@ public class DescriptionFormatter {
    * @return размеченная секция; пустая строка, если типов нет.
    */
   public String getInferredReturnedValueSection(TypeSet returnTypes) {
-    if (returnTypes.isEmpty()) {
+    var names = typeNames(returnTypes);
+    if (names.isEmpty()) {
       return "";
     }
-    return "**" + getResourceString(RETURNED_VALUE_KEY) + ":**\n\n" + typeNames(returnTypes);
+    return "**" + getResourceString(RETURNED_VALUE_KEY) + ":**\n\n" + names;
   }
 
   /**
@@ -168,7 +173,11 @@ public class DescriptionFormatter {
    * @return размеченная приписка; пустая строка, если описание ничего не упускает.
    */
   public String getInferredReturnedValueNote(MethodSymbol methodSymbol, TypeSet returnTypes) {
-    var describedNames = methodSymbol.getDescription()
+    var describedNames = new HashSet<String>();
+    var describedRefs = new HashSet<TypeRef>();
+    var owner = methodSymbol.getOwner();
+    var isBsl = owner != null && owner.getFileType() == FileType.BSL;
+    methodSymbol.getDescription()
       .map(MethodDescription::getReturnedValue)
       .orElseGet(List::of)
       .stream()
@@ -177,9 +186,21 @@ public class DescriptionFormatter {
       .flatMap(type -> Stream.of(type.name().split(",")))
       .map(DescriptionFormatter::headName)
       .filter(name -> !name.isEmpty())
-      .collect(Collectors.toSet());
-    var undescribed = returnTypes.refs().stream()
-      .map(TypeRef::qualifiedName)
+      .forEach(head -> {
+        describedNames.add(head);
+        describedRefs.addAll(typeRegistry.resolveSet(head).refs());
+        if (isBsl) {
+          typeRegistry.resolveDocumentedHomonyms(head)
+            .ifPresent(homonyms -> describedRefs.addAll(homonyms.refs()));
+        }
+      });
+
+    var lang = configuration.getLanguage();
+    var undescribed = returnTypes.without(TypeRef.UNKNOWN).refs().stream()
+      .filter(ref -> !describedRefs.contains(ref))
+      .filter(ref -> !describedNames.contains(ref.qualifiedName().toLowerCase(Locale.ROOT)))
+      .map(ref -> typeRegistry.displayName(ref, lang))
+      .filter(name -> !name.isEmpty())
       .filter(name -> !describedNames.contains(name.toLowerCase(Locale.ROOT)))
       .distinct()
       .collect(Collectors.joining(", "));
@@ -206,14 +227,16 @@ public class DescriptionFormatter {
   }
 
   /**
-   * Перечень имён типов через запятую.
+   * Перечень локализованных имён типов через запятую.
    *
    * @param types типы.
    * @return имена типов.
    */
-  private static String typeNames(TypeSet types) {
-    return types.refs().stream()
-      .map(TypeRef::qualifiedName)
+  private String typeNames(TypeSet types) {
+    var lang = configuration.getLanguage();
+    return types.without(TypeRef.UNKNOWN).refs().stream()
+      .map(ref -> typeRegistry.displayName(ref, lang))
+      .filter(name -> !name.isEmpty())
       .distinct()
       .collect(Collectors.joining(", "));
   }
@@ -345,6 +368,10 @@ public class DescriptionFormatter {
         parameter.append(getResourceString(VAL_KEY)).append(" ");
       }
       parameter.append(parameterName);
+      if (parameterDefinition.isOptional()) {
+        // Необязательный параметр помечаем «?» сразу после имени (Имя?: Тип1 | Тип2 = Значение).
+        parameter.append('?');
+      }
 
       var parameterTypes = parameterDefinition.getDescription()
         .map(ParameterDescription::types)
@@ -356,9 +383,6 @@ public class DescriptionFormatter {
       }
 
       if (parameterDefinition.isOptional()) {
-        // Необязательный параметр помечаем «?»: знак приклеивается к типу
-        // (Имя: Тип?), а при отсутствии типа — к имени (Имя?).
-        parameter.append('?');
         parameter.append(" = ");
         parameter.append(parameterDefinition.getDefaultValue().value());
       }
