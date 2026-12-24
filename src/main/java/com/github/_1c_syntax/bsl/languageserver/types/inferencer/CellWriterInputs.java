@@ -222,13 +222,19 @@ record CellWriterInputs(FlowVariables variables, List<VariableSymbol> readCells)
     for (var vertex : layout.orderedVertices()) {
       switch (vertex) {
         case ForLoopVertex loop -> result.addAll(loop.getLoopHeader().expression());
-        case ForeachLoopVertex loop -> result.add(loop.getLoopHeader().expression());
-        case WhileLoopVertex loop -> result.add(loop.getExpression());
+        case ForeachLoopVertex loop -> addIfPresent(result, loop.getLoopHeader().expression());
+        case WhileLoopVertex loop -> addIfPresent(result, loop.getExpression());
         default -> {
           // Входы остальных вершин учитываются по присваиваниям, мутациям и условиям.
         }
       }
     }
     return result;
+  }
+
+  private static void addIfPresent(List<ParserRuleContext> target, @Nullable ParserRuleContext node) {
+    if (node != null) {
+      target.add(node);
+    }
   }
 }

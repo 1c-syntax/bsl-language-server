@@ -34,6 +34,8 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.utils.Lazy;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.tree.ErrorNode;
+import org.antlr.v4.runtime.tree.TerminalNode;
 import org.eclipse.lsp4j.Position;
 import org.jspecify.annotations.Nullable;
 
@@ -166,14 +168,12 @@ final class FlowLayout {
             addSlot(slots, byStatement, statement, statement.getStop(), vertex);
           }
         }
-        case ForeachLoopVertex loop -> {
-          // Связывание «Для Каждого Х Из Коллекция» — тоже присваивание, но отдельным
-          // оператором в граф оно не попадает. Берём заголовок цикла, ограничивая его
-          // выражением коллекции: тело лежит дальше и должно остаться за отдельными
-          // операторами, иначе участки текста перестанут быть непересекающимися.
-          var header = loop.getLoopHeader();
-          addSlot(slots, byStatement, header, header.expression().getStop(), vertex);
-        }
+        // Связывание «Для Каждого Х Из Коллекция» — тоже присваивание, но отдельным
+        // оператором в граф оно не попадает. Берём заголовок цикла, ограничивая его
+        // выражением коллекции: тело лежит дальше и должно остаться за отдельными
+        // операторами, иначе участки текста перестанут быть непересекающимися.
+        case ForeachLoopVertex loop ->
+          addSlot(slots, byStatement, loop.getLoopHeader(), forEachLoopHeaderStop(loop.getLoopHeader()), vertex);
         // «Для Сч = 1 По Граница» — присваивание счётчика, тоже без отдельного оператора.
         case ForLoopVertex loop ->
           addSlot(slots, byStatement, loop.getLoopHeader(), forLoopHeaderStop(loop.getLoopHeader()), vertex);
@@ -182,10 +182,10 @@ final class FlowLayout {
         // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
         // условием (сужение применяется к рёбрам ветвления, то есть дальше).
         case ConditionalVertex conditional ->
-          addSlot(slots, byStatement, conditional.getExpression(), conditional.getExpression().getStop(), vertex);
+          addConditionSlot(slots, byStatement, conditional.getExpression(), vertex);
         // Условие «Пока …» — то же самое.
         case WhileLoopVertex loop ->
-          addSlot(slots, byStatement, loop.getExpression(), loop.getExpression().getStop(), vertex);
+          addConditionSlot(slots, byStatement, loop.getExpression(), vertex);
         case null, default -> {
           // прочие вершины операторов не содержат
         }
@@ -235,6 +235,40 @@ final class FlowLayout {
       indexes.get(graph.getEntryPoint()), indexes.getOrDefault(graph.getExitPoint(), -1));
   }
   /**
+   * Конец заголовка цикла обхода: выражение коллекции, дальше начинается тело.
+   * На недописанном заголовке выражения может не быть — тогда берётся последний
+   * реальный токен заголовка до тела, чтобы слот не перекрыл операторы тела.
+   *
+   * @param header заголовок цикла обхода.
+   * @return последний токен заголовка.
+   */
+  private static @Nullable Token forEachLoopHeaderStop(BSLParser.ForEachStatementContext header) {
+    var collection = header.expression();
+    if (collection != null && collection.getStop() != null) {
+      return collection.getStop();
+    }
+    for (var node : new TerminalNode[]{
+      header.DO_KEYWORD(), header.IN_KEYWORD(), header.IDENTIFIER(), header.EACH_KEYWORD()
+    }) {
+      if (node != null && !(node instanceof ErrorNode)) {
+        return node.getSymbol();
+      }
+    }
+    return header.codeBlock() == null ? header.getStop() : header.getStart();
+  }
+
+  private static void addConditionSlot(
+    List<Slot> slots,
+    Map<ParserRuleContext, Slot> byStatement,
+    BSLParser.@Nullable ExpressionContext expression,
+    CfgVertex vertex
+  ) {
+    if (expression != null) {
+      addSlot(slots, byStatement, expression, expression.getStop(), vertex);
+    }
+  }
+
+  /**
    * Конец заголовка счётного цикла: выражение верхней границы, дальше начинается тело.
    * Без «Каждого» разбор относит заголовок к счётному циклу и без границ (= … По …) —
    * тогда концом служит сам заголовок.
@@ -264,7 +298,7 @@ final class FlowLayout {
     CfgVertex vertex
   ) {
     var start = statement.getStart();
-    var stop = Objects.requireNonNullElse(stopToken, start);
+    var stop = stopToken != null && !isBefore(stopToken, start) ? stopToken : start;
     var slot = new Slot(
       statement,
       start.getLine() - 1,
@@ -275,6 +309,12 @@ final class FlowLayout {
     );
     slots.add(slot);
     byStatement.put(statement, slot);
+  }
+
+  private static boolean isBefore(Token candidate, Token reference) {
+    return candidate.getLine() < reference.getLine()
+      || (candidate.getLine() == reference.getLine()
+        && candidate.getCharPositionInLine() < reference.getCharPositionInLine());
   }
 
   /** Один незавершённый шаг обхода; стек Java при обходе длинных графов не растёт. */
@@ -339,10 +379,8 @@ final class FlowLayout {
     }
     // Условие типов не меняет, но окружение перед ним запоминается — оттуда отвечают на
     // запрос про переменную, стоящую в самом условии.
-    if (vertex instanceof ConditionalVertex conditional) {
-      return List.of(conditional.getExpression());
-    }
-    return vertex instanceof WhileLoopVertex loop ? List.of(loop.getExpression()) : List.of();
+    var condition = FlowConditionNarrowing.conditionOf(vertex);
+    return condition == null ? List.of() : List.of(condition);
   }
 
   /** Вершина, которой принадлежит оператор; {@code null}, если оператора в графе нет. */
