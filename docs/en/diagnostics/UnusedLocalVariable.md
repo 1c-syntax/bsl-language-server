@@ -14,9 +14,9 @@ In form, object and record set modules, the rule checks variables local to proce
 * An explicit local declaration (`Var`) can shadow an attribute. Reading `Form.Name` or `Row.Name` does not read a separate local variable named `Name`.
 * A numeric loop reads its counter, including a variable declared or assigned before the loop. The rule checks whether a `For Each` item is read within the method.
 
-Resolving an unqualified assignment in a method with context requires the owner's metadata from a Designer export or EDT project and the selected platform's syntax helper. Forms also require their content definition. With incomplete inputs, the rule checks cases with definite local scope, such as explicit declarations and assignments in form methods without context. The type of the assigned value can be unknown.
+Resolving an unqualified assignment in a method with context requires the owner's metadata from a Designer export or EDT project and the selected platform's syntax helper. Forms also require their content definition. When this context is unavailable, the rule checks cases with definite local scope, such as explicit declarations and assignments in form methods without context. The type of the assigned value can be unknown.
 
-In a partial export, the rule checks the metadata collection directory and the module's location. Standalone BSL files outside an export use the existing checks for unknown module types.
+In a partial export, the rule checks the metadata collection directory and the module's location. If the owner metadata loads but the file for an applicable common attribute is missing, assigning to that attribute may trigger a finding. Standalone BSL files outside an export use the existing checks for unknown module types.
 
 ## Example
 
