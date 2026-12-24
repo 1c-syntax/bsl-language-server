@@ -23,7 +23,6 @@ package com.github._1c_syntax.bsl.languageserver.hover;
 
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
-import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.AnnotationSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ModuleSymbol;
@@ -155,11 +154,10 @@ public class DescriptionFormatter {
    * @return размеченная секция; пустая строка, если типов нет.
    */
   public String getInferredReturnedValueSection(TypeSet returnTypes) {
-    var names = typeNames(returnTypes);
-    if (names.isEmpty()) {
+    if (returnTypes.isEmpty()) {
       return "";
     }
-    return "**" + getResourceString(RETURNED_VALUE_KEY) + ":**\n\n" + names;
+    return "**" + getResourceString(RETURNED_VALUE_KEY) + ":**\n\n" + typeNames(returnTypes);
   }
 
   /**
@@ -175,8 +173,6 @@ public class DescriptionFormatter {
   public String getInferredReturnedValueNote(MethodSymbol methodSymbol, TypeSet returnTypes) {
     var describedNames = new HashSet<String>();
     var describedRefs = new HashSet<TypeRef>();
-    var owner = methodSymbol.getOwner();
-    var isBsl = owner != null && owner.getFileType() == FileType.BSL;
     methodSymbol.getDescription()
       .map(MethodDescription::getReturnedValue)
       .orElseGet(List::of)
@@ -190,18 +186,15 @@ public class DescriptionFormatter {
       .forEach((String head) -> {
         describedNames.add(head);
         describedRefs.addAll(typeRegistry.resolveSet(head).refs());
-        if (isBsl) {
-          typeRegistry.resolveDocumentedHomonyms(head)
-            .ifPresent(homonyms -> describedRefs.addAll(homonyms.refs()));
-        }
+        typeRegistry.resolveDocumentedHomonyms(head)
+          .ifPresent(homonyms -> describedRefs.addAll(homonyms.refs()));
       });
 
     var lang = configuration.getLanguage();
-    var undescribed = returnTypes.without(TypeRef.UNKNOWN).refs().stream()
+    var undescribed = returnTypes.refs().stream()
       .filter(ref -> !describedRefs.contains(ref))
       .filter(ref -> !describedNames.contains(ref.qualifiedName().toLowerCase(Locale.ROOT)))
       .map(ref -> typeRegistry.displayName(ref, lang))
-      .filter(name -> !name.isEmpty())
       .filter(name -> !describedNames.contains(name.toLowerCase(Locale.ROOT)))
       .distinct()
       .collect(Collectors.joining(", "));
@@ -235,9 +228,8 @@ public class DescriptionFormatter {
    */
   private String typeNames(TypeSet types) {
     var lang = configuration.getLanguage();
-    return types.without(TypeRef.UNKNOWN).refs().stream()
+    return types.refs().stream()
       .map(ref -> typeRegistry.displayName(ref, lang))
-      .filter(name -> !name.isEmpty())
       .distinct()
       .collect(Collectors.joining(", "));
   }
