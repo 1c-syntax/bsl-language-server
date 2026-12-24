@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798024802206,
+  "lastUpdate": 1798107184687,
   "repoUrl": "https://github.com/1c-syntax/bsl-language-server",
   "entries": {
     "BSL LS perfomance measurement (SSL 3.1)": [
@@ -48763,6 +48763,37 @@ window.BENCHMARK_DATA = {
             "unit": "sec",
             "range": "stddev: 3.1979537892293672",
             "extra": "mean: 91.34168990453084 sec\nrounds: 3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nixel2007@gmail.com",
+            "name": "Nikita Fedkin",
+            "username": "nixel2007"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1266f1ecdb64183e005170a2cdb777ec29df7fd0",
+          "message": "Merge pull request #5114 from 1c-syntax/fix/hover-any-and-optional-param\n\nfix(hover): схлопывать Произвольный с выведенным Any и ставить «?» у имени необязательного параметра",
+          "timestamp": "2026-12-24T10:57:57+01:00",
+          "tree_id": "87defc3a8886d1688d7b8556d855e98930cc5cf5",
+          "url": "https://github.com/1c-syntax/bsl-language-server/commit/1266f1ecdb64183e005170a2cdb777ec29df7fd0"
+        },
+        "date": 1798107180999,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": ".github/scripts/benchmark.py::test_analyze_ssl31",
+            "value": 96.33401775360107,
+            "unit": "sec",
+            "range": "stddev: 1.876882889425452",
+            "extra": "mean: 96.33401775360107 sec\nrounds: 3"
           }
         ]
       }
