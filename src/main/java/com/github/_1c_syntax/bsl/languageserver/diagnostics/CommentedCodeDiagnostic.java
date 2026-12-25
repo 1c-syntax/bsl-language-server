@@ -84,7 +84,7 @@ public class CommentedCodeDiagnostic extends AbstractDiagnostic implements Quick
 
   @Override
   public void configure(Map<String, Object> configuration) {
-    threshold = ((Number) configuration.getOrDefault("threshold", threshold)).floatValue();
+    DiagnosticHelper.configureDiagnostic(this, configuration, "threshold");
     codeRecognizer = new CodeRecognizer(threshold, new BSLFootprint());
 
     var excludePrefixesString = (String) configuration.getOrDefault("exclusionPrefixes", "");

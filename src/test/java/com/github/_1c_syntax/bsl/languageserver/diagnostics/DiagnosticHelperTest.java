@@ -50,11 +50,14 @@ class DiagnosticHelperTest {
     var commentedCode = createDiagnostic(new CommentedCodeDiagnostic());
     var multilingual = createDiagnostic(new MultilingualStringHasAllDeclaredLanguagesDiagnostic());
 
-    // when
+    // when: null and empty configs are safe no-ops
+    DiagnosticHelper.configureDiagnostic(lineLength, null);
+    DiagnosticHelper.configureDiagnostic(lineLength, Map.of());
+
     DiagnosticHelper.configureDiagnostic(lineLength, Map.of(
       "maxLineLength", "140",
       "checkMethodDescription", "false",
-      "excludeTrailingComments", true
+      "excludeTrailingComments", "true"
     ));
     DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", 0.75d));
     DiagnosticHelper.configureDiagnostic(multilingual, Map.of("declaredLanguages", "ru,en"));
@@ -66,11 +69,22 @@ class DiagnosticHelperTest {
     assertThat(ReflectionTestUtils.getField(commentedCode, "threshold")).isEqualTo(0.75f);
     assertThat(ReflectionTestUtils.getField(multilingual, "declaredLanguages")).isEqualTo("ru,en");
 
-    // stringified float and exact integer
+    // exact float, stringified float, exact boolean, and filtered overload
+    DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", 0.8f));
+    assertThat(ReflectionTestUtils.getField(commentedCode, "threshold")).isEqualTo(0.8f);
+
     DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", " 0.5 "));
-    DiagnosticHelper.configureDiagnostic(lineLength, Map.of("maxLineLength", 160), "maxLineLength");
+    DiagnosticHelper.configureDiagnostic(
+      lineLength,
+      Map.of("maxLineLength", 160, "excludeTrailingComments", false),
+      "maxLineLength", "missingParameter"
+    );
     assertThat(ReflectionTestUtils.getField(commentedCode, "threshold")).isEqualTo(0.5f);
     assertThat(ReflectionTestUtils.getField(lineLength, "maxLineLength")).isEqualTo(160);
+    assertThat(ReflectionTestUtils.getField(lineLength, "excludeTrailingComments")).isEqualTo(true);
+
+    DiagnosticHelper.configureDiagnostic(lineLength, Map.of("excludeTrailingComments", false));
+    assertThat(ReflectionTestUtils.getField(lineLength, "excludeTrailingComments")).isEqualTo(false);
   }
 
   @Test
@@ -87,16 +101,21 @@ class DiagnosticHelperTest {
 
     try {
       Map<String, Object> invalidLineLengthConfig = new HashMap<>();
-      invalidLineLengthConfig.put("maxLineLength", "abc");
+      invalidLineLengthConfig.put("maxLineLength", "secret-invalid-int");
       invalidLineLengthConfig.put("checkMethodDescription", "yes");
       invalidLineLengthConfig.put("excludeTrailingComments", null);
 
       // when
       DiagnosticHelper.configureDiagnostic(lineLength, invalidLineLengthConfig);
-      DiagnosticHelper.configureDiagnostic(lineLength, Map.of("maxLineLength", 140.5d));
+      DiagnosticHelper.configureDiagnostic(lineLength, Map.of(
+        "maxLineLength", 140.5d,
+        "checkMethodDescription", 123
+      ));
+      DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", Float.NaN));
       DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", Double.NaN));
       DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", Double.POSITIVE_INFINITY));
       DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", "not-a-float"));
+      DiagnosticHelper.configureDiagnostic(commentedCode, Map.of("threshold", List.of(0.5f)));
       DiagnosticHelper.configureDiagnostic(multilingual, Map.of("declaredLanguages", List.of("ru", "en")));
 
       // then
@@ -108,7 +127,8 @@ class DiagnosticHelperTest {
 
       assertThat(appender.list)
         .anyMatch(event -> event.getLevel() == Level.WARN)
-        .noneMatch(event -> event.getLevel() == Level.ERROR);
+        .noneMatch(event -> event.getLevel() == Level.ERROR)
+        .noneMatch(event -> event.getFormattedMessage().contains("secret-invalid-int"));
     } finally {
       logger.detachAppender(appender);
     }

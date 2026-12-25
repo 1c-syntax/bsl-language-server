@@ -38,10 +38,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class DiagnosticBeanPostProcessorTest {
 
@@ -53,7 +57,7 @@ class DiagnosticBeanPostProcessorTest {
     var configuration = new LanguageServerConfiguration();
     configuration.getDiagnosticsOptions().setParameters(Map.of(
       "BadWords", Either.forRight(Map.of("badWords", "[unclosed")),
-      "CommentedCode", Either.forRight(Map.of("threshold", "invalid"))
+      "CommentedCode", Either.forRight(Map.of("exclusionPrefixes", 123))
     ));
     var processor = new DiagnosticBeanPostProcessor(configuration, mock(DiagnosticInfos.class));
 
@@ -112,17 +116,58 @@ class DiagnosticBeanPostProcessorTest {
   }
 
   @Test
-  void validConfigurationIsApplied() {
+  void commentedCodeAcceptsStringThresholdAndPreservesPrefixesOnInvalidThreshold() {
+    // given
+    var configuration = new LanguageServerConfiguration();
+    configuration.getDiagnosticsOptions().setParameters(Map.of(
+      "CommentedCode", Either.forRight(Map.of("threshold", " 0.5 ", "exclusionPrefixes", "TODO"))
+    ));
+    var processor = new DiagnosticBeanPostProcessor(configuration, mock(DiagnosticInfos.class));
+    var commentedCode = createDiagnostic(new CommentedCodeDiagnostic(), configuration);
+
+    // when
+    processor.postProcessAfterInitialization(commentedCode, "commentedCodeDiagnostic");
+
+    // then
+    assertThat(ReflectionTestUtils.getField(commentedCode, "threshold")).isEqualTo(0.5f);
+    assertThat(ReflectionTestUtils.getField(commentedCode, "exclusionPrefixes")).isEqualTo(Set.of("TODO"));
+
+    // invalid threshold keeps default threshold while still applying valid exclusionPrefixes
+    configuration.getDiagnosticsOptions().setParameters(Map.of(
+      "CommentedCode", Either.forRight(Map.of("threshold", "invalid", "exclusionPrefixes", "FIXME"))
+    ));
+    var secondInstance = createDiagnostic(new CommentedCodeDiagnostic(), configuration);
+    processor.postProcessAfterInitialization(secondInstance, "commentedCodeDiagnostic");
+
+    assertThat(ReflectionTestUtils.getField(secondInstance, "threshold")).isEqualTo(0.9f);
+    assertThat(ReflectionTestUtils.getField(secondInstance, "exclusionPrefixes")).isEqualTo(Set.of("FIXME"));
+  }
+
+  @Test
+  void resetFailureIsSwallowedAndNonDiagnosticBeansPassThrough() {
     // given
     var configuration = new LanguageServerConfiguration();
     configuration.getDiagnosticsOptions().setParameters(Map.of(
       "LineLength", Either.forRight(Map.of("maxLineLength", 150))
     ));
-    var processor = new DiagnosticBeanPostProcessor(configuration, mock(DiagnosticInfos.class));
-    var lineLength = createDiagnostic(new LineLengthDiagnostic(), configuration);
+    var infos = mock(DiagnosticInfos.class);
+    var lineLengthInfo = new DiagnosticInfo(LineLengthDiagnostic.class, configuration, stringInterner);
+    when(infos.getByClass()).thenReturn(Map.of(LineLengthDiagnostic.class, lineLengthInfo));
+    var processor = new DiagnosticBeanPostProcessor(configuration, infos);
+
+    var nonDiagnostic = new Object();
+    var lineLength = new LineLengthDiagnostic();
+    var alwaysFailing = mock(BSLDiagnostic.class);
+    when(alwaysFailing.getInfo()).thenReturn(lineLengthInfo);
+    doThrow(new IllegalStateException("broken")).when(alwaysFailing).configure(anyMap());
 
     // when
+    assertThat(processor.postProcessBeforeInitialization(nonDiagnostic, "obj")).isSameAs(nonDiagnostic);
+    assertThat(processor.postProcessAfterInitialization(nonDiagnostic, "obj")).isSameAs(nonDiagnostic);
+
+    processor.postProcessBeforeInitialization(lineLength, "lineLengthDiagnostic");
     processor.postProcessAfterInitialization(lineLength, "lineLengthDiagnostic");
+    processor.postProcessAfterInitialization(alwaysFailing, "alwaysFailing");
 
     // then
     assertThat(ReflectionTestUtils.getField(lineLength, "maxLineLength")).isEqualTo(150);

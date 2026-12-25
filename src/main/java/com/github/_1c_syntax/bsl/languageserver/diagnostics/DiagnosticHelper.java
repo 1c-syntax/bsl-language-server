@@ -119,18 +119,41 @@ public final class DiagnosticHelper {
    * @param diagnostic    Диагностика для настройки
    * @param configuration Карта конфигурации с параметрами
    */
+  @SuppressWarnings("java:S3011")
   public static void configureDiagnostic(BSLDiagnostic diagnostic, @Nullable Map<String, Object> configuration) {
     if (configuration == null || configuration.isEmpty()) {
       return;
     }
 
     diagnostic.getInfo().getParameters().stream()
-      .filter(parameterInfo -> configuration.containsKey(parameterInfo.getName())
-        && SUPPORTED_PARAMETER_TYPES.contains(parameterInfo.getType()))
-      .forEach(parameterInfo -> applyParameter(diagnostic, parameterInfo, configuration.get(parameterInfo.getName())));
+      .filter(diagnosticParameterInfo -> configuration.containsKey(diagnosticParameterInfo.getName())
+        && SUPPORTED_PARAMETER_TYPES.contains(diagnosticParameterInfo.getType()))
+      .forEach((DiagnosticParameterInfo diagnosticParameterInfo) -> {
+        var convertedValue = resolveParameterValue(
+          diagnostic,
+          diagnosticParameterInfo,
+          configuration.get(diagnosticParameterInfo.getName())
+        );
+        if (convertedValue == null) {
+          return;
+        }
+        try {
+          var field = getParameterField(diagnostic.getClass(), diagnosticParameterInfo.getName());
+          if (field.trySetAccessible()) {
+            field.set(diagnostic, convertedValue);
+          }
+        } catch (NoSuchFieldException | IllegalAccessException | IllegalArgumentException e) {
+          LOGGER.warn(
+            "Can't set parameter '{}' of diagnostic '{}'",
+            diagnosticParameterInfo.getName(),
+            diagnostic.getInfo().getCode().getStringValue(),
+            e
+          );
+        }
+      });
   }
 
-  private static void applyParameter(
+  private static @Nullable Object resolveParameterValue(
     BSLDiagnostic diagnostic,
     DiagnosticParameterInfo parameterInfo,
     @Nullable Object rawValue
@@ -138,40 +161,17 @@ public final class DiagnosticHelper {
     var convertedValue = convertParameterValue(parameterInfo.getType(), rawValue);
     if (convertedValue == null) {
       LOGGER.warn(
-        "Ignoring invalid value '{}' for parameter '{}' of diagnostic '{}' (expected {})",
-        rawValue,
+        "Ignoring invalid value of type '{}' for parameter '{}' of diagnostic '{}' (expected {})",
+        rawValue == null ? "null" : rawValue.getClass().getSimpleName(),
         parameterInfo.getName(),
         diagnostic.getInfo().getCode().getStringValue(),
         parameterInfo.getType().getSimpleName()
       );
-      return;
     }
-
-    var field = findField(diagnostic.getClass(), parameterInfo.getName());
-    if (field == null) {
-      LOGGER.warn(
-        "Can't find field '{}' in diagnostic '{}'",
-        parameterInfo.getName(),
-        diagnostic.getClass().getSimpleName()
-      );
-      return;
-    }
-
-    if (field.trySetAccessible()) {
-      try {
-        field.set(diagnostic, convertedValue);
-      } catch (IllegalAccessException | IllegalArgumentException e) {
-        LOGGER.warn(
-          "Can't set parameter '{}' of diagnostic '{}'",
-          parameterInfo.getName(),
-          diagnostic.getInfo().getCode().getStringValue(),
-          e
-        );
-      }
-    }
+    return convertedValue;
   }
 
-  private static @Nullable Field findField(Class<?> clazz, String name) {
+  private static Field getParameterField(Class<?> clazz, String name) throws NoSuchFieldException {
     for (Class<?> current = clazz; current != null && current != Object.class; current = current.getSuperclass()) {
       try {
         return current.getDeclaredField(name);
@@ -179,26 +179,24 @@ public final class DiagnosticHelper {
         LOGGER.trace("Field '{}' not declared on {}", name, current.getSimpleName(), e);
       }
     }
-    return null;
+    throw new NoSuchFieldException(name);
   }
 
   private static @Nullable Object convertParameterValue(Class<?> expectedType, @Nullable Object rawValue) {
     if (rawValue == null) {
       return null;
     }
+    Object result = null;
     if (expectedType == Integer.class) {
-      return toInteger(rawValue);
+      result = toInteger(rawValue);
+    } else if (expectedType == Float.class) {
+      result = toFloat(rawValue);
+    } else if (expectedType == Boolean.class) {
+      result = toBoolean(rawValue);
+    } else if (expectedType == String.class && rawValue instanceof String text) {
+      result = text;
     }
-    if (expectedType == Float.class) {
-      return toFloat(rawValue);
-    }
-    if (expectedType == Boolean.class) {
-      return toBoolean(rawValue);
-    }
-    if (expectedType == String.class) {
-      return rawValue instanceof String text ? text : null;
-    }
-    return null;
+    return result;
   }
 
   private static @Nullable Integer toInteger(Object rawValue) {
@@ -209,45 +207,39 @@ public final class DiagnosticHelper {
       try {
         return Integer.valueOf(text.trim());
       } catch (NumberFormatException e) {
-        LOGGER.trace("Cannot parse integer parameter value '{}'", text, e);
+        LOGGER.trace("Cannot parse integer parameter value", e);
       }
     }
     return null;
   }
 
   private static @Nullable Float toFloat(Object rawValue) {
-    if (rawValue instanceof Float value) {
-      return Float.isFinite(value) ? value : null;
-    }
+    Float candidate = null;
     if (rawValue instanceof Number number) {
-      var value = number.floatValue();
-      return Float.isFinite(value) ? value : null;
-    }
-    if (rawValue instanceof String text) {
+      candidate = number.floatValue();
+    } else if (rawValue instanceof String text) {
       try {
-        var value = Float.parseFloat(text.trim());
-        return Float.isFinite(value) ? value : null;
+        candidate = Float.parseFloat(text.trim());
       } catch (NumberFormatException e) {
-        LOGGER.trace("Cannot parse float parameter value '{}'", text, e);
+        LOGGER.trace("Cannot parse float parameter value", e);
       }
     }
-    return null;
+    return candidate != null && Float.isFinite(candidate) ? candidate : null;
   }
 
   private static @Nullable Boolean toBoolean(Object rawValue) {
+    Boolean result = null;
     if (rawValue instanceof Boolean value) {
-      return value;
-    }
-    if (rawValue instanceof String text) {
+      result = value;
+    } else if (rawValue instanceof String text) {
       var trimmed = text.trim();
       if ("true".equalsIgnoreCase(trimmed)) {
-        return Boolean.TRUE;
-      }
-      if ("false".equalsIgnoreCase(trimmed)) {
-        return Boolean.FALSE;
+        result = Boolean.TRUE;
+      } else if ("false".equalsIgnoreCase(trimmed)) {
+        result = Boolean.FALSE;
       }
     }
-    return null;
+    return result;
   }
 
   /**
