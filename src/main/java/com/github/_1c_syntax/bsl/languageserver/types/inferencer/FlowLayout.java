@@ -160,7 +160,7 @@ final class FlowLayout {
    */
   static FlowLayout of(ControlFlowGraph graph, BSLParser.CodeBlockContext body) {
     var slots = new ArrayList<Slot>();
-    Map<ParserRuleContext, Slot> byStatement = new IdentityHashMap<>();
+    var byStatement = new IdentityHashMap<ParserRuleContext, Slot>();
     for (var vertex : graph.vertexSet()) {
       switch (vertex) {
         case BasicBlockVertex block -> {
@@ -244,7 +244,7 @@ final class FlowLayout {
    */
   private static @Nullable Token forEachLoopHeaderStop(BSLParser.ForEachStatementContext header) {
     var collection = header.expression();
-    if (collection != null && collection.getStop() != null) {
+    if (collection != null) {
       return collection.getStop();
     }
     for (var node : new TerminalNode[]{
@@ -259,7 +259,7 @@ final class FlowLayout {
 
   private static void addConditionSlot(
     List<Slot> slots,
-    Map<ParserRuleContext, Slot> byStatement,
+    IdentityHashMap<ParserRuleContext, Slot> byStatement,
     BSLParser.@Nullable ExpressionContext expression,
     CfgVertex vertex
   ) {
@@ -292,7 +292,7 @@ final class FlowLayout {
    */
   private static void addSlot(
     List<Slot> slots,
-    Map<ParserRuleContext, Slot> byStatement,
+    IdentityHashMap<ParserRuleContext, Slot> byStatement,
     ParserRuleContext statement,
     @Nullable Token stopToken,
     CfgVertex vertex

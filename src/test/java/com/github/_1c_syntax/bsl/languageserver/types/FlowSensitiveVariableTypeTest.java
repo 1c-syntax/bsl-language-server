@@ -295,8 +295,8 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
 
   @Test
   void incompleteForEachLoopWithoutInDoesNotBreakFlowOrModuleCells() {
-    // given: недописанный «Для Каждого Причина;» без «Из» и выражения коллекции (expression() == null),
-    // плюс модульная переменная для прохода через CellWriterInputs.controlReads.
+    // given: недописанные «Для Каждого Причина;» и «Для Каждого;» без «Из» и выражения коллекции
+    // (expression() == null), плюс модульная переменная для прохода через CellWriterInputs.controlReads.
     var documentContext = TestUtils.getDocumentContext("""
       Перем Модульная;
 
@@ -307,6 +307,7 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
       \tДоЦикла = Значение;
       \tДля Каждого Причина;
       \tПослеЦикла = Значение;
+      \tДля Каждого;
       КонецПроцедуры
 
       Процедура ЧтениеМодульной()
@@ -315,8 +316,8 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
       """);
 
     assertThat(Trees.findAllRuleNodes(documentContext.getAst(), BSLParser.RULE_forEachStatement))
-      .singleElement()
-      .satisfies(loop -> assertThat(((BSLParser.ForEachStatementContext) loop).expression()).isNull());
+      .hasSize(2)
+      .allSatisfy(loop -> assertThat(((BSLParser.ForEachStatementContext) loop).expression()).isNull());
 
     // when
     var beforeTypes = at(documentContext, "ДоЦикла = Значение", "ДоЦикла = ".length());
@@ -344,6 +345,14 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
       \tКонецЦикла;
       КонецПроцедуры
       """);
+
+    assertThat(Trees.findAllRuleNodes(documentContext.getAst(), BSLParser.RULE_forEachStatement))
+      .singleElement()
+      .satisfies(node -> {
+        var loop = (BSLParser.ForEachStatementContext) node;
+        assertThat(loop.codeBlock()).isNotNull();
+        assertThat(loop.codeBlock().getStart().getLine()).isGreaterThan(loop.getStart().getLine());
+      });
 
     // when
     var insideTypes = at(documentContext, "ВнутриЦикла = Значение", "ВнутриЦикла = ".length());
