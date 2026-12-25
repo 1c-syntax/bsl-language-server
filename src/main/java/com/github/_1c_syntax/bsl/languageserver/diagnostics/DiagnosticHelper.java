@@ -28,8 +28,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.reflect.Field;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -44,6 +44,13 @@ import java.util.regex.Pattern;
 @Slf4j
 @UtilityClass
 public final class DiagnosticHelper {
+
+  private static final Set<Class<?>> SUPPORTED_PARAMETER_TYPES = Set.of(
+    Integer.class,
+    Boolean.class,
+    Float.class,
+    String.class
+  );
 
   /**
    * Проверить, является ли узел типом "Структура".
@@ -117,25 +124,130 @@ public final class DiagnosticHelper {
       return;
     }
 
-    Set<Class<?>> types = new HashSet<>();
-    types.add(Integer.class);
-    types.add(Boolean.class);
-    types.add(Float.class);
-    types.add(String.class);
-
     diagnostic.getInfo().getParameters().stream()
-      .filter(diagnosticParameterInfo -> configuration.containsKey(diagnosticParameterInfo.getName())
-        && types.contains(diagnosticParameterInfo.getType()))
-      .forEach((DiagnosticParameterInfo diagnosticParameterInfo) -> {
-        try {
-          var field = diagnostic.getClass().getDeclaredField(diagnosticParameterInfo.getName());
-          if (field.trySetAccessible()) {
-            field.set(diagnostic, configuration.get(field.getName()));
-          }
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-          LOGGER.error("Can't set param.", e);
-        }
-      });
+      .filter(parameterInfo -> configuration.containsKey(parameterInfo.getName())
+        && SUPPORTED_PARAMETER_TYPES.contains(parameterInfo.getType()))
+      .forEach(parameterInfo -> applyParameter(diagnostic, parameterInfo, configuration.get(parameterInfo.getName())));
+  }
+
+  private static void applyParameter(
+    BSLDiagnostic diagnostic,
+    DiagnosticParameterInfo parameterInfo,
+    @Nullable Object rawValue
+  ) {
+    var convertedValue = convertParameterValue(parameterInfo.getType(), rawValue);
+    if (convertedValue == null) {
+      LOGGER.warn(
+        "Ignoring invalid value '{}' for parameter '{}' of diagnostic '{}' (expected {})",
+        rawValue,
+        parameterInfo.getName(),
+        diagnostic.getInfo().getCode().getStringValue(),
+        parameterInfo.getType().getSimpleName()
+      );
+      return;
+    }
+
+    var field = findField(diagnostic.getClass(), parameterInfo.getName());
+    if (field == null) {
+      LOGGER.warn(
+        "Can't find field '{}' in diagnostic '{}'",
+        parameterInfo.getName(),
+        diagnostic.getClass().getSimpleName()
+      );
+      return;
+    }
+
+    if (field.trySetAccessible()) {
+      try {
+        field.set(diagnostic, convertedValue);
+      } catch (IllegalAccessException | IllegalArgumentException e) {
+        LOGGER.warn(
+          "Can't set parameter '{}' of diagnostic '{}'",
+          parameterInfo.getName(),
+          diagnostic.getInfo().getCode().getStringValue(),
+          e
+        );
+      }
+    }
+  }
+
+  private static @Nullable Field findField(Class<?> clazz, String name) {
+    for (Class<?> current = clazz; current != null && current != Object.class; current = current.getSuperclass()) {
+      try {
+        return current.getDeclaredField(name);
+      } catch (NoSuchFieldException e) {
+        LOGGER.trace("Field '{}' not declared on {}", name, current.getSimpleName(), e);
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable Object convertParameterValue(Class<?> expectedType, @Nullable Object rawValue) {
+    if (rawValue == null) {
+      return null;
+    }
+    if (expectedType == Integer.class) {
+      return toInteger(rawValue);
+    }
+    if (expectedType == Float.class) {
+      return toFloat(rawValue);
+    }
+    if (expectedType == Boolean.class) {
+      return toBoolean(rawValue);
+    }
+    if (expectedType == String.class) {
+      return rawValue instanceof String text ? text : null;
+    }
+    return null;
+  }
+
+  private static @Nullable Integer toInteger(Object rawValue) {
+    if (rawValue instanceof Integer value) {
+      return value;
+    }
+    if (rawValue instanceof String text) {
+      try {
+        return Integer.valueOf(text.trim());
+      } catch (NumberFormatException e) {
+        LOGGER.trace("Cannot parse integer parameter value '{}'", text, e);
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable Float toFloat(Object rawValue) {
+    if (rawValue instanceof Float value) {
+      return Float.isFinite(value) ? value : null;
+    }
+    if (rawValue instanceof Number number) {
+      var value = number.floatValue();
+      return Float.isFinite(value) ? value : null;
+    }
+    if (rawValue instanceof String text) {
+      try {
+        var value = Float.parseFloat(text.trim());
+        return Float.isFinite(value) ? value : null;
+      } catch (NumberFormatException e) {
+        LOGGER.trace("Cannot parse float parameter value '{}'", text, e);
+      }
+    }
+    return null;
+  }
+
+  private static @Nullable Boolean toBoolean(Object rawValue) {
+    if (rawValue instanceof Boolean value) {
+      return value;
+    }
+    if (rawValue instanceof String text) {
+      var trimmed = text.trim();
+      if ("true".equalsIgnoreCase(trimmed)) {
+        return Boolean.TRUE;
+      }
+      if ("false".equalsIgnoreCase(trimmed)) {
+        return Boolean.FALSE;
+      }
+    }
+    return null;
   }
 
   /**

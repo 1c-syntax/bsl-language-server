@@ -23,6 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics.infrastructure;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.BSLDiagnostic;
+import lombok.extern.slf4j.Slf4j;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Lazy;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
+@Slf4j
 @Component
 public class DiagnosticBeanPostProcessor implements BeanPostProcessor {
 
@@ -72,10 +74,31 @@ public class DiagnosticBeanPostProcessor implements BeanPostProcessor {
       configuration.getDiagnosticsOptions().getParameters().get(diagnostic.getInfo().getCode().getStringValue());
 
     if (diagnosticConfiguration != null && diagnosticConfiguration.isRight()) {
-      diagnostic.configure(diagnosticConfiguration.getRight());
+      try {
+        diagnostic.configure(diagnosticConfiguration.getRight());
+      } catch (RuntimeException e) {
+        LOGGER.warn(
+          "Failed to configure diagnostic '{}', reverting to default parameters",
+          diagnostic.getInfo().getCode().getStringValue(),
+          e
+        );
+        resetToDefaultConfiguration(diagnostic);
+      }
     }
 
     return diagnostic;
+  }
+
+  private static void resetToDefaultConfiguration(BSLDiagnostic diagnostic) {
+    try {
+      diagnostic.configure(diagnostic.getInfo().getDefaultConfiguration());
+    } catch (RuntimeException e) {
+      LOGGER.debug(
+        "Failed to reset diagnostic '{}' to default parameters",
+        diagnostic.getInfo().getCode().getStringValue(),
+        e
+      );
+    }
   }
 
 }
