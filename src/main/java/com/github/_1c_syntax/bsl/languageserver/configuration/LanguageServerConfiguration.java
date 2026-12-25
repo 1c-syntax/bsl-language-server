@@ -336,6 +336,11 @@ public class LanguageServerConfiguration {
       return;
     }
 
+    if (configuration == null) {
+      LOGGER.debug("Configuration file {} resolved to null, skipping deserialization", configurationFile);
+      return;
+    }
+
     copyPropertiesFrom(configuration);
   }
 
@@ -343,15 +348,22 @@ public class LanguageServerConfiguration {
   private void copyPropertiesFrom(LanguageServerConfiguration configuration) {
     // todo: refactor
     PropertyUtils.copyProperties(this, configuration);
-    PropertyUtils.copyProperties(this.inlayHintOptions, configuration.inlayHintOptions);
-    PropertyUtils.copyProperties(this.codeLensOptions, configuration.codeLensOptions);
-    PropertyUtils.copyProperties(this.completionOptions, configuration.completionOptions);
-    PropertyUtils.copyProperties(this.diagnosticsOptions, configuration.diagnosticsOptions);
-    PropertyUtils.copyProperties(this.documentLinkOptions, configuration.documentLinkOptions);
-    PropertyUtils.copyProperties(this.formattingOptions, configuration.formattingOptions);
-    PropertyUtils.copyProperties(this.semanticTokensOptions, configuration.semanticTokensOptions);
-    PropertyUtils.copyProperties(this.oscriptOptions, configuration.oscriptOptions);
-    PropertyUtils.copyProperties(this.v8PlatformOptions, configuration.v8PlatformOptions);
+    copyNestedProperties(this.inlayHintOptions, configuration.inlayHintOptions);
+    copyNestedProperties(this.codeLensOptions, configuration.codeLensOptions);
+    copyNestedProperties(this.completionOptions, configuration.completionOptions);
+    copyNestedProperties(this.diagnosticsOptions, configuration.diagnosticsOptions);
+    copyNestedProperties(this.documentLinkOptions, configuration.documentLinkOptions);
+    copyNestedProperties(this.formattingOptions, configuration.formattingOptions);
+    copyNestedProperties(this.semanticTokensOptions, configuration.semanticTokensOptions);
+    copyNestedProperties(this.oscriptOptions, configuration.oscriptOptions);
+    copyNestedProperties(this.v8PlatformOptions, configuration.v8PlatformOptions);
+  }
+
+  @SneakyThrows
+  private static void copyNestedProperties(Object destination, @Nullable Object origin) {
+    if (origin != null) {
+      PropertyUtils.copyProperties(destination, origin);
+    }
   }
 
 }

@@ -174,13 +174,31 @@ public class GlobalLanguageServerConfiguration {
         return;
       }
       var loaded = mapper.readValue(parser, GlobalLanguageServerConfiguration.class);
-      this.language = loaded.language;
-      this.sendErrors = loaded.sendErrors;
-      this.traceLog = loaded.traceLog;
-      this.capabilities.getTextDocumentSync().setChange(loaded.capabilities.getTextDocumentSync().getChange());
-      this.workspaceSymbol.setSyncFuzzySearch(loaded.workspaceSymbol.isSyncFuzzySearch());
+      if (loaded == null) {
+        LOGGER.debug("Global configuration file {} resolved to null, skipping deserialization", file);
+        return;
+      }
+      applyLoaded(loaded);
     } catch (IOException | JacksonException e) {
       LOGGER.error("Can't deserialize global configuration file", e);
+    }
+  }
+
+  private void applyLoaded(GlobalLanguageServerConfiguration loaded) {
+    if (loaded.language != null) {
+      this.language = loaded.language;
+    }
+    if (loaded.sendErrors != null) {
+      this.sendErrors = loaded.sendErrors;
+    }
+    this.traceLog = loaded.traceLog;
+    if (loaded.capabilities != null
+      && loaded.capabilities.getTextDocumentSync() != null
+      && loaded.capabilities.getTextDocumentSync().getChange() != null) {
+      this.capabilities.getTextDocumentSync().setChange(loaded.capabilities.getTextDocumentSync().getChange());
+    }
+    if (loaded.workspaceSymbol != null) {
+      this.workspaceSymbol.setSyncFuzzySearch(loaded.workspaceSymbol.isSyncFuzzySearch());
     }
   }
 }

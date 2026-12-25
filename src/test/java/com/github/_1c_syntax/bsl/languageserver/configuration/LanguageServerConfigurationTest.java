@@ -258,4 +258,25 @@ class LanguageServerConfigurationTest {
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
   }
 
+  @Test
+  void updateFromNullLiteralAndNullNestedSectionDoesNotThrow(@TempDir Path tempDir) throws IOException {
+    // given
+    configuration.update(new File(PATH_TO_CONFIGURATION_FILE));
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+    assertThat(configuration.getDiagnosticsOptions().getParameters()).hasSize(2);
+
+    var nullLiteralFile = tempDir.resolve("null.json");
+    Files.writeString(nullLiteralFile, "null");
+
+    var nullSectionFile = tempDir.resolve("null-section.json");
+    Files.writeString(nullSectionFile, "{\"diagnostics\": null}");
+
+    // when / then
+    assertThatCode(() -> configuration.update(nullLiteralFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    assertThatCode(() -> configuration.update(nullSectionFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getDiagnosticsOptions().getParameters()).hasSize(2);
+  }
+
 }

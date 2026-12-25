@@ -253,6 +253,47 @@ class GlobalLanguageServerConfigurationTest {
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
   }
 
+  @Test
+  void update_nullLiteralOrNullNestedOptions_doesNotThrow() throws Exception {
+    // given
+    var configFile = tempDir.resolve("config.json");
+    Files.writeString(configFile, """
+      {
+        "language": "en",
+        "capabilities": {
+          "textDocumentSync": {
+            "change": "Full"
+          }
+        },
+        "workspaceSymbol": {
+          "syncFuzzySearch": true
+        }
+      }
+      """);
+    var configuration = createConfiguration(
+      configFile.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+    configuration.onApplicationReady();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    // when / then: литерал null сохраняет текущие настройки
+    Files.writeString(configFile, "null");
+    assertThatCode(() -> configuration.update(configFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+    assertThat(configuration.getCapabilities().getTextDocumentSync().getChange())
+      .isEqualTo(TextDocumentSyncKind.Full);
+    assertThat(configuration.getWorkspaceSymbol().isSyncFuzzySearch()).isTrue();
+
+    // when / then: null во вложенных секциях не бросает NPE и не портит вложенные опции
+    Files.writeString(configFile, "{\"language\": \"ru\", \"capabilities\": null, \"workspaceSymbol\": null}");
+    assertThatCode(() -> configuration.update(configFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.RU);
+    assertThat(configuration.getCapabilities().getTextDocumentSync().getChange())
+      .isEqualTo(TextDocumentSyncKind.Full);
+    assertThat(configuration.getWorkspaceSymbol().isSyncFuzzySearch()).isTrue();
+  }
+
   private static GlobalLanguageServerConfiguration createConfiguration(
     String configurationFilePath,
     String globalConfigPath
