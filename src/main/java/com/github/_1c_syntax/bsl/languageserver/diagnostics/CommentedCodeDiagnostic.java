@@ -33,6 +33,7 @@ import com.github._1c_syntax.bsl.languageserver.recognizer.CodeRecognizer;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.parser.BSLTokenizer;
 import com.github._1c_syntax.bsl.parser.description.MethodDescription;
+import lombok.extern.slf4j.Slf4j;
 import org.antlr.v4.runtime.Token;
 import org.eclipse.lsp4j.CodeAction;
 import org.eclipse.lsp4j.CodeActionParams;
@@ -48,6 +49,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+@Slf4j
 @DiagnosticMetadata(
   type = DiagnosticType.CODE_SMELL,
   severity = DiagnosticSeverity.MINOR,
@@ -87,7 +89,17 @@ public class CommentedCodeDiagnostic extends AbstractDiagnostic implements Quick
     DiagnosticHelper.configureDiagnostic(this, configuration, "threshold");
     codeRecognizer = new CodeRecognizer(threshold, new BSLFootprint());
 
-    var excludePrefixesString = (String) configuration.getOrDefault("exclusionPrefixes", "");
+    var rawExcludePrefixes = configuration.getOrDefault("exclusionPrefixes", "");
+    String excludePrefixesString;
+    if (rawExcludePrefixes instanceof String text) {
+      excludePrefixesString = text;
+    } else {
+      LOGGER.warn(
+        "Ignoring invalid value of type '{}' for parameter 'exclusionPrefixes' of diagnostic 'CommentedCode' (expected String)",
+        rawExcludePrefixes == null ? "null" : rawExcludePrefixes.getClass().getSimpleName()
+      );
+      excludePrefixesString = "";
+    }
     exclusionPrefixes = Arrays.stream(excludePrefixesString.split(","))
       .map(String::trim)
       .filter(s -> !s.isEmpty())

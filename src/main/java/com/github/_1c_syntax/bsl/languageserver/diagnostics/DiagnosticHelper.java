@@ -119,7 +119,6 @@ public final class DiagnosticHelper {
    * @param diagnostic    Диагностика для настройки
    * @param configuration Карта конфигурации с параметрами
    */
-  @SuppressWarnings("java:S3011")
   public static void configureDiagnostic(BSLDiagnostic diagnostic, @Nullable Map<String, Object> configuration) {
     if (configuration == null || configuration.isEmpty()) {
       return;
@@ -186,7 +185,7 @@ public final class DiagnosticHelper {
     if (rawValue == null) {
       return null;
     }
-    Object result = null;
+    Object result;
     if (expectedType == Integer.class) {
       result = toInteger(rawValue);
     } else if (expectedType == Float.class) {
@@ -195,40 +194,46 @@ public final class DiagnosticHelper {
       result = toBoolean(rawValue);
     } else if (expectedType == String.class && rawValue instanceof String text) {
       result = text;
+    } else {
+      result = null;
     }
     return result;
   }
 
   private static @Nullable Integer toInteger(Object rawValue) {
+    Integer result;
     if (rawValue instanceof Integer value) {
-      return value;
-    }
-    if (rawValue instanceof String text) {
+      result = value;
+    } else if (rawValue instanceof String text) {
       try {
-        return Integer.valueOf(text.trim());
-      } catch (NumberFormatException e) {
-        LOGGER.trace("Cannot parse integer parameter value", e);
+        result = Integer.valueOf(text.trim());
+      } catch (NumberFormatException ignored) {
+        result = null;
       }
+    } else {
+      result = null;
     }
-    return null;
+    return result;
   }
 
   private static @Nullable Float toFloat(Object rawValue) {
-    Float candidate = null;
+    Float candidate;
     if (rawValue instanceof Number number) {
       candidate = number.floatValue();
     } else if (rawValue instanceof String text) {
       try {
         candidate = Float.parseFloat(text.trim());
-      } catch (NumberFormatException e) {
-        LOGGER.trace("Cannot parse float parameter value", e);
+      } catch (NumberFormatException ignored) {
+        candidate = null;
       }
+    } else {
+      candidate = null;
     }
     return candidate != null && Float.isFinite(candidate) ? candidate : null;
   }
 
   private static @Nullable Boolean toBoolean(Object rawValue) {
-    Boolean result = null;
+    Boolean result;
     if (rawValue instanceof Boolean value) {
       result = value;
     } else if (rawValue instanceof String text) {
@@ -237,7 +242,11 @@ public final class DiagnosticHelper {
         result = Boolean.TRUE;
       } else if ("false".equalsIgnoreCase(trimmed)) {
         result = Boolean.FALSE;
+      } else {
+        result = null;
       }
+    } else {
+      result = null;
     }
     return result;
   }

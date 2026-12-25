@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -56,13 +57,11 @@ class DiagnosticBeanPostProcessorTest {
     // given
     var configuration = new LanguageServerConfiguration();
     configuration.getDiagnosticsOptions().setParameters(Map.of(
-      "BadWords", Either.forRight(Map.of("badWords", "[unclosed")),
-      "CommentedCode", Either.forRight(Map.of("exclusionPrefixes", 123))
+      "BadWords", Either.forRight(Map.of("badWords", "[unclosed"))
     ));
     var processor = new DiagnosticBeanPostProcessor(configuration, mock(DiagnosticInfos.class));
 
     var badWords = createDiagnostic(new BadWordsDiagnostic(), configuration);
-    var commentedCode = createDiagnostic(new CommentedCodeDiagnostic(), configuration);
 
     var logger = (Logger) LoggerFactory.getLogger(DiagnosticBeanPostProcessor.class);
     var appender = new ListAppender<ILoggingEvent>();
@@ -72,17 +71,15 @@ class DiagnosticBeanPostProcessorTest {
     try {
       // when
       processor.postProcessAfterInitialization(badWords, "badWordsDiagnostic");
-      processor.postProcessAfterInitialization(commentedCode, "commentedCodeDiagnostic");
 
       // then
       var badWordsPattern = (Pattern) ReflectionTestUtils.getField(badWords, "badWords");
       assertThat(badWordsPattern).isNotNull();
       assertThat(badWordsPattern.pattern()).isEmpty();
-      assertThat(ReflectionTestUtils.getField(commentedCode, "threshold")).isEqualTo(0.9f);
 
       assertThat(appender.list)
         .filteredOn(event -> event.getLevel() == Level.WARN)
-        .hasSize(2);
+        .hasSize(1);
       assertThat(appender.list)
         .noneMatch(event -> event.getLevel() == Level.ERROR);
     } finally {
@@ -95,28 +92,24 @@ class DiagnosticBeanPostProcessorTest {
     // given
     var configuration = new LanguageServerConfiguration();
     configuration.getDiagnosticsOptions().setParameters(Map.of(
-      "BadWords", Either.forRight(Map.of("badWords", "forbidden", "findInComments", "not-a-boolean")),
-      "CommentedCode", Either.forRight(Map.of("threshold", 0.5d, "exclusionPrefixes", 123))
+      "BadWords", Either.forRight(Map.of("badWords", "forbidden", "findInComments", "not-a-boolean"))
     ));
     var processor = new DiagnosticBeanPostProcessor(configuration, mock(DiagnosticInfos.class));
 
     var badWords = createDiagnostic(new BadWordsDiagnostic(), configuration);
-    var commentedCode = createDiagnostic(new CommentedCodeDiagnostic(), configuration);
 
     // when
     processor.postProcessAfterInitialization(badWords, "badWordsDiagnostic");
-    processor.postProcessAfterInitialization(commentedCode, "commentedCodeDiagnostic");
 
     // then
     var badWordsPattern = (Pattern) ReflectionTestUtils.getField(badWords, "badWords");
     assertThat(badWordsPattern).isNotNull();
     assertThat(badWordsPattern.pattern()).isEmpty();
     assertThat(ReflectionTestUtils.getField(badWords, "findInComments")).isEqualTo(true);
-    assertThat(ReflectionTestUtils.getField(commentedCode, "threshold")).isEqualTo(0.9f);
   }
 
   @Test
-  void commentedCodeAcceptsStringThresholdAndPreservesPrefixesOnInvalidThreshold() {
+  void commentedCodeAcceptsStringThresholdAndPreservesValidSiblingParameters() {
     // given
     var configuration = new LanguageServerConfiguration();
     configuration.getDiagnosticsOptions().setParameters(Map.of(
@@ -141,6 +134,42 @@ class DiagnosticBeanPostProcessorTest {
 
     assertThat(ReflectionTestUtils.getField(secondInstance, "threshold")).isEqualTo(0.9f);
     assertThat(ReflectionTestUtils.getField(secondInstance, "exclusionPrefixes")).isEqualTo(Set.of("FIXME"));
+
+    // invalid or null exclusionPrefixes keeps valid threshold and defaults only exclusionPrefixes
+    var logger = (Logger) LoggerFactory.getLogger(CommentedCodeDiagnostic.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      configuration.getDiagnosticsOptions().setParameters(Map.of(
+        "CommentedCode", Either.forRight(Map.of("threshold", 0.5d, "exclusionPrefixes", 123))
+      ));
+      var thirdInstance = createDiagnostic(new CommentedCodeDiagnostic(), configuration);
+      processor.postProcessAfterInitialization(thirdInstance, "commentedCodeDiagnostic");
+
+      assertThat(ReflectionTestUtils.getField(thirdInstance, "threshold")).isEqualTo(0.5f);
+      assertThat(ReflectionTestUtils.getField(thirdInstance, "exclusionPrefixes")).isEqualTo(Set.of());
+
+      Map<String, Object> nullPrefixesConfig = new HashMap<>();
+      nullPrefixesConfig.put("threshold", 0.6d);
+      nullPrefixesConfig.put("exclusionPrefixes", null);
+      configuration.getDiagnosticsOptions().setParameters(Map.of(
+        "CommentedCode", Either.forRight(nullPrefixesConfig)
+      ));
+      var fourthInstance = createDiagnostic(new CommentedCodeDiagnostic(), configuration);
+      processor.postProcessAfterInitialization(fourthInstance, "commentedCodeDiagnostic");
+
+      assertThat(ReflectionTestUtils.getField(fourthInstance, "threshold")).isEqualTo(0.6f);
+      assertThat(ReflectionTestUtils.getField(fourthInstance, "exclusionPrefixes")).isEqualTo(Set.of());
+
+      assertThat(appender.list)
+        .filteredOn(event -> event.getLevel() == Level.WARN)
+        .hasSize(2);
+      assertThat(appender.list)
+        .noneMatch(event -> event.getLevel() == Level.ERROR);
+    } finally {
+      logger.detachAppender(appender);
+    }
   }
 
   @Test
