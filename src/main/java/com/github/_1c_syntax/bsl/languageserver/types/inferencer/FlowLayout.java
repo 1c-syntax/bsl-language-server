@@ -160,7 +160,7 @@ final class FlowLayout {
    */
   static FlowLayout of(ControlFlowGraph graph, BSLParser.CodeBlockContext body) {
     var slots = new ArrayList<Slot>();
-    var byStatement = new IdentityHashMap<ParserRuleContext, Slot>();
+    Map<ParserRuleContext, Slot> byStatement = new IdentityHashMap<>();
     for (var vertex : graph.vertexSet()) {
       switch (vertex) {
         case BasicBlockVertex block -> {
@@ -181,11 +181,19 @@ final class FlowLayout {
         // переменным в нём — самое частое место, где спрашивают тип. Регистрируем выражение
         // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
         // условием (сужение применяется к рёбрам ветвления, то есть дальше).
-        case ConditionalVertex conditional ->
-          addConditionSlot(slots, byStatement, conditional.getExpression(), vertex);
+        case ConditionalVertex conditional -> {
+          var expression = conditional.getExpression();
+          if (expression != null) {
+            addSlot(slots, byStatement, expression, expression.getStop(), vertex);
+          }
+        }
         // Условие «Пока …» — то же самое.
-        case WhileLoopVertex loop ->
-          addConditionSlot(slots, byStatement, loop.getExpression(), vertex);
+        case WhileLoopVertex loop -> {
+          var expression = loop.getExpression();
+          if (expression != null) {
+            addSlot(slots, byStatement, expression, expression.getStop(), vertex);
+          }
+        }
         case null, default -> {
           // прочие вершины операторов не содержат
         }
@@ -257,17 +265,6 @@ final class FlowLayout {
     return header.codeBlock() == null ? header.getStop() : header.getStart();
   }
 
-  private static void addConditionSlot(
-    List<Slot> slots,
-    IdentityHashMap<ParserRuleContext, Slot> byStatement,
-    BSLParser.@Nullable ExpressionContext expression,
-    CfgVertex vertex
-  ) {
-    if (expression != null) {
-      addSlot(slots, byStatement, expression, expression.getStop(), vertex);
-    }
-  }
-
   /**
    * Конец заголовка счётного цикла: выражение верхней границы, дальше начинается тело.
    * Без «Каждого» разбор относит заголовок к счётному циклу и без границ (= … По …) —
@@ -292,7 +289,7 @@ final class FlowLayout {
    */
   private static void addSlot(
     List<Slot> slots,
-    IdentityHashMap<ParserRuleContext, Slot> byStatement,
+    Map<ParserRuleContext, Slot> byStatement,
     ParserRuleContext statement,
     @Nullable Token stopToken,
     CfgVertex vertex
