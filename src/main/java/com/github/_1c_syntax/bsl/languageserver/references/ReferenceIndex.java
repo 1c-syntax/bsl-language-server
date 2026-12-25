@@ -28,6 +28,7 @@ import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.ModuleSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SourceDefinedSymbol;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.SymbolTree;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
 import com.github._1c_syntax.bsl.languageserver.references.model.LocationRepository;
 import com.github._1c_syntax.bsl.languageserver.references.model.OccurrenceType;
 import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
@@ -41,6 +42,7 @@ import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.SymbolKind;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -112,6 +114,7 @@ public class ReferenceIndex {
       .stream()
       .map(this::buildReference)
       .flatMap(Optional::stream)
+      .filter(reference -> symbol.getSymbolKind() != SymbolKind.Variable || symbol.equals(reference.symbol()))
       .collect(Collectors.toList());
   }
 
@@ -148,11 +151,16 @@ public class ReferenceIndex {
     if (fromOwner == null) {
       return Optional.empty();
     }
-    if (SELF_MEMBER_SCOPE.equals(occurrence.symbol().scopeName())) {
-      return selfMemberResolver.resolveSelfMember(fromOwner, occurrence.symbol().symbolKind(),
-        occurrence.symbol().symbolName());
+    var symbolEntity = occurrence.symbol();
+    if (SELF_MEMBER_SCOPE.equals(symbolEntity.scopeName())) {
+      return selfMemberResolver.resolveSelfMember(fromOwner, symbolEntity.symbolKind(),
+        symbolEntity.symbolName());
     }
-    return getSourceDefinedSymbol(server, occurrence.symbol())
+    @Nullable
+    SourceDefinedSymbol from = symbolEntity.symbolKind() == SymbolKind.Variable && !symbolEntity.scopeName().isEmpty()
+      ? fromOwner.getSymbolTree().getSymbolAtPosition(occurrence.startPosition())
+      : null;
+    return getSourceDefinedSymbol(server, symbolEntity, from)
       .filter(target -> ReferenceAccessibility.isAccessible(fromOwner, target))
       .map(target -> target);
   }
@@ -481,13 +489,15 @@ public class ReferenceIndex {
       return buildSelfMemberReference(serverContext, symbolOccurrence);
     }
 
-    return getSourceDefinedSymbol(serverContext, symbolOccurrence.symbol())
-      .flatMap((SourceDefinedSymbol symbol) -> getFromSymbol(serverContext, symbolOccurrence)
-        .map((SourceDefinedSymbol from) -> {
-          var range = symbolOccurrence.range();
-          var occurrenceType = symbolOccurrence.occurrenceType();
-          return new Reference(from, symbol, uri, range, occurrenceType);
-        }))
+    return getFromSymbol(serverContext, symbolOccurrence)
+      .flatMap(from -> getSourceDefinedSymbol(serverContext, symbolOccurrence.symbol(), from)
+        .map(symbol -> new Reference(
+          from,
+          symbol,
+          uri,
+          symbolOccurrence.range(),
+          symbolOccurrence.occurrenceType()
+        )))
       .filter(ReferenceAccessibility::isAccessible);
   }
 
@@ -513,7 +523,11 @@ public class ReferenceIndex {
         occurrence.occurrenceType())));
   }
 
-  private static Optional<SourceDefinedSymbol> getSourceDefinedSymbol(ServerContext serverContext, Symbol symbolEntity) {
+  private static Optional<SourceDefinedSymbol> getSourceDefinedSymbol(
+    ServerContext serverContext,
+    Symbol symbolEntity,
+    @Nullable SourceDefinedSymbol from
+  ) {
     var mdoRef = symbolEntity.mdoRef();
     var moduleType = symbolEntity.moduleType();
     var symbolName = symbolEntity.symbolName();
@@ -522,13 +536,8 @@ public class ReferenceIndex {
 
     if (symbolEntity.symbolKind() == SymbolKind.Variable) {
       return maybeDocument
-        .map(DocumentContext::getSymbolTree)
-        .flatMap(symbolTree -> symbolTree.getMethodSymbol(symbolEntity.scopeName())
-          // Из метода видны не все переменные модуля: созданная присваиванием в теле модуля
-          // живёт в нём одном.
-          .map(method -> symbolTree.getVariableSymbol(symbolName, method)
-            .or(() -> symbolTree.getModuleVariableVisibleFromMethods(symbolName)))
-          .orElseGet(() -> symbolTree.getVariableSymbol(symbolName, symbolTree.getModule())));
+        .flatMap(document -> resolveVariableSymbol(document, symbolEntity.scopeName(), symbolName, from))
+        .map(variable -> variable);
     }
 
     if (symbolEntity.symbolKind() == SymbolKind.Module) {
@@ -540,6 +549,39 @@ public class ReferenceIndex {
     return maybeDocument
       .map(DocumentContext::getSymbolTree)
       .flatMap(symbolTree -> symbolTree.getMethodSymbol(symbolName));
+  }
+
+  private static Optional<VariableSymbol> resolveVariableSymbol(
+    DocumentContext document,
+    String scopeName,
+    String symbolName,
+    @Nullable SourceDefinedSymbol from
+  ) {
+    var symbolTree = document.getSymbolTree();
+    if (scopeName.isEmpty()) {
+      return symbolTree.getVariableSymbol(symbolName, symbolTree.getModule());
+    }
+    var method = enclosingMethodOf(from)
+      .filter(enclosing -> enclosing.getOwner() == document && enclosing.getName().equalsIgnoreCase(scopeName))
+      .or(() -> symbolTree.getMethodSymbol(scopeName));
+    // Из метода видны не все переменные модуля: созданная присваиванием в теле модуля
+    // живёт в нём одном.
+    return method
+      .map(targetMethod -> symbolTree.getVariableSymbol(symbolName, targetMethod)
+        .or(() -> symbolTree.getModuleVariableVisibleFromMethods(symbolName)))
+      .orElseGet(() -> symbolTree.getVariableSymbol(symbolName, symbolTree.getModule()));
+  }
+
+  private static Optional<MethodSymbol> enclosingMethodOf(@Nullable SourceDefinedSymbol from) {
+    if (from == null) {
+      return Optional.empty();
+    }
+    if (from instanceof MethodSymbol method) {
+      return Optional.of(method);
+    }
+    return from.getRootParent(MethodSymbol.class)
+      .filter(MethodSymbol.class::isInstance)
+      .map(MethodSymbol.class::cast);
   }
 
   private static Optional<SourceDefinedSymbol> getFromSymbol(ServerContext serverContext,
