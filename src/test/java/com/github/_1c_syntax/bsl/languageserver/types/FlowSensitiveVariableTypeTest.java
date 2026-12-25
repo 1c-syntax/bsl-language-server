@@ -29,6 +29,8 @@ import com.github._1c_syntax.bsl.languageserver.references.model.Reference;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.bsl.languageserver.utils.Trees;
+import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.eclipse.lsp4j.Position;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -291,8 +293,112 @@ class FlowSensitiveVariableTypeTest extends AbstractServerContextAwareTest {
     assertThat(qnames(types)).containsExactlyInAnyOrder("Неопределено", "Булево");
   }
 
+  @Test
+  void incompleteForEachLoopWithoutInDoesNotBreakFlowOrModuleCells() {
+    // given: недописанные «Для Каждого Причина;» и «Для Каждого;» без «Из» и выражения коллекции
+    // (expression() == null), плюс модульная переменная для прохода через CellWriterInputs.controlReads.
+    var documentContext = TestUtils.getDocumentContext("""
+      Перем Модульная;
+
+      Процедура НедописанныйЦикл()
+      \tМодульная = 1;
+      \tЗначение = 1;
+      \tЗначение = "строка";
+      \tДоЦикла = Значение;
+      \tДля Каждого Причина;
+      \tПослеЦикла = Значение;
+      \tДля Каждого;
+      КонецПроцедуры
+
+      Процедура ЧтениеМодульной()
+      \tИзМодуля = Модульная;
+      КонецПроцедуры
+      """);
+
+    assertThat(Trees.findAllRuleNodes(documentContext.getAst(), BSLParser.RULE_forEachStatement))
+      .hasSize(2)
+      .allSatisfy(loop -> assertThat(((BSLParser.ForEachStatementContext) loop).expression()).isNull());
+
+    // when
+    var beforeTypes = at(documentContext, "ДоЦикла = Значение", "ДоЦикла = ".length());
+    var afterTypes = at(documentContext, "ПослеЦикла = Значение", "ПослеЦикла = ".length());
+    var moduleTypes = at(documentContext, "ИзМодуля = Модульная", "ИзМодуля = ".length());
+
+    // then: раскладка не падает с NPE, диагностики и вывод типов отрабатывают штатно.
+    assertThat(qnames(beforeTypes)).containsExactly("Строка");
+    assertThat(qnames(afterTypes)).containsExactly("Строка");
+    assertThat(qnames(moduleTypes)).containsExactlyInAnyOrder("Неопределено", "Число");
+    assertThat(documentContext.getDiagnostics()).isNotNull();
+  }
+
+  @Test
+  void incompleteForEachLoopWithoutCollectionPreservesBodySlots() {
+    // given: «Для Каждого Причина Из Цикл» без выражения коллекции, но с телом цикла
+    // (пустой оператор «;» не даёт ANTLR проглотить присваивание тела как выражение коллекции).
+    var documentContext = TestUtils.getDocumentContext("""
+      Процедура ЦиклБезКоллекции()
+      \tЗначение = 1;
+      \tДля Каждого Причина Из Цикл
+      \t\t;
+      \t\tЗначение = "строка";
+      \t\tВнутриЦикла = Значение;
+      \tКонецЦикла;
+      КонецПроцедуры
+      """);
+
+    assertThat(Trees.findAllRuleNodes(documentContext.getAst(), BSLParser.RULE_forEachStatement))
+      .singleElement()
+      .satisfies(node -> {
+        var loop = (BSLParser.ForEachStatementContext) node;
+        assertThat(loop.codeBlock()).isNotNull();
+        assertThat(loop.codeBlock().getStart().getLine()).isGreaterThan(loop.getStart().getLine());
+      });
+
+    // when
+    var insideTypes = at(documentContext, "ВнутриЦикла = Значение", "ВнутриЦикла = ".length());
+
+    // then: слот заголовка не перекрывает тело цикла и не срывает расчёт по потоку.
+    assertThat(qnames(insideTypes)).containsExactly("Строка");
+    assertThat(documentContext.getDiagnostics()).isNotNull();
+  }
+
+  @Test
+  void emptyIfAndWhileConditionsDoNotBreakFlowLayout() {
+    // given: пустые условия на разных строках, где ANTLR отдаёт stop раньше start
+    // (пустой оператор «;» не даёт ANTLR проглотить присваивание тела как условие «Если»).
+    var documentContext = TestUtils.getDocumentContext("""
+      Процедура ПустыеУсловия()
+      \tЗначение = 1;
+      \tЕсли
+      \tТогда
+      \t\t;
+      \t\tЗначение = "строка";
+      \t\tВнутриЕсли = Значение;
+      \tКонецЕсли;
+
+      \tПока
+      \tЦикл
+      \t\tПрервать;
+      \tКонецЦикла;
+      \tПослеПока = Значение;
+      КонецПроцедуры
+      """);
+
+    // when
+    var insideIf = at(documentContext, "ВнутриЕсли = Значение", "ВнутриЕсли = ".length());
+    var afterWhile = at(documentContext, "ПослеПока = Значение", "ПослеПока = ".length());
+
+    // then
+    assertThat(qnames(insideIf)).containsExactly("Строка");
+    assertThat(qnames(afterWhile)).containsExactlyInAnyOrder("Число", "Строка");
+    assertThat(documentContext.getDiagnostics()).isNotNull();
+  }
+
   private TypeSet at(String marker, int offsetInMarker) {
-    var documentContext = doc();
+    return at(doc(), marker, offsetInMarker);
+  }
+
+  private TypeSet at(DocumentContext documentContext, String marker, int offsetInMarker) {
     var content = documentContext.getContent();
     var markerStart = content.indexOf(marker);
     assertThat(markerStart).as("маркер '%s' найден в фикстуре", marker).isNotNegative();
