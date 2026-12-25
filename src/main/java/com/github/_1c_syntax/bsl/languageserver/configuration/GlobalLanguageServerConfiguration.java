@@ -168,6 +168,7 @@ public class GlobalLanguageServerConfiguration {
       .enable(ACCEPT_CASE_INSENSITIVE_ENUMS)
       .build();
 
+    GlobalLanguageServerConfiguration loaded;
     try (
       var inputStream = BOMInputStream.builder().setPath(file.toPath()).get();
       var parser = mapper.createParser(inputStream)
@@ -176,17 +177,19 @@ public class GlobalLanguageServerConfiguration {
         LOGGER.debug("Global configuration file {} is empty, skipping deserialization", file);
         return false;
       }
-      var loaded = mapper.readValue(parser, GlobalLanguageServerConfiguration.class);
-      if (loaded == null) {
-        LOGGER.debug("Global configuration file {} resolved to null, skipping deserialization", file);
-        return false;
-      }
-      applyLoaded(loaded);
-      return true;
+      loaded = mapper.readValue(parser, GlobalLanguageServerConfiguration.class);
     } catch (IOException | JacksonException e) {
       LOGGER.error("Can't deserialize global configuration file", e);
       return false;
     }
+
+    if (loaded == null) {
+      LOGGER.debug("Global configuration file {} resolved to null, skipping deserialization", file);
+      return false;
+    }
+
+    applyLoaded(loaded);
+    return true;
   }
 
   private void applyLoaded(GlobalLanguageServerConfiguration loaded) {

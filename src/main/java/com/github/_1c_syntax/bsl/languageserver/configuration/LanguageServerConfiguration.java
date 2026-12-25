@@ -182,6 +182,13 @@ public class LanguageServerConfiguration {
   @Nullable
   private LanguageServerConfiguration initialSnapshot;
 
+  @JsonIgnore
+  @Getter(AccessLevel.NONE)
+  @Setter(value = AccessLevel.NONE)
+  @EqualsAndHashCode.Exclude
+  @ToString.Exclude
+  private boolean referencesExplicitlyNull;
+
   /**
    * Применить независимый снимок настроек ссылок.
    *
@@ -189,9 +196,12 @@ public class LanguageServerConfiguration {
    */
   @JsonProperty("references")
   public void setReferencesOptions(@Nullable ReferencesOptions referencesOptions) {
-    if (referencesOptions != null) {
-      this.referencesOptions = new ReferencesOptions(referencesOptions.getCommonModuleAccessors());
+    if (referencesOptions == null) {
+      this.referencesExplicitlyNull = true;
+      return;
     }
+    this.referencesExplicitlyNull = false;
+    this.referencesOptions = new ReferencesOptions(referencesOptions.getCommonModuleAccessors());
   }
 
   /**
@@ -354,6 +364,9 @@ public class LanguageServerConfiguration {
     }
     if (configuration.excludePaths == null) {
       configuration.excludePaths = new ArrayList<>(this.excludePaths);
+    }
+    if (configuration.referencesExplicitlyNull) {
+      configuration.referencesOptions = new ReferencesOptions(this.referencesOptions.getCommonModuleAccessors());
     }
 
     copyPropertiesFrom(configuration);

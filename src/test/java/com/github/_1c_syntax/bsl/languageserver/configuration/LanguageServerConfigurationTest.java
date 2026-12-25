@@ -294,15 +294,19 @@ class LanguageServerConfigurationTest {
     assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
     assertThat(configuration.getDiagnosticsOptions().getParameters()).hasSize(2);
-    var originalSiteRoot = configuration.getSiteRoot();
-    var originalExcludePaths = configuration.getExcludePaths();
-    var originalAccessors = configuration.getReferencesOptions().getCommonModuleAccessors();
 
     var nullLiteralFile = tempDir.resolve("null.json");
     Files.writeString(nullLiteralFile, "null");
 
     var nullSectionFile = tempDir.resolve("null-section.json");
     Files.writeString(nullSectionFile, "{\"diagnostics\": null}");
+
+    var customTopLevelFieldsFile = tempDir.resolve("custom-top-level.json");
+    Files.writeString(
+      customTopLevelFieldsFile,
+      "{\"language\": \"en\", \"siteRoot\": \"https://example.org\", \"excludePaths\": [\"custom\"], "
+        + "\"references\": {\"commonModuleAccessors\": [\"CustomModule.CustomAccessor\"]}}"
+    );
 
     var nullTopLevelFieldsFile = tempDir.resolve("null-top-level.json");
     Files.writeString(
@@ -314,11 +318,18 @@ class LanguageServerConfigurationTest {
     assertThat(configuration.update(nullLiteralFile.toFile())).isFalse();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
 
+    assertThat(configuration.update(customTopLevelFieldsFile.toFile())).isTrue();
+    assertThat(configuration.getSiteRoot()).isEqualTo("https://example.org");
+    assertThat(configuration.getExcludePaths()).containsExactly("custom");
+    assertThat(configuration.getReferencesOptions().getCommonModuleAccessors())
+      .containsExactly("CustomModule.CustomAccessor");
+
     assertThat(configuration.update(nullTopLevelFieldsFile.toFile())).isTrue();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
-    assertThat(configuration.getSiteRoot()).isEqualTo(originalSiteRoot);
-    assertThat(configuration.getExcludePaths()).isEqualTo(originalExcludePaths);
-    assertThat(configuration.getReferencesOptions().getCommonModuleAccessors()).isEqualTo(originalAccessors);
+    assertThat(configuration.getSiteRoot()).isEqualTo("https://example.org");
+    assertThat(configuration.getExcludePaths()).containsExactly("custom");
+    assertThat(configuration.getReferencesOptions().getCommonModuleAccessors())
+      .containsExactly("CustomModule.CustomAccessor");
 
     assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
     assertThat(configuration.update(nullSectionFile.toFile())).isTrue();
