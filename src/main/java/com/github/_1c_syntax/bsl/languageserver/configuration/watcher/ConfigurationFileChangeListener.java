@@ -54,8 +54,9 @@ public class ConfigurationFileChangeListener {
    */
   public void onGlobalChange(File configurationFile, WatchEvent.Kind<?> eventKind) {
     if (ENTRY_CREATE.equals(eventKind) || ENTRY_MODIFY.equals(eventKind)) {
-      globalConfiguration.update(configurationFile);
-      LOGGER.info("BSL Language Server global configuration has been reloaded");
+      if (globalConfiguration.update(configurationFile)) {
+        LOGGER.info("BSL Language Server global configuration has been reloaded");
+      }
     } else if (ENTRY_DELETE.equals(eventKind)) {
       // Global configuration deleted - reset to defaults
       globalConfiguration.reset();
@@ -80,8 +81,9 @@ public class ConfigurationFileChangeListener {
     java.net.URI workspaceUri
   ) {
     if (ENTRY_CREATE.equals(eventKind) || ENTRY_MODIFY.equals(eventKind)) {
-      configuration.update(configurationFile);
-      LOGGER.info("BSL Language Server configuration for workspace {} has been reloaded", workspaceUri);
+      if (configuration.update(configurationFile)) {
+        LOGGER.info("BSL Language Server configuration for workspace {} has been reloaded", workspaceUri);
+      }
     } else if (ENTRY_DELETE.equals(eventKind)) {
       // Workspace configuration deleted - reset to defaults
       configuration.reset();

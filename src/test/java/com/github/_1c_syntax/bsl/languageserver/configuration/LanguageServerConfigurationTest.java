@@ -21,6 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.configuration;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github._1c_syntax.bsl.languageserver.configuration.codelens.CodeLensOptions;
 import com.github._1c_syntax.bsl.languageserver.configuration.diagnostics.DiagnosticsOptions;
 import com.github._1c_syntax.bsl.languageserver.configuration.diagnostics.Mode;
@@ -34,11 +38,14 @@ import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -220,6 +227,113 @@ class LanguageServerConfigurationTest {
       .containsExactly("./libs", "/opt/oscript-lib");
     assertThat(oscriptOptions.isUseEnvLibLocation()).isTrue();
     assertThat(oscriptOptions.isShowImplicitLibraryEntriesInCompletion()).isTrue();
+  }
+
+  @Test
+  void updateFromBlankFilesKeepsPreviousConfiguration(@TempDir Path tempDir) throws IOException {
+    // given
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    var zeroBytesFile = tempDir.resolve("empty.json");
+    Files.writeString(zeroBytesFile, "");
+
+    var whitespaceFile = tempDir.resolve("whitespace.json");
+    Files.writeString(whitespaceFile, "   \n\t  ");
+
+    var bomOnlyFile = tempDir.resolve("bom-only.json");
+    Files.write(bomOnlyFile, new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+
+    var bomWithJsonFile = tempDir.resolve("bom-json.json");
+    Files.writeString(bomWithJsonFile, "\uFEFF{\"language\": \"ru\"}", StandardCharsets.UTF_8);
+
+    // when / then
+    assertThat(configuration.update(null)).isFalse();
+    assertThat(configuration.update(tempDir.toFile())).isFalse();
+
+    assertThat(configuration.update(zeroBytesFile.toFile())).isFalse();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    assertThat(configuration.update(whitespaceFile.toFile())).isFalse();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    var logger = (Logger) LoggerFactory.getLogger(LanguageServerConfiguration.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(configuration.update(bomOnlyFile.toFile())).isFalse();
+      assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+      assertThat(appender.list)
+        .noneMatch(event -> event.getLevel() == Level.ERROR);
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(configuration.update(bomWithJsonFile.toFile())).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.RU);
+  }
+
+  @Test
+  void updateFromMalformedJsonKeepsPreviousConfiguration(@TempDir Path tempDir) throws IOException {
+    // given
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    var brokenFile = tempDir.resolve("broken.json");
+    Files.writeString(brokenFile, "{ broken");
+
+    // when / then
+    assertThat(configuration.update(brokenFile.toFile())).isFalse();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+  }
+
+  @Test
+  void updateFromNullLiteralAndNullNestedSectionDoesNotThrow(@TempDir Path tempDir) throws IOException {
+    // given
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+    assertThat(configuration.getDiagnosticsOptions().getParameters()).hasSize(2);
+
+    var nullLiteralFile = tempDir.resolve("null.json");
+    Files.writeString(nullLiteralFile, "null");
+
+    var nullSectionFile = tempDir.resolve("null-section.json");
+    Files.writeString(nullSectionFile, "{\"diagnostics\": null}");
+
+    var customTopLevelFieldsFile = tempDir.resolve("custom-top-level.json");
+    Files.writeString(
+      customTopLevelFieldsFile,
+      "{\"language\": \"en\", \"siteRoot\": \"https://example.org\", \"excludePaths\": [\"custom\"], "
+        + "\"references\": {\"commonModuleAccessors\": [\"CustomModule.CustomAccessor\"]}}"
+    );
+
+    var nullTopLevelFieldsFile = tempDir.resolve("null-top-level.json");
+    Files.writeString(
+      nullTopLevelFieldsFile,
+      "{\"language\": null, \"siteRoot\": null, \"excludePaths\": null, \"references\": null}"
+    );
+
+    // when / then
+    assertThat(configuration.update(nullLiteralFile.toFile())).isFalse();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    assertThat(configuration.update(customTopLevelFieldsFile.toFile())).isTrue();
+    assertThat(configuration.getSiteRoot()).isEqualTo("https://example.org");
+    assertThat(configuration.getExcludePaths()).containsExactly("custom");
+    assertThat(configuration.getReferencesOptions().getCommonModuleAccessors())
+      .containsExactly("CustomModule.CustomAccessor");
+
+    assertThat(configuration.update(nullTopLevelFieldsFile.toFile())).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+    assertThat(configuration.getSiteRoot()).isEqualTo("https://example.org");
+    assertThat(configuration.getExcludePaths()).containsExactly("custom");
+    assertThat(configuration.getReferencesOptions().getCommonModuleAccessors())
+      .containsExactly("CustomModule.CustomAccessor");
+
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
+    assertThat(configuration.update(nullSectionFile.toFile())).isTrue();
+    assertThat(configuration.getDiagnosticsOptions().getParameters()).hasSize(2);
   }
 
 }

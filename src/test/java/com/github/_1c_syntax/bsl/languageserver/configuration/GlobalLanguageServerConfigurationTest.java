@@ -21,15 +21,22 @@
  */
 package com.github._1c_syntax.bsl.languageserver.configuration;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.eclipse.lsp4j.TextDocumentSyncKind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 class GlobalLanguageServerConfigurationTest {
 
@@ -203,6 +210,128 @@ class GlobalLanguageServerConfigurationTest {
 
     // then — syncFuzzySearch вернулся к false
     assertThat(configuration.getWorkspaceSymbol().isSyncFuzzySearch()).isFalse();
+  }
+
+  @Test
+  void onApplicationReady_blankOrMalformedConfig_usesDefaults() throws Exception {
+    // given
+    var emptyConfig = tempDir.resolve("empty-config.json");
+    Files.writeString(emptyConfig, "");
+    var configuration = createConfiguration(
+      emptyConfig.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+
+    // when / then
+    assertThatCode(configuration::onApplicationReady).doesNotThrowAnyException();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.DEFAULT_LANGUAGE);
+
+    var brokenConfig = tempDir.resolve("broken-config.json");
+    Files.writeString(brokenConfig, "{ broken");
+    var brokenConfiguration = createConfiguration(
+      brokenConfig.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+
+    assertThatCode(brokenConfiguration::onApplicationReady).doesNotThrowAnyException();
+    assertThat(brokenConfiguration.getLanguage()).isEqualTo(Language.DEFAULT_LANGUAGE);
+  }
+
+  @Test
+  void update_blankOrMalformedConfig_keepsPreviousConfiguration() throws Exception {
+    // given
+    var configFile = tempDir.resolve("config.json");
+    Files.writeString(configFile, "{\"language\": \"en\"}");
+    var configuration = createConfiguration(
+      configFile.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+    configuration.onApplicationReady();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    // when / then: null/директория, пустой файл, UTF-8 BOM и битый JSON не сбрасывают и не роняют обновление
+    assertThat(configuration.update(null)).isFalse();
+    assertThat(configuration.update(tempDir.toFile())).isFalse();
+
+    Files.writeString(configFile, "  \n ");
+    assertThat(configuration.update(configFile.toFile())).isFalse();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    var logger = (Logger) LoggerFactory.getLogger(GlobalLanguageServerConfiguration.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      Files.write(configFile, new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+      assertThat(configuration.update(configFile.toFile())).isFalse();
+      assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+      assertThat(appender.list)
+        .noneMatch(event -> event.getLevel() == Level.ERROR);
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    Files.writeString(configFile, "{ broken");
+    assertThat(configuration.update(configFile.toFile())).isFalse();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    // UTF-8 BOM + валидный JSON читается штатно
+    Files.writeString(configFile, "\uFEFF{\"language\": \"ru\"}", StandardCharsets.UTF_8);
+    assertThat(configuration.update(configFile.toFile())).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.RU);
+  }
+
+  @Test
+  void update_nullLiteralOrNullNestedOptions_doesNotThrow() throws Exception {
+    // given
+    var configFile = tempDir.resolve("config.json");
+    Files.writeString(configFile, """
+      {
+        "language": "en",
+        "capabilities": {
+          "textDocumentSync": {
+            "change": "Full"
+          }
+        },
+        "workspaceSymbol": {
+          "syncFuzzySearch": true
+        }
+      }
+      """);
+    var configuration = createConfiguration(
+      configFile.toString(),
+      tempDir.resolve("non-existent-global.json").toString()
+    );
+    configuration.onApplicationReady();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    // when / then: литерал null сохраняет текущие настройки
+    Files.writeString(configFile, "null");
+    assertThat(configuration.update(configFile.toFile())).isFalse();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+    assertThat(configuration.getCapabilities().getTextDocumentSync().getChange())
+      .isEqualTo(TextDocumentSyncKind.Full);
+    assertThat(configuration.getWorkspaceSymbol().isSyncFuzzySearch()).isTrue();
+
+    // when / then: null во вложенных секциях не бросает NPE и не портит вложенные опции
+    Files.writeString(configFile, "{\"language\": \"ru\", \"capabilities\": null, \"workspaceSymbol\": null}");
+    assertThat(configuration.update(configFile.toFile())).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.RU);
+    assertThat(configuration.getCapabilities().getTextDocumentSync().getChange())
+      .isEqualTo(TextDocumentSyncKind.Full);
+    assertThat(configuration.getWorkspaceSymbol().isSyncFuzzySearch()).isTrue();
+
+    // when / then: null во вложенных полях capabilities пропускается и не нарушает non-null инварианты
+    Files.writeString(configFile, "{\"capabilities\": {\"textDocumentSync\": null}}");
+    assertThat(configuration.update(configFile.toFile())).isTrue();
+    assertThat(configuration.getCapabilities().getTextDocumentSync()).isNotNull();
+    assertThat(configuration.getCapabilities().getTextDocumentSync().getChange())
+      .isEqualTo(TextDocumentSyncKind.Incremental);
+
+    Files.writeString(configFile, "{\"capabilities\": {\"textDocumentSync\": {\"change\": null}}}");
+    assertThat(configuration.update(configFile.toFile())).isTrue();
+    assertThat(configuration.getCapabilities().getTextDocumentSync().getChange())
+      .isEqualTo(TextDocumentSyncKind.Incremental);
   }
 
   private static GlobalLanguageServerConfiguration createConfiguration(

@@ -146,4 +146,70 @@ class ConfigurationFileSystemWatcherTest {
         .isEqualTo("ONSAVE");
     });
   }
+
+  @Test
+  void testWorkspaceConfigWatcherSurvivesEmptyFileCreation() throws IOException {
+    // given: редактор создал пустой файл конфигурации до записи содержимого
+    var workspaceUri = serverContext.getWorkspaceUri();
+    var configuration = serverContext.getLanguageServerConfiguration();
+    var configFile = new File(workspaceDir.toFile(), ".bsl-language-server.json");
+    FileUtils.writeStringToFile(configFile, "", StandardCharsets.UTF_8);
+
+    await().atMost(10, SECONDS).untilAsserted(() -> {
+      WorkspaceContextHolder.set(workspaceUri);
+      watcher.watch();
+      assertThat(configuration.getConfigurationFile())
+        .isNotNull()
+        .satisfies(file -> assertThat(Absolute.path(file)).isEqualTo(Absolute.path(configFile)));
+    });
+    assertThat(configuration.getDiagnosticsOptions().getComputeTrigger().name())
+      .isEqualTo("ONSAVE");
+
+    // when: после пустого файла дописывается валидный JSON — WatchKey остался активным
+    FileUtils.writeStringToFile(
+      configFile,
+      "{\"diagnostics\": {\"computeTrigger\": \"never\"}}",
+      StandardCharsets.UTF_8
+    );
+
+    await().atMost(10, SECONDS).untilAsserted(() -> {
+      WorkspaceContextHolder.set(workspaceUri);
+      watcher.watch();
+      assertThat(configuration.getDiagnosticsOptions().getComputeTrigger().name())
+        .isEqualTo("NEVER");
+    });
+  }
+
+  @Test
+  void testWorkspaceConfigWatcherSurvivesMalformedJson() throws IOException {
+    // given: пользователь сохранил недописанный/битый JSON
+    var workspaceUri = serverContext.getWorkspaceUri();
+    var configuration = serverContext.getLanguageServerConfiguration();
+    var configFile = new File(workspaceDir.toFile(), ".bsl-language-server.json");
+    FileUtils.writeStringToFile(configFile, "{ broken", StandardCharsets.UTF_8);
+
+    await().atMost(10, SECONDS).untilAsserted(() -> {
+      WorkspaceContextHolder.set(workspaceUri);
+      watcher.watch();
+      assertThat(configuration.getConfigurationFile())
+        .isNotNull()
+        .satisfies(file -> assertThat(Absolute.path(file)).isEqualTo(Absolute.path(configFile)));
+    });
+    assertThat(configuration.getDiagnosticsOptions().getComputeTrigger().name())
+      .isEqualTo("ONSAVE");
+
+    // when: JSON исправлен и сохранён — перечитывание по-прежнему работает
+    FileUtils.writeStringToFile(
+      configFile,
+      "{\"diagnostics\": {\"computeTrigger\": \"onType\"}}",
+      StandardCharsets.UTF_8
+    );
+
+    await().atMost(10, SECONDS).untilAsserted(() -> {
+      WorkspaceContextHolder.set(workspaceUri);
+      watcher.watch();
+      assertThat(configuration.getDiagnosticsOptions().getComputeTrigger().name())
+        .isEqualTo("ONTYPE");
+    });
+  }
 }

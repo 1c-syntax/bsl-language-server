@@ -50,17 +50,18 @@ import lombok.SneakyThrows;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.beanutils.PropertyUtils;
+import org.apache.commons.io.input.BOMInputStream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Scope;
 import org.springframework.context.annotation.ScopedProxyMode;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -181,13 +182,25 @@ public class LanguageServerConfiguration {
   @Nullable
   private LanguageServerConfiguration initialSnapshot;
 
+  @JsonIgnore
+  @Getter(AccessLevel.NONE)
+  @Setter(value = AccessLevel.NONE)
+  @EqualsAndHashCode.Exclude
+  @ToString.Exclude
+  private boolean referencesExplicitlyNull;
+
   /**
    * Применить независимый снимок настроек ссылок.
    *
    * @param referencesOptions новые настройки ссылок.
    */
   @JsonProperty("references")
-  public void setReferencesOptions(ReferencesOptions referencesOptions) {
+  public void setReferencesOptions(@Nullable ReferencesOptions referencesOptions) {
+    if (referencesOptions == null) {
+      this.referencesExplicitlyNull = true;
+      return;
+    }
+    this.referencesExplicitlyNull = false;
     this.referencesOptions = new ReferencesOptions(referencesOptions.getCommonModuleAccessors());
   }
 
@@ -263,13 +276,16 @@ public class LanguageServerConfiguration {
    * Публикует {@link LanguageServerConfigurationChangedEvent} через AOP аспект.
    *
    * @param configurationFile Файл с конфигурацией
+   * @return {@code true}, если настройки были успешно прочитаны и применены из файла
    */
-  public void update(@Nullable File configurationFile) {
-    if (configurationFile != null && configurationFile.exists() && !configurationFile.isDirectory()) {
-      loadConfigurationFile(configurationFile);
-      this.configurationFile = configurationFile;
+  public boolean update(@Nullable File configurationFile) {
+    if (configurationFile == null || !configurationFile.exists() || configurationFile.isDirectory()) {
+      return false;
     }
+    var applied = loadConfigurationFile(configurationFile);
+    this.configurationFile = configurationFile;
     // Событие публикуется через EventPublisherAspect
+    return applied;
   }
 
   /**
@@ -315,35 +331,68 @@ public class LanguageServerConfiguration {
     return rootPath;
   }
 
-  private void loadConfigurationFile(File configurationFile) {
+  private boolean loadConfigurationFile(File configurationFile) {
     var mapper = JsonMapper.builder()
       .enable(ACCEPT_CASE_INSENSITIVE_ENUMS)
       .build();
 
     LanguageServerConfiguration configuration;
-    try (var inputStream = Files.newInputStream(configurationFile.toPath())) {
-      configuration = mapper.readValue(inputStream, LanguageServerConfiguration.class);
-    } catch (IOException e) {
+    try (
+      var inputStream = BOMInputStream.builder().setPath(configurationFile.toPath()).get();
+      var parser = mapper.createParser(inputStream)
+    ) {
+      if (parser.nextToken() == null) {
+        LOGGER.debug("Configuration file {} is empty, skipping deserialization", configurationFile);
+        return false;
+      }
+      configuration = mapper.readValue(parser, LanguageServerConfiguration.class);
+    } catch (IOException | JacksonException e) {
       LOGGER.error("Can't deserialize configuration file", e);
-      return;
+      return false;
+    }
+
+    if (configuration == null) {
+      LOGGER.debug("Configuration file {} resolved to null, skipping deserialization", configurationFile);
+      return false;
+    }
+
+    if (configuration.language == null) {
+      configuration.language = this.language;
+    }
+    if (configuration.siteRoot == null) {
+      configuration.siteRoot = this.siteRoot;
+    }
+    if (configuration.excludePaths == null) {
+      configuration.excludePaths = new ArrayList<>(this.excludePaths);
+    }
+    if (configuration.referencesExplicitlyNull) {
+      configuration.referencesOptions = new ReferencesOptions(this.referencesOptions.getCommonModuleAccessors());
     }
 
     copyPropertiesFrom(configuration);
+    return true;
   }
 
   @SneakyThrows
   private void copyPropertiesFrom(LanguageServerConfiguration configuration) {
     // todo: refactor
     PropertyUtils.copyProperties(this, configuration);
-    PropertyUtils.copyProperties(this.inlayHintOptions, configuration.inlayHintOptions);
-    PropertyUtils.copyProperties(this.codeLensOptions, configuration.codeLensOptions);
-    PropertyUtils.copyProperties(this.completionOptions, configuration.completionOptions);
-    PropertyUtils.copyProperties(this.diagnosticsOptions, configuration.diagnosticsOptions);
-    PropertyUtils.copyProperties(this.documentLinkOptions, configuration.documentLinkOptions);
-    PropertyUtils.copyProperties(this.formattingOptions, configuration.formattingOptions);
-    PropertyUtils.copyProperties(this.semanticTokensOptions, configuration.semanticTokensOptions);
-    PropertyUtils.copyProperties(this.oscriptOptions, configuration.oscriptOptions);
-    PropertyUtils.copyProperties(this.v8PlatformOptions, configuration.v8PlatformOptions);
+    copyNestedProperties(this.inlayHintOptions, configuration.inlayHintOptions);
+    copyNestedProperties(this.codeLensOptions, configuration.codeLensOptions);
+    copyNestedProperties(this.completionOptions, configuration.completionOptions);
+    copyNestedProperties(this.diagnosticsOptions, configuration.diagnosticsOptions);
+    copyNestedProperties(this.documentLinkOptions, configuration.documentLinkOptions);
+    copyNestedProperties(this.formattingOptions, configuration.formattingOptions);
+    copyNestedProperties(this.semanticTokensOptions, configuration.semanticTokensOptions);
+    copyNestedProperties(this.oscriptOptions, configuration.oscriptOptions);
+    copyNestedProperties(this.v8PlatformOptions, configuration.v8PlatformOptions);
+  }
+
+  @SneakyThrows
+  private static void copyNestedProperties(Object destination, @Nullable Object origin) {
+    if (origin != null) {
+      PropertyUtils.copyProperties(destination, origin);
+    }
   }
 
 }

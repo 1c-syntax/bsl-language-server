@@ -22,6 +22,8 @@
 package com.github._1c_syntax.bsl.languageserver.configuration.capabilities;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.eclipse.lsp4j.TextDocumentSyncKind;
@@ -39,5 +41,6 @@ public class TextDocumentSyncCapabilityOptions {
   /**
    * Стратегия уведомления об изменениях (None, Full, Incremental).
    */
+  @JsonSetter(nulls = Nulls.SKIP)
   private TextDocumentSyncKind change = DEFAULT_CHANGE;
 }
