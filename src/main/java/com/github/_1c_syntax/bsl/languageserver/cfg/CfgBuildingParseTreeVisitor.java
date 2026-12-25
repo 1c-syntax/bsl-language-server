@@ -231,7 +231,9 @@ public class CfgBuildingParseTreeVisitor extends BSLParserBaseVisitor<ParseTree>
 
     // тело true
     blocks.enterBlock();
-    ctx.codeBlock().accept(this);
+    if (ctx.codeBlock() != null) {
+      ctx.codeBlock().accept(this);
+    }
     var truePart = blocks.leaveBlock();
 
     graph.addEdge(condition, truePart.begin(), CfgEdgeType.TRUE_BRANCH);
@@ -251,7 +253,9 @@ public class CfgBuildingParseTreeVisitor extends BSLParserBaseVisitor<ParseTree>
   @Override
   public ParseTree visitElseBranch(BSLParser.ElseBranchContext ctx) {
     blocks.enterBlock();
-    ctx.codeBlock().accept(this);
+    if (ctx.codeBlock() != null) {
+      ctx.codeBlock().accept(this);
+    }
     var block = blocks.leaveBlock();
 
     // на стеке находится условие

@@ -25,6 +25,7 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Optional;
 
@@ -33,7 +34,7 @@ import java.util.Optional;
 public class WhileLoopVertex extends LoopVertex {
   private final BSLParser.WhileStatementContext ast;
 
-  public BSLParser.ExpressionContext getExpression() {
+  public BSLParser.@Nullable ExpressionContext getExpression() {
     return ast.expression();
   }
 

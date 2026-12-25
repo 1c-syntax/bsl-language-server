@@ -87,7 +87,11 @@ public class AllFunctionPathMustHaveReturnDiagnostic extends AbstractVisitorDiag
   @Override
   public ParseTree visitFunction(BSLParser.FunctionContext ctx) {
 
-    if (ctx.ENDFUNCTION_KEYWORD() == null) {
+    if (ctx.ENDFUNCTION_KEYWORD() == null
+      || ctx.funcDeclaration() == null
+      || ctx.funcDeclaration().subName() == null
+      || ctx.subCodeBlock() == null
+      || ctx.subCodeBlock().codeBlock() == null) {
       return ctx;
     }
 
@@ -154,8 +158,9 @@ public class AllFunctionPathMustHaveReturnDiagnostic extends AbstractVisitorDiag
       return Optional.empty();
     }
 
-    var expression = v.getExpression();
-    if (expression.getParent() instanceof BSLParser.ElsifBranchContext elsifBranch && !ignoreMissingElseOnExit) {
+    if (!ignoreMissingElseOnExit
+      && v.getAst().orElse(null) instanceof BSLParser.ElsifBranchContext elsifBranch
+      && elsifBranch.getParent() != null) {
       return Optional.of(elsifBranch.getParent());
     }
 
@@ -189,8 +194,12 @@ public class AllFunctionPathMustHaveReturnDiagnostic extends AbstractVisitorDiag
 
   private static boolean isEndlessLoop(WhileLoopVertex whileLoop) {
     var expression = whileLoop.getExpression();
-    return expression.getChildCount() == 1
-      && expression.member(0).constValue() != null
-      && expression.member(0).constValue().TRUE() != null;
+    if (expression == null || expression.getChildCount() != 1) {
+      return false;
+    }
+    var member = expression.member(0);
+    return member != null
+      && member.constValue() != null
+      && member.constValue().TRUE() != null;
   }
 }

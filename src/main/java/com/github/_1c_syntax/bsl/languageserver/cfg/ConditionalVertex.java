@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.cfg;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import lombok.EqualsAndHashCode;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Optional;
 
@@ -39,7 +40,7 @@ public class ConditionalVertex extends BranchingVertex {
     ast = ctx;
   }
 
-  public BSLParser.ExpressionContext getExpression() {
+  public BSLParser.@Nullable ExpressionContext getExpression() {
     if (ast instanceof BSLParser.IfBranchContext ifBranch) {
       return ifBranch.expression();
     } else if (ast instanceof BSLParser.ElsifBranchContext elsifBranch) {

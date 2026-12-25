@@ -437,4 +437,55 @@ class AllFunctionPathMustHaveReturnDiagnosticTest extends AbstractDiagnosticTest
     assertThat(diagnostics, true)
       .hasRange(0, 8, 0, 12);
   }
+
+  @Test
+  void testIncompleteWhileAndElsifConditionsDoNotThrow() {
+    var samples = List.of(
+      """
+        Функция Тест()
+          Пока И
+            Возврат 1;
+          КонецЦикла;
+        КонецФункции""",
+      """
+        Функция Тест()
+          Пока Цикл
+            Возврат 1;
+          КонецЦикла;
+        КонецФункции""",
+      """
+        Функция Тест()
+          Если Условие Тогда
+            Возврат 1;
+          ИначеЕсли Тогда
+            Возврат 2;
+          КонецЕсли;
+        КонецФункции""",
+      """
+        Функция Тест()
+          Если Условие Тогда
+            Возврат 1;
+          ИначеЕсли
+            Возврат 2;
+          КонецЕсли;
+        КонецФункции"""
+    );
+
+    var defaultConfig = diagnosticInstance.getInfo().getDefaultConfiguration();
+    var loopsCanBeSkippedConfig = diagnosticInstance.getInfo().getDefaultConfiguration();
+    loopsCanBeSkippedConfig.put("loopsExecutedAtLeastOnce", false);
+
+    try {
+      for (var sample : samples) {
+        var documentContext = TestUtils.getDocumentContext(sample);
+        diagnosticInstance.configure(defaultConfig);
+        assertThat(getDiagnostics(documentContext)).isNotNull();
+
+        diagnosticInstance.configure(loopsCanBeSkippedConfig);
+        assertThat(getDiagnostics(documentContext)).isNotNull();
+      }
+    } finally {
+      diagnosticInstance.configure(defaultConfig);
+    }
+  }
 }
