@@ -21,6 +21,10 @@
  */
 package com.github._1c_syntax.bsl.languageserver.configuration;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github._1c_syntax.bsl.languageserver.configuration.codelens.CodeLensOptions;
 import com.github._1c_syntax.bsl.languageserver.configuration.diagnostics.DiagnosticsOptions;
 import com.github._1c_syntax.bsl.languageserver.configuration.diagnostics.Mode;
@@ -35,11 +39,13 @@ import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,7 +53,6 @@ import java.util.Map;
 
 import static com.github._1c_syntax.bsl.languageserver.configuration.Language.DEFAULT_LANGUAGE;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 @SpringBootTest
 @CleanupContextBeforeClassAndAfterEachTestMethod
@@ -227,7 +232,7 @@ class LanguageServerConfigurationTest {
   @Test
   void updateFromBlankFilesKeepsPreviousConfiguration(@TempDir Path tempDir) throws IOException {
     // given
-    configuration.update(new File(PATH_TO_CONFIGURATION_FILE));
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
 
     var zeroBytesFile = tempDir.resolve("empty.json");
@@ -236,34 +241,62 @@ class LanguageServerConfigurationTest {
     var whitespaceFile = tempDir.resolve("whitespace.json");
     Files.writeString(whitespaceFile, "   \n\t  ");
 
+    var bomOnlyFile = tempDir.resolve("bom-only.json");
+    Files.write(bomOnlyFile, new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
+
+    var bomWithJsonFile = tempDir.resolve("bom-json.json");
+    Files.writeString(bomWithJsonFile, "\uFEFF{\"language\": \"ru\"}", StandardCharsets.UTF_8);
+
     // when / then
-    assertThatCode(() -> configuration.update(zeroBytesFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.update(null)).isFalse();
+    assertThat(configuration.update(tempDir.toFile())).isFalse();
+
+    assertThat(configuration.update(zeroBytesFile.toFile())).isFalse();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
 
-    assertThatCode(() -> configuration.update(whitespaceFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.update(whitespaceFile.toFile())).isFalse();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+
+    var logger = (Logger) LoggerFactory.getLogger(LanguageServerConfiguration.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(configuration.update(bomOnlyFile.toFile())).isFalse();
+      assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+      assertThat(appender.list)
+        .noneMatch(event -> event.getLevel() == Level.ERROR);
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(configuration.update(bomWithJsonFile.toFile())).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.RU);
   }
 
   @Test
   void updateFromMalformedJsonKeepsPreviousConfiguration(@TempDir Path tempDir) throws IOException {
     // given
-    configuration.update(new File(PATH_TO_CONFIGURATION_FILE));
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
 
     var brokenFile = tempDir.resolve("broken.json");
     Files.writeString(brokenFile, "{ broken");
 
     // when / then
-    assertThatCode(() -> configuration.update(brokenFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.update(brokenFile.toFile())).isFalse();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
   }
 
   @Test
   void updateFromNullLiteralAndNullNestedSectionDoesNotThrow(@TempDir Path tempDir) throws IOException {
     // given
-    configuration.update(new File(PATH_TO_CONFIGURATION_FILE));
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
     assertThat(configuration.getDiagnosticsOptions().getParameters()).hasSize(2);
+    var originalSiteRoot = configuration.getSiteRoot();
+    var originalExcludePaths = configuration.getExcludePaths();
+    var originalAccessors = configuration.getReferencesOptions().getCommonModuleAccessors();
 
     var nullLiteralFile = tempDir.resolve("null.json");
     Files.writeString(nullLiteralFile, "null");
@@ -271,11 +304,24 @@ class LanguageServerConfigurationTest {
     var nullSectionFile = tempDir.resolve("null-section.json");
     Files.writeString(nullSectionFile, "{\"diagnostics\": null}");
 
+    var nullTopLevelFieldsFile = tempDir.resolve("null-top-level.json");
+    Files.writeString(
+      nullTopLevelFieldsFile,
+      "{\"language\": null, \"siteRoot\": null, \"excludePaths\": null, \"references\": null}"
+    );
+
     // when / then
-    assertThatCode(() -> configuration.update(nullLiteralFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.update(nullLiteralFile.toFile())).isFalse();
     assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
 
-    assertThatCode(() -> configuration.update(nullSectionFile.toFile())).doesNotThrowAnyException();
+    assertThat(configuration.update(nullTopLevelFieldsFile.toFile())).isTrue();
+    assertThat(configuration.getLanguage()).isEqualTo(Language.EN);
+    assertThat(configuration.getSiteRoot()).isEqualTo(originalSiteRoot);
+    assertThat(configuration.getExcludePaths()).isEqualTo(originalExcludePaths);
+    assertThat(configuration.getReferencesOptions().getCommonModuleAccessors()).isEqualTo(originalAccessors);
+
+    assertThat(configuration.update(new File(PATH_TO_CONFIGURATION_FILE))).isTrue();
+    assertThat(configuration.update(nullSectionFile.toFile())).isTrue();
     assertThat(configuration.getDiagnosticsOptions().getParameters()).hasSize(2);
   }
 

@@ -50,6 +50,7 @@ import lombok.SneakyThrows;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.beanutils.PropertyUtils;
+import org.apache.commons.io.input.BOMInputStream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Scope;
@@ -61,7 +62,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -188,8 +188,10 @@ public class LanguageServerConfiguration {
    * @param referencesOptions новые настройки ссылок.
    */
   @JsonProperty("references")
-  public void setReferencesOptions(ReferencesOptions referencesOptions) {
-    this.referencesOptions = new ReferencesOptions(referencesOptions.getCommonModuleAccessors());
+  public void setReferencesOptions(@Nullable ReferencesOptions referencesOptions) {
+    if (referencesOptions != null) {
+      this.referencesOptions = new ReferencesOptions(referencesOptions.getCommonModuleAccessors());
+    }
   }
 
   /**
@@ -264,13 +266,16 @@ public class LanguageServerConfiguration {
    * Публикует {@link LanguageServerConfigurationChangedEvent} через AOP аспект.
    *
    * @param configurationFile Файл с конфигурацией
+   * @return {@code true}, если настройки были успешно прочитаны и применены из файла
    */
-  public void update(@Nullable File configurationFile) {
-    if (configurationFile != null && configurationFile.exists() && !configurationFile.isDirectory()) {
-      loadConfigurationFile(configurationFile);
-      this.configurationFile = configurationFile;
+  public boolean update(@Nullable File configurationFile) {
+    if (configurationFile == null || !configurationFile.exists() || configurationFile.isDirectory()) {
+      return false;
     }
+    var applied = loadConfigurationFile(configurationFile);
+    this.configurationFile = configurationFile;
     // Событие публикуется через EventPublisherAspect
+    return applied;
   }
 
   /**
@@ -316,32 +321,43 @@ public class LanguageServerConfiguration {
     return rootPath;
   }
 
-  private void loadConfigurationFile(File configurationFile) {
+  private boolean loadConfigurationFile(File configurationFile) {
     var mapper = JsonMapper.builder()
       .enable(ACCEPT_CASE_INSENSITIVE_ENUMS)
       .build();
 
     LanguageServerConfiguration configuration;
     try (
-      var inputStream = Files.newInputStream(configurationFile.toPath());
+      var inputStream = BOMInputStream.builder().setPath(configurationFile.toPath()).get();
       var parser = mapper.createParser(inputStream)
     ) {
       if (parser.nextToken() == null) {
         LOGGER.debug("Configuration file {} is empty, skipping deserialization", configurationFile);
-        return;
+        return false;
       }
       configuration = mapper.readValue(parser, LanguageServerConfiguration.class);
     } catch (IOException | JacksonException e) {
       LOGGER.error("Can't deserialize configuration file", e);
-      return;
+      return false;
     }
 
     if (configuration == null) {
       LOGGER.debug("Configuration file {} resolved to null, skipping deserialization", configurationFile);
-      return;
+      return false;
+    }
+
+    if (configuration.language == null) {
+      configuration.language = this.language;
+    }
+    if (configuration.siteRoot == null) {
+      configuration.siteRoot = this.siteRoot;
+    }
+    if (configuration.excludePaths == null) {
+      configuration.excludePaths = new ArrayList<>(this.excludePaths);
     }
 
     copyPropertiesFrom(configuration);
+    return true;
   }
 
   @SneakyThrows

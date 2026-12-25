@@ -22,6 +22,8 @@
 package com.github._1c_syntax.bsl.languageserver.configuration.capabilities;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -36,5 +38,6 @@ public class CapabilitiesOptions {
   /**
    * Настройки синхронизации текстовых документов.
    */
+  @JsonSetter(nulls = Nulls.SKIP)
   private TextDocumentSyncCapabilityOptions textDocumentSync = new TextDocumentSyncCapabilityOptions();
 }

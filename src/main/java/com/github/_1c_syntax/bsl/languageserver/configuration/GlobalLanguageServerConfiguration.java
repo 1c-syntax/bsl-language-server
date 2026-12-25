@@ -31,6 +31,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.io.input.BOMInputStream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.ContextRefreshedEvent;
@@ -41,7 +42,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 
 import static tools.jackson.databind.MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS;
 
@@ -137,13 +137,16 @@ public class GlobalLanguageServerConfiguration {
    * Событие публикуется через AOP.
    *
    * @param configurationFile Файл с конфигурацией
+   * @return {@code true}, если настройки были успешно прочитаны и применены из файла
    */
-  public void update(@Nullable File configurationFile) {
-    if (configurationFile != null && configurationFile.exists() && !configurationFile.isDirectory()) {
-      loadFromFile(configurationFile);
-      this.configurationFile = configurationFile;
+  public boolean update(@Nullable File configurationFile) {
+    if (configurationFile == null || !configurationFile.exists() || configurationFile.isDirectory()) {
+      return false;
     }
+    var applied = loadFromFile(configurationFile);
+    this.configurationFile = configurationFile;
     // Событие публикуется через EventPublisherAspect
+    return applied;
   }
 
   /**
@@ -160,27 +163,29 @@ public class GlobalLanguageServerConfiguration {
     // Событие публикуется через EventPublisherAspect
   }
 
-  private void loadFromFile(File file) {
+  private boolean loadFromFile(File file) {
     var mapper = JsonMapper.builder()
       .enable(ACCEPT_CASE_INSENSITIVE_ENUMS)
       .build();
 
     try (
-      var inputStream = Files.newInputStream(file.toPath());
+      var inputStream = BOMInputStream.builder().setPath(file.toPath()).get();
       var parser = mapper.createParser(inputStream)
     ) {
       if (parser.nextToken() == null) {
         LOGGER.debug("Global configuration file {} is empty, skipping deserialization", file);
-        return;
+        return false;
       }
       var loaded = mapper.readValue(parser, GlobalLanguageServerConfiguration.class);
       if (loaded == null) {
         LOGGER.debug("Global configuration file {} resolved to null, skipping deserialization", file);
-        return;
+        return false;
       }
       applyLoaded(loaded);
+      return true;
     } catch (IOException | JacksonException e) {
       LOGGER.error("Can't deserialize global configuration file", e);
+      return false;
     }
   }
 
@@ -192,9 +197,7 @@ public class GlobalLanguageServerConfiguration {
       this.sendErrors = loaded.sendErrors;
     }
     this.traceLog = loaded.traceLog;
-    if (loaded.capabilities != null
-      && loaded.capabilities.getTextDocumentSync() != null
-      && loaded.capabilities.getTextDocumentSync().getChange() != null) {
+    if (loaded.capabilities != null) {
       this.capabilities.getTextDocumentSync().setChange(loaded.capabilities.getTextDocumentSync().getChange());
     }
     if (loaded.workspaceSymbol != null) {
