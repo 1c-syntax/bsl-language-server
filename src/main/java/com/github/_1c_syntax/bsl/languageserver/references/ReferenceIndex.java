@@ -114,8 +114,20 @@ public class ReferenceIndex {
       .stream()
       .map(this::buildReference)
       .flatMap(Optional::stream)
-      .filter(reference -> symbol.getSymbolKind() != SymbolKind.Variable || symbol.equals(reference.symbol()))
+      .filter(reference -> symbol.getSymbolKind() != SymbolKind.Variable
+        || isSameVariableTarget(symbol, reference.symbol()))
       .collect(Collectors.toList());
+  }
+
+  private static boolean isSameVariableTarget(
+    SourceDefinedSymbol requested,
+    com.github._1c_syntax.bsl.languageserver.context.symbol.Symbol candidate
+  ) {
+    if (requested instanceof VariableSymbol expected && candidate instanceof VariableSymbol actual) {
+      return expected.getScope().equals(actual.getScope())
+        && expected.getName().equalsIgnoreCase(actual.getName());
+    }
+    return requested.equals(candidate);
   }
 
   /**
@@ -562,7 +574,7 @@ public class ReferenceIndex {
       return symbolTree.getVariableSymbol(symbolName, symbolTree.getModule());
     }
     var method = enclosingMethodOf(from)
-      .filter(enclosing -> enclosing.getOwner() == document && enclosing.getName().equalsIgnoreCase(scopeName))
+      .filter(enclosing -> enclosing.getOwner().equals(document) && enclosing.getName().equalsIgnoreCase(scopeName))
       .or(() -> symbolTree.getMethodSymbol(scopeName));
     // Из метода видны не все переменные модуля: созданная присваиванием в теле модуля
     // живёт в нём одном.

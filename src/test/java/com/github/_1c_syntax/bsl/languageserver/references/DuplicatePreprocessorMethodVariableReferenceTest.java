@@ -62,6 +62,20 @@ class DuplicatePreprocessorMethodVariableReferenceTest extends AbstractServerCon
     #КонецЕсли
     """;
 
+  private static final String DUPLICATE_VARIABLE_IN_SAME_METHOD_CODE = """
+    Процедура Проверить()
+      #Если Сервер Тогда
+      Перем Флаг;
+      #Иначе
+      Перем Флаг;
+      #КонецЕсли
+      Флаг = Истина;
+      Если Флаг Тогда
+        Сообщить(Флаг);
+      КонецЕсли;
+    КонецПроцедуры
+    """;
+
   @Autowired
   private ReferenceIndex referenceIndex;
 
@@ -72,7 +86,7 @@ class DuplicatePreprocessorMethodVariableReferenceTest extends AbstractServerCon
   private ApplicationContext applicationContext;
 
   @Test
-  void localVariablesInDuplicatePreprocessorMethodsResolveToOwnMethodScope() {
+  void localVariablesInDuplicatePreprocessorMethodsResolveByPosition() {
     // given
     var documentContext = TestUtils.getDocumentContext(DUPLICATE_METHOD_CODE, context);
     var uri = documentContext.getUri();
@@ -92,7 +106,7 @@ class DuplicatePreprocessorMethodVariableReferenceTest extends AbstractServerCon
     var secondStopReassignment = new Position(11, 6);
     var secondObjectUsage = new Position(12, 15);
 
-    // when / then: getReference and getTargetSymbol point to each method's own symbols
+    // when / then
     assertThat(referenceIndex.getReference(uri, firstObjectUsage)).get().satisfies(ref -> {
       assertThat(ref.from()).isEqualTo(firstMethod);
       assertThat(ref.symbol()).isEqualTo(firstObject);
@@ -118,8 +132,19 @@ class DuplicatePreprocessorMethodVariableReferenceTest extends AbstractServerCon
       assertThat(ref.occurrenceType()).isEqualTo(OccurrenceType.REFERENCE);
     });
     assertThat(referenceIndex.getTargetSymbol(uri, secondStopUsage)).contains(secondStop);
+  }
 
-    // getReferencesTo isolates variables of the first and second methods
+  @Test
+  void referencesToDiagnosticsAndTypesAreIsolatedAcrossDuplicatePreprocessorMethods() {
+    // given
+    var documentContext = TestUtils.getDocumentContext(DUPLICATE_METHOD_CODE, context);
+    var symbolTree = documentContext.getSymbolTree();
+    var methods = symbolTree.getMethods();
+    var firstObject = symbolTree.getVariableSymbol("Объект", methods.get(0)).orElseThrow();
+    var secondObject = symbolTree.getVariableSymbol("Объект", methods.get(1)).orElseThrow();
+    var secondStop = symbolTree.getVariableSymbol("Остановить", methods.get(1)).orElseThrow();
+
+    // when / then: getReferencesTo isolates variables of the first and second methods
     var refsToFirstObject = referenceIndex.getReferencesTo(firstObject);
     assertThat(refsToFirstObject)
       .isNotEmpty()
@@ -151,12 +176,31 @@ class DuplicatePreprocessorMethodVariableReferenceTest extends AbstractServerCon
     appender.start();
     logger.addAppender(appender);
     try {
-      assertThat(typeService.expressionTypesAt(documentContext, secondStopUsage).isEmpty()).isFalse();
-      typeService.expressionTypesAt(documentContext, secondObjectUsage);
+      assertThat(typeService.expressionTypesAt(documentContext, new Position(10, 9)).isEmpty()).isFalse();
+      typeService.expressionTypesAt(documentContext, new Position(12, 15));
       assertThat(appender.list)
         .noneMatch(event -> event.getLevel() == Level.ERROR);
     } finally {
       logger.detachAppender(appender);
     }
+  }
+
+  @Test
+  void duplicateVariableDeclarationsInSameMethodPreprocessorBranchesShareReferences() {
+    // given
+    var documentContext = TestUtils.getDocumentContext(DUPLICATE_VARIABLE_IN_SAME_METHOD_CODE, context);
+    var flagDeclarations = documentContext.getSymbolTree().getVariables().stream()
+      .filter(variable -> variable.getName().equalsIgnoreCase("Флаг"))
+      .toList();
+
+    // when / then
+    assertThat(flagDeclarations).hasSize(2);
+    for (var declaration : flagDeclarations) {
+      assertThat(referenceIndex.getReferencesTo(declaration))
+        .anyMatch(ref -> ref.occurrenceType() == OccurrenceType.REFERENCE);
+    }
+
+    var diagnostic = applicationContext.getBean(UnusedLocalVariableDiagnostic.class);
+    assertThat(diagnostic.getDiagnostics(documentContext)).isEmpty();
   }
 }
