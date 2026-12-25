@@ -181,19 +181,11 @@ final class FlowLayout {
         // переменным в нём — самое частое место, где спрашивают тип. Регистрируем выражение
         // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
         // условием (сужение применяется к рёбрам ветвления, то есть дальше).
-        case ConditionalVertex conditional -> {
-          var expression = conditional.getExpression();
-          if (expression != null) {
-            addSlot(slots, byStatement, expression, expression.getStop(), vertex);
-          }
-        }
+        case ConditionalVertex conditional ->
+          addSlot(slots, byStatement, conditional.getExpression(), stopToken(conditional.getExpression()), vertex);
         // Условие «Пока …» — то же самое.
-        case WhileLoopVertex loop -> {
-          var expression = loop.getExpression();
-          if (expression != null) {
-            addSlot(slots, byStatement, expression, expression.getStop(), vertex);
-          }
-        }
+        case WhileLoopVertex loop ->
+          addSlot(slots, byStatement, loop.getExpression(), stopToken(loop.getExpression()), vertex);
         case null, default -> {
           // прочие вершины операторов не содержат
         }
@@ -283,17 +275,20 @@ final class FlowLayout {
    *
    * @param slots       накапливаемый список.
    * @param byStatement карта «оператор → слот».
-   * @param statement   узел оператора.
+   * @param statement   узел оператора; при {@code null} слот не добавляется.
    * @param stopToken   последний токен, входящий в границы; {@code null} — начало оператора.
    * @param vertex      вершина, которой принадлежит оператор.
    */
   private static void addSlot(
     List<Slot> slots,
     Map<ParserRuleContext, Slot> byStatement,
-    ParserRuleContext statement,
+    @Nullable ParserRuleContext statement,
     @Nullable Token stopToken,
     CfgVertex vertex
   ) {
+    if (statement == null) {
+      return;
+    }
     var start = statement.getStart();
     var stop = stopToken != null && !isBefore(stopToken, start) ? stopToken : start;
     var slot = new Slot(
@@ -306,6 +301,10 @@ final class FlowLayout {
     );
     slots.add(slot);
     byStatement.put(statement, slot);
+  }
+
+  private static @Nullable Token stopToken(@Nullable ParserRuleContext context) {
+    return context == null ? null : context.getStop();
   }
 
   private static boolean isBefore(Token candidate, Token reference) {
