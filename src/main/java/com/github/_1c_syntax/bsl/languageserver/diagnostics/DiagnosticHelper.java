@@ -116,30 +116,29 @@ public final class DiagnosticHelper {
   /**
    * Настроить параметры диагностики из конфигурации.
    *
-   * @param diagnostic    Диагностика для настройки
-   * @param configuration Карта конфигурации с параметрами
+   * @param diagnostic       Диагностика для настройки
+   * @param rawConfiguration Карта конфигурации с параметрами
    */
-  public static void configureDiagnostic(BSLDiagnostic diagnostic, @Nullable Map<String, Object> configuration) {
-    if (configuration == null || configuration.isEmpty()) {
+  public static void configureDiagnostic(
+    BSLDiagnostic diagnostic,
+    @Nullable Map<String, Object> rawConfiguration
+  ) {
+    if (rawConfiguration == null || rawConfiguration.isEmpty()) {
+      return;
+    }
+
+    var configuration = resolveConfiguration(diagnostic, rawConfiguration);
+    if (configuration.isEmpty()) {
       return;
     }
 
     diagnostic.getInfo().getParameters().stream()
-      .filter(diagnosticParameterInfo -> configuration.containsKey(diagnosticParameterInfo.getName())
-        && SUPPORTED_PARAMETER_TYPES.contains(diagnosticParameterInfo.getType()))
+      .filter(diagnosticParameterInfo -> configuration.containsKey(diagnosticParameterInfo.getName()))
       .forEach((DiagnosticParameterInfo diagnosticParameterInfo) -> {
-        var convertedValue = resolveParameterValue(
-          diagnostic,
-          diagnosticParameterInfo,
-          configuration.get(diagnosticParameterInfo.getName())
-        );
-        if (convertedValue == null) {
-          return;
-        }
         try {
           var field = getParameterField(diagnostic.getClass(), diagnosticParameterInfo.getName());
           if (field.trySetAccessible()) {
-            field.set(diagnostic, convertedValue);
+            field.set(diagnostic, configuration.get(field.getName()));
           }
         } catch (NoSuchFieldException | IllegalAccessException | IllegalArgumentException e) {
           LOGGER.warn(
@@ -150,6 +149,23 @@ public final class DiagnosticHelper {
           );
         }
       });
+  }
+
+  private static Map<String, Object> resolveConfiguration(
+    BSLDiagnostic diagnostic,
+    Map<String, Object> rawConfiguration
+  ) {
+    Map<String, Object> resolved = new HashMap<>();
+    for (DiagnosticParameterInfo parameterInfo : diagnostic.getInfo().getParameters()) {
+      var name = parameterInfo.getName();
+      if (rawConfiguration.containsKey(name) && SUPPORTED_PARAMETER_TYPES.contains(parameterInfo.getType())) {
+        var convertedValue = resolveParameterValue(diagnostic, parameterInfo, rawConfiguration.get(name));
+        if (convertedValue != null) {
+          resolved.put(name, convertedValue);
+        }
+      }
+    }
+    return resolved;
   }
 
   private static @Nullable Object resolveParameterValue(
@@ -201,50 +217,53 @@ public final class DiagnosticHelper {
   }
 
   private static @Nullable Integer toInteger(Object rawValue) {
-    Integer result;
-    if (rawValue instanceof Integer value) {
-      result = value;
-    } else if (rawValue instanceof String text) {
-      try {
-        result = Integer.valueOf(text.trim());
-      } catch (NumberFormatException ignored) {
-        result = null;
-      }
-    } else {
-      result = null;
+    return switch (rawValue) {
+      case Integer value -> value;
+      case String text -> parseInteger(text);
+      default -> null;
+    };
+  }
+
+  private static @Nullable Integer parseInteger(String text) {
+    try {
+      return Integer.valueOf(text.trim());
+    } catch (NumberFormatException _) {
+      return null;
     }
-    return result;
   }
 
   private static @Nullable Float toFloat(Object rawValue) {
-    Float candidate;
-    if (rawValue instanceof Number number) {
-      candidate = number.floatValue();
-    } else if (rawValue instanceof String text) {
-      try {
-        candidate = Float.parseFloat(text.trim());
-      } catch (NumberFormatException ignored) {
-        candidate = null;
-      }
-    } else {
-      candidate = null;
-    }
+    var candidate = switch (rawValue) {
+      case Number number -> number.floatValue();
+      case String text -> parseFloat(text);
+      default -> null;
+    };
     return candidate != null && Float.isFinite(candidate) ? candidate : null;
   }
 
+  private static @Nullable Float parseFloat(String text) {
+    try {
+      return Float.parseFloat(text.trim());
+    } catch (NumberFormatException _) {
+      return null;
+    }
+  }
+
   private static @Nullable Boolean toBoolean(Object rawValue) {
+    return switch (rawValue) {
+      case Boolean value -> value;
+      case String text -> parseBoolean(text);
+      default -> null;
+    };
+  }
+
+  private static @Nullable Boolean parseBoolean(String text) {
+    var trimmed = text.trim();
     Boolean result;
-    if (rawValue instanceof Boolean value) {
-      result = value;
-    } else if (rawValue instanceof String text) {
-      var trimmed = text.trim();
-      if ("true".equalsIgnoreCase(trimmed)) {
-        result = Boolean.TRUE;
-      } else if ("false".equalsIgnoreCase(trimmed)) {
-        result = Boolean.FALSE;
-      } else {
-        result = null;
-      }
+    if ("true".equalsIgnoreCase(trimmed)) {
+      result = Boolean.TRUE;
+    } else if ("false".equalsIgnoreCase(trimmed)) {
+      result = Boolean.FALSE;
     } else {
       result = null;
     }
