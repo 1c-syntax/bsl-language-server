@@ -515,6 +515,9 @@
                 "UnusedParameters": {
                     "$ref": "parameters-schema.json#/definitions/UnusedParameters"
                 },
+                "UnusedTempTableField": {
+                    "$ref": "parameters-schema.json#/definitions/UnusedTempTableField"
+                },
                 "UsageWriteLogEvent": {
                     "$ref": "parameters-schema.json#/definitions/UsageWriteLogEvent"
                 },

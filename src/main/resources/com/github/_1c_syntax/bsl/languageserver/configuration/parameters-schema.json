@@ -2272,6 +2272,16 @@
             "title": "Unused parameter",
             "$id": "#/definitions/UnusedParameters"
         },
+        "UnusedTempTableField": {
+            "description": "Unused temporary table field",
+            "default": false,
+            "type": [
+                "boolean",
+                "object"
+            ],
+            "title": "Unused temporary table field",
+            "$id": "#/definitions/UnusedTempTableField"
+        },
         "UsageWriteLogEvent": {
             "description": "Incorrect use of the method \"WriteLogEvent\"",
             "default": true,
