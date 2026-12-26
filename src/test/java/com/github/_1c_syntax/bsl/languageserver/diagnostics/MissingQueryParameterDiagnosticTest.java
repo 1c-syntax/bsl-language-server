@@ -250,6 +250,15 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   }
 
   @Test
+  void changedModuleVariableInvalidatesTheGuard() {
+    var source = getText("MissingQueryParameter/ChangedModuleVariableInvalidatesTheGuard");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(4, 30, 32).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
+      .isEqualTo(diagnosticInstance.getInfo().getResourceString("possible", "P"));
+  }
+
+  @Test
   void caughtFailureContinuesAfterHandler() {
     var source = getText("MissingQueryParameter/CaughtFailureContinuesAfterHandler");
     var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
@@ -261,6 +270,53 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
     var source = getText("MissingQueryParameter/FailedTernaryArmDoesNotTerminateOtherArm");
     var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
     assertThat(diagnostics, true).hasRange(1, 26, 28).hasRange(2, 30, 32).hasSize(2);
+  }
+
+  @Test
+  void helperExitsRetainTextAndBindings() {
+    var source = getText("MissingQueryParameter/HelperExits");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(8, 25, 27).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
+      .isEqualTo(diagnosticInstance.getInfo().getResourceString("possible", "P"));
+    var bound = source.replace("Else", "Q.SetParameter(\"P\", 1); Else");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(bound, context))).isEmpty();
+  }
+
+  @Test
+  void helperFailurePreservesCompletedMutations() {
+    var source = getText("MissingQueryParameter/HelperFailure");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+    var missing = source.replace("SetParameter(\"P\"", "SetParameter(\"Other\"");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(missing, context)), true).hasRange(1, 26, 28).hasSize(1);
+  }
+
+  @Test
+  void localHelperNeedsAReachableCaller() {
+    var source = getText("MissingQueryParameter/UnreachableHelper");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+    var reachable = source.replace("False", "True");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(reachable, context)), true).hasRange(7, 26, 28).hasSize(1);
+  }
+
+  @Test
+  void numericBoundsPruneOnlyProvablyEmptyLoops() {
+    var source = getText("MissingQueryParameter/NumericBounds");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+    for (var bound : List.of("1", "Limit")) {
+      var reachable = source.replace("To 0", "To " + bound);
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(reachable, context)), true).hasRange(1, 26, 28).hasSize(1);
+    }
+  }
+
+  @Test
+  void expressionFailureReachesHandlerAndSuccessContinues() {
+    var source = getText("MissingQueryParameter/ExpressionFailure");
+    for (var expression : List.of("?(Flag, Q.Execute(), False)", "Flag And Q.Execute()")) {
+      var variant = source.replace("?(Flag, Q.Execute(), False)", expression);
+      var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
+      assertThat(diagnostics, true).hasRange(1, 26, 28).hasRange(2, 26, 28).hasRange(3, 34, 36).hasSize(3);
+    }
   }
 
   private static String coordinates(org.eclipse.lsp4j.Range range) {

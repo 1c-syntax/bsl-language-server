@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Состояние одной альтернативы CFG. Значения и состояния экземпляров неизменяемы. */
 @EqualsAndHashCode
@@ -99,9 +100,6 @@ final class QueryParameterState {
 
   /** На границе лимита сохраняются только совместимые значения и гарантированные установки. */
   QueryParameterState merge(QueryParameterState other) {
-    if (normal != other.normal) {
-      return normal ? copy() : other.copy();
-    }
     var merged = copy();
     merged.variables.entrySet().removeIf(e -> !e.getValue().equals(other.variables.get(e.getKey())));
     merged.guards.entrySet().removeIf(e -> !e.getValue().equals(other.guards.get(e.getKey())));
@@ -132,6 +130,30 @@ final class QueryParameterState {
         }
       }
     }
+  }
+
+  /** Стоимость переноса зависит от числа известных значений, а не от всех переменных модуля. */
+  void importShared(QueryParameterState from, Set<String> caller, Set<String> callee) {
+    if (caller.isEmpty() || callee.isEmpty()) {
+      return;
+    }
+    Predicate<String> shared = name -> caller.contains(name) && callee.contains(name);
+    Predicate<String> sharedGuard = key ->
+      shared.test(key.startsWith("filled:") ? key.substring("filled:".length()) : key);
+    // Вызов мог сбросить значение или условие. Локальные переменные с тем же именем не затрагиваются.
+    variables.keySet().removeIf(shared);
+    guards.keySet().removeIf(sharedGuard);
+    from.variables.forEach((name, value) -> {
+      if (shared.test(name)) {
+        variables.put(name, value);
+        importQuery(value, from);
+      }
+    });
+    from.guards.forEach((name, value) -> {
+      if (sharedGuard.test(name)) {
+        guards.put(name, value);
+      }
+    });
   }
 
   void importValue(String name, Value value, QueryParameterState from) {

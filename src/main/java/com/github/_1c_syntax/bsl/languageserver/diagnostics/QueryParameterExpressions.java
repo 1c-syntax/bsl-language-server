@@ -32,6 +32,8 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.TerminalNode;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -50,6 +52,10 @@ final class QueryParameterExpressions {
   private final QueryParameterFlow.Body current;
   private final ParserRuleContext caller;
   private final Set<ExecutionContext> context;
+  final List<QueryParameterState> failures = new ArrayList<>();
+  private final List<List<Integer>> paths = new ArrayList<>();
+  private int pathIndex;
+  private int callIndex;
 
   QueryParameterExpressions(QueryParameterFlow flow, QueryParameterFlow.Body current, ParserRuleContext caller,
                             Set<ExecutionContext> context) {
@@ -57,6 +63,40 @@ final class QueryParameterExpressions {
     this.flow = flow;
     this.caller = caller;
     this.context = context;
+  }
+
+  // При нескольких выходах помощника повторяем только текущую вершину с другим выбором результата.
+  // Результат вызова уже в кэше, инструкции до него применяются к исходному состоянию вершины.
+  private QueryParameterState select(List<QueryParameterState> exits) {
+    if (exits.size() == 1) {
+      return exits.getFirst();
+    }
+    if (paths.isEmpty()) {
+      paths.add(new ArrayList<>());
+    }
+    var path = paths.get(pathIndex);
+    if (callIndex == path.size()) {
+      for (int i = 1; i < exits.size() && paths.size() < QueryParameterFlow.ALTERNATIVES; i++) {
+        var next = new ArrayList<>(path);
+        next.add(i);
+        paths.add(next);
+      }
+      path.add(0);
+    }
+    return exits.get(path.get(callIndex++));
+  }
+
+  boolean nextPath() {
+    if (paths.isEmpty()) {
+      return false;
+    }
+    callIndex = 0;
+    if (++pathIndex < paths.size()) {
+      return true;
+    }
+    pathIndex = 0;
+    paths.clear();
+    return false;
   }
 
   void statement(ParserRuleContext node, QueryParameterState state) {
@@ -78,14 +118,31 @@ final class QueryParameterExpressions {
     }
   }
 
-  void loopHeader(ParserRuleContext node, QueryParameterState state) {
+  Boolean loopHeader(ParserRuleContext node, QueryParameterState state) {
     if (node instanceof BSLParser.ForEachStatementContext loop) {
       expression(loop.expression(), state);
       state.bind(key(loop.IDENTIFIER().getText()), VALUE);
     } else if (node instanceof BSLParser.ForStatementContext loop) {
       loop.expression().forEach(expr -> expression(expr, state));
       state.bind(key(loop.IDENTIFIER().getText()), VALUE);
+      if (loop.expression().size() == 2) {
+        var from = number(loop.expression(0));
+        var to = number(loop.expression(1));
+        if (from != null && to != null && from.compareTo(to) > 0) {
+          return false;
+        }
+      }
     }
+    return null;
+  }
+
+  private static BigDecimal number(BSLParser.ExpressionContext expr) {
+    if (expr.member().size() != 1 || expr.member(0).constValue() == null
+      || expr.member(0).constValue().numeric() == null) {
+      return null;
+    }
+    var text = expr.getText();
+    return text.matches("[+-]?[0-9]+([.][0-9]+)?") ? new BigDecimal(text) : null;
   }
 
   private void assign(BSLParser.AssignmentContext assignment, QueryParameterState state) {
@@ -152,6 +209,10 @@ final class QueryParameterExpressions {
       var target = result == VALUE ? state.copy() : state;
       var operand = and ? sequence(expr, target, start, i + 1) : logical(expr, target, start, i + 1, true);
       if (target != state) {
+        if (!target.normal) {
+          failures.add(target);
+          return decisive;
+        }
         state.adopt(state.merge(target));
       }
       if (start == first && i + 1 == end) {
@@ -238,10 +299,17 @@ final class QueryParameterExpressions {
     var other = state.copy();
     var left = expression(ternary.expression(1), state);
     var right = expression(ternary.expression(2), other);
-    var value = state.normal != other.normal ? (state.normal ? left : right)
-      : left.equals(right) ? left : VALUE;
+    if (!other.normal) {
+      failures.add(other);
+      return left;
+    }
+    if (!state.normal) {
+      failures.add(state.copy());
+      state.adopt(other);
+      return right;
+    }
     state.adopt(state.merge(other));
-    return value;
+    return left.equals(right) ? left : VALUE;
   }
 
   private static Value lookup(TerminalNode identifier, QueryParameterState state) {
@@ -457,13 +525,9 @@ final class QueryParameterExpressions {
   private Value local(BSLParser.GlobalMethodCallContext call, List<Value> args, QueryParameterFlow.Body body,
                       QueryParameterState state) {
     var frame = new QueryParameterState();
-    var shared = flow.moduleNames(body);
-    for (var name : shared) {
-      if (flow.moduleNames(current).contains(name)) {
-        frame.importValue(name, state.variables.getOrDefault(name, VALUE), state);
-        frame.copyGuard(name, state, name);
-      }
-    }
+    var callerNames = flow.moduleNames(current);
+    var calleeNames = flow.moduleNames(body);
+    frame.importShared(state, callerNames, calleeNames);
     for (int i = 0; i < body.params().size(); i++) {
       var param = body.params().get(i);
       var name = key(param.IDENTIFIER().getText());
@@ -477,20 +541,17 @@ final class QueryParameterExpressions {
         frame.copyGuard(name, state, variable(argument));
       }
     }
-    var exit = flow.call(body, frame, call, context);
-    if (exit == null) {
+    var exits = flow.call(body, frame, call, context);
+    if (exits.isEmpty()) {
       state.normal = false;
       return VALUE;
     }
+    var exit = select(exits);
+    state.normal = exit.normal;
     for (var ref : frame.queries.keySet()) {
       state.queries.computeIfPresent(ref, (key, previous) -> exit.queries.get(ref));
     }
-    for (var name : shared) {
-      if (flow.moduleNames(current).contains(name)) {
-        state.importValue(name, exit.variables.getOrDefault(name, VALUE), exit);
-        state.copyGuard(name, exit, name);
-      }
-    }
+    state.importShared(exit, callerNames, calleeNames);
     state.importQuery(exit.returned, exit);
     for (int i = 0; i < args.size(); i++) {
       var param = body.params().get(i);
