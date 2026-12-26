@@ -45,6 +45,8 @@ class StringIndexAccessDiagnosticTest extends AbstractDiagnosticTest<StringIndex
       &НаКлиенте
       Процедура Проверить(Имя)
         Элементы["Номер"].Видимость = Ложь;
+        Элементы[("Номер")].Видимость = Ложь;
+        Элементы["Номер" + Имя].Видимость = Ложь;
         Элементы[Имя].Видимость = Ложь;
         Элементы["НеизвестныйЭлемент"].Видимость = Ложь;
         Элементы[0].Видимость = Ложь;
@@ -55,6 +57,8 @@ class StringIndexAccessDiagnosticTest extends AbstractDiagnosticTest<StringIndex
 
     assertThat(getDiagnostics(document))
       .extracting(Diagnostic::getRange, diagnostic -> DiagnosticMessage.getStringValue(diagnostic.getMessage()))
-      .containsExactly(tuple(Ranges.create(2, 10, 2, 19), "Обратитесь к элементу через точку по имени «Номер»"));
+      .containsExactly(
+        tuple(Ranges.create(2, 10, 2, 19), "Обратитесь к элементу через точку по имени «Номер»"),
+        tuple(Ranges.create(3, 10, 3, 21), "Обратитесь к элементу через точку по имени «Номер»"));
   }
 }

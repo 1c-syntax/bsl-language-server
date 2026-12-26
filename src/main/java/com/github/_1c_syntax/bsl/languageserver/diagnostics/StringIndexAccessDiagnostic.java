@@ -59,22 +59,33 @@ public class StringIndexAccessDiagnostic extends AbstractVisitorDiagnostic {
 
   @Override
   public ParseTree visitAccessIndex(BSLParser.AccessIndexContext ctx) {
-    if (ctx.LBRACK() == null) {
-      return super.visitAccessIndex(ctx);
-    }
-    var index = ExpressionAtPosition.findExpressionTree(ctx.LBRACK())
-      .map(tree -> findIndex(tree, ctx)).orElse(null);
-    if (index != null && index.getRight().getRepresentingAst() instanceof BSLParser.ConstValueContext literal) {
-      var string = literal.string();
-      if (string != null && string.STRING().size() == 1 && string.multilineString().isEmpty()) {
-        var value = string.STRING(0).getText();
-        var name = value.substring(1, value.length() - 1);
-        if (IDENTIFIER.matcher(name).matches() && canUseProperty(index.getLeft(), name)) {
-          diagnosticStorage.addDiagnostic(ctx, info.getMessage(name));
-        }
+    var name = literalName(ctx.expression());
+    var bracket = ctx.LBRACK();
+    if (name != null && bracket != null) {
+      var index = ExpressionAtPosition.findExpressionTree(bracket)
+        .map(tree -> findIndex(tree, ctx)).orElse(null);
+      if (index != null && canUseProperty(index.getLeft(), name)) {
+        diagnosticStorage.addDiagnostic(ctx, info.getMessage(name));
       }
     }
     return super.visitAccessIndex(ctx);
+  }
+
+  private static @Nullable String literalName(BSLParser.@Nullable ExpressionContext expression) {
+    if (expression == null || expression.getChildCount() != 1) {
+      return null;
+    }
+    var token = expression.getStart();
+    if (token != null && token == expression.getStop() && token.getType() == BSLParser.STRING) {
+      var value = token.getText();
+      var name = value.substring(1, value.length() - 1);
+      return IDENTIFIER.matcher(name).matches() ? name : null;
+    }
+    var member = expression.member(0);
+    if (member == null || member.unaryModifier() != null || !member.modifier().isEmpty()) {
+      return null;
+    }
+    return literalName(member.expression());
   }
 
   private boolean canUseProperty(BslExpression receiver, String name) {
