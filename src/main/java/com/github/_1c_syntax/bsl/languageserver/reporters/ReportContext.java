@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.reporters;
 
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 
 /**
@@ -31,6 +32,11 @@ import java.time.LocalDateTime;
  *
  * @param date      время начала анализа
  * @param sourceDir каталог исходных файлов
+ * @param workspaceDir каталог, относительно которого заданы пути файлов
  */
-public record ReportContext(LocalDateTime date, String sourceDir) {
+public record ReportContext(LocalDateTime date, String sourceDir, Path workspaceDir) {
+
+  public ReportContext(LocalDateTime date, String sourceDir) {
+    this(date, sourceDir, Path.of(sourceDir));
+  }
 }

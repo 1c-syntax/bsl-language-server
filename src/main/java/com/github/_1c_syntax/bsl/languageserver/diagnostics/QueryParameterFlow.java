@@ -264,7 +264,7 @@ final class QueryParameterFlow {
         return null;
       }
       visitedBodies.add(body);
-      var guards = repeatedGuards.computeIfAbsent(body, ignored -> guardNames(graph));
+      var guards = repeatedGuards.computeIfAbsent(body, ignored -> guardNames(graph, moduleNames(body)));
       if (graph.vertexSet().stream().noneMatch(PreprocessorConditionVertex.class::isInstance)) {
         return walk(body, graph, graph.edgeSet(), initial, caller, allowed, guards);
       }
@@ -282,14 +282,14 @@ final class QueryParameterFlow {
     }
   }
 
-  private static Set<String> guardNames(ControlFlowGraph graph) {
+  private static Set<String> guardNames(ControlFlowGraph graph, Set<String> shared) {
     var once = new HashSet<String>();
     var repeated = new HashSet<String>();
     for (var vertex : graph.vertexSet()) {
       var expr = condition(vertex);
       var guard = QueryParameterExpressions.guard(expr);
       if (guard != null && (guard.name().startsWith("filled:") || !once.add(guard.name())
-        || vertex instanceof WhileLoopVertex)) {
+        || shared.contains(guard.name()) || vertex instanceof WhileLoopVertex)) {
         repeated.add(guard.name());
       }
     }
@@ -335,16 +335,22 @@ final class QueryParameterFlow {
         continue;
       }
       var expr = condition(vertex);
+      Boolean known = null;
       if (vertex instanceof BasicBlockVertex block) {
         for (var statement : block.statements()) {
           transfer.statement(statement, state);
         }
       } else if (expr != null) {
-        transfer.expression(expr, state);
+        known = transfer.condition(expr, state);
       } else {
         vertex.getAst().ifPresent(node -> transfer.loopHeader(node, state));
       }
       if (!state.normal) {
+        var handler = exceptionHandler(vertex, graph, edges);
+        if (handler != null) {
+          state.normal = true;
+          pending.addLast(new Step(handler, state));
+        }
         continue;
       }
       for (var edge : graph.outgoingEdgesOf(vertex)) {
@@ -353,7 +359,7 @@ final class QueryParameterFlow {
           || target == graph.getExitPoint() && raises(vertex)) {
           continue;
         }
-        var next = branch(expr, edge, state, guards);
+        var next = branch(expr, known, edge, state, guards);
         if (next != null) {
           pending.addLast(new Step(target, next));
         }
@@ -362,19 +368,33 @@ final class QueryParameterFlow {
     return exit;
   }
 
+  private static CfgVertex exceptionHandler(CfgVertex vertex, ControlFlowGraph graph, Set<CfgEdge> edges) {
+    for (var node = vertex.getAst().orElse(null); node != null; node = node.getParent()) {
+      if (node instanceof BSLParser.TryCodeBlockContext) {
+        for (var candidate : graph.vertexSet()) {
+          if (candidate instanceof TryExceptVertex branch && branch.getTryStatement() == node.getParent()) {
+            return graph.outgoingEdgesOf(branch).stream()
+              .filter(edge -> edges.contains(edge) && edge.getType() == CfgEdgeType.FALSE_BRANCH)
+              .map(graph::getEdgeTarget).findFirst().orElse(null);
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   private static boolean raises(CfgVertex vertex) {
     return vertex instanceof BasicBlockVertex block && !block.statements().isEmpty()
       && block.statements().getLast() instanceof BSLParser.RaiseStatementContext;
   }
 
-  private static QueryParameterState branch(BSLParser.ExpressionContext expr, CfgEdge edge, QueryParameterState state,
-                                            Set<String> guards) {
+  private static QueryParameterState branch(BSLParser.ExpressionContext expr, Boolean known, CfgEdge edge,
+                                            QueryParameterState state, Set<String> guards) {
     if (expr == null || edge.getType() != CfgEdgeType.TRUE_BRANCH && edge.getType() != CfgEdgeType.FALSE_BRANCH) {
       return state;
     }
     boolean truth = edge.getType() == CfgEdgeType.TRUE_BRANCH;
     var guard = QueryParameterExpressions.guard(expr);
-    var known = QueryParameterExpressions.truth(expr, state);
     if (known != null && known != truth) {
       return null;
     }
