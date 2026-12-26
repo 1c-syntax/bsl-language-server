@@ -101,6 +101,87 @@ class TypeSetTest {
   }
 
   @Test
+  void mergeFastPathsPreserveUnknownAlternative() {
+    var known = TypeSet.of(NUMBER);
+    var incomplete = known.withUnknownAlternative(true);
+    var decorated = TypeSet.of(ARRAY).withElement(ARRAY, known);
+
+    assertThat(known.unionAlternatives(TypeSet.EMPTY)).isEqualTo(incomplete);
+    assertThat(TypeSet.EMPTY.unionAlternatives(known)).isEqualTo(incomplete);
+    assertThat(known.union(incomplete)).isEqualTo(incomplete);
+    assertThat(decorated.union(decorated.withUnknownAlternative(true)))
+      .isEqualTo(decorated.withUnknownAlternative(true));
+  }
+
+  @Test
+  void joinsMissingElementRefinementsOnlyForTheSharedOwner() {
+    var array = TypeSet.of(ARRAY).withElement(ARRAY, TypeSet.of(NUMBER));
+    var plain = TypeSet.of(ARRAY);
+
+    assertThat(array.unionAlternatives(plain).getElementTypes(ARRAY))
+      .isEqualTo(TypeSet.of(NUMBER).withUnknownAlternative(true));
+    assertThat(plain.unionAlternatives(array).getElementTypes(ARRAY))
+      .isEqualTo(TypeSet.of(NUMBER).withUnknownAlternative(true));
+    assertThat(array.unionAlternatives(TypeSet.of(STRING)).getElementTypes(ARRAY)).isEqualTo(TypeSet.of(NUMBER));
+    assertThat(array.union(plain)).isSameAs(array);
+  }
+
+  @Test
+  void joinsFieldsIgnoringCaseAndMarksOnlyMissingFieldsIncomplete() {
+    var first = TypeSet.of(STRUCTURE).withField(STRUCTURE, "Поле", TypeSet.of(NUMBER))
+      .withField(STRUCTURE, "Другое", TypeSet.of(STRING));
+    var second = TypeSet.of(STRUCTURE).withField(STRUCTURE, "поле", TypeSet.of(NUMBER));
+
+    var joined = first.unionAlternatives(second);
+
+    assertThat(joined.getLocalFields(STRUCTURE)).containsOnlyKeys("Поле", "Другое");
+    assertThat(joined.getFieldTypes("Поле")).isEqualTo(TypeSet.of(NUMBER));
+    assertThat(joined.getFieldTypes("Другое")).isEqualTo(TypeSet.of(STRING).withUnknownAlternative(true));
+    assertThat(joined.hasUnknownAlternative()).isFalse();
+    assertThat(first.union(second).getLocalFields(STRUCTURE)).containsOnlyKeys("Поле", "поле", "Другое");
+  }
+
+  @Test
+  void preservesMissingLazyRefinementsWithoutResolvingThemAtJoinTime() {
+    var reads = new java.util.concurrent.atomic.AtomicInteger();
+    var lazy = new LazyTypeSet("source", () -> {
+      reads.incrementAndGet();
+      return TypeSet.of(NUMBER);
+    });
+    var array = TypeSet.of(ARRAY).withLazyElement(ARRAY, lazy).unionAlternatives(TypeSet.of(ARRAY));
+    var structure = TypeSet.of(STRUCTURE).withLazyField(STRUCTURE, "Поле", lazy, "")
+      .unionAlternatives(TypeSet.of(STRUCTURE));
+
+    assertThat(reads.get()).isZero();
+    var incomplete = TypeSet.of(NUMBER).withUnknownAlternative(true);
+    assertThat(array.getElementTypes(ARRAY)).isEqualTo(incomplete);
+    assertThat(structure.getLocalFields(STRUCTURE).get("Поле").types()).isEqualTo(incomplete);
+  }
+
+  @Test
+  void checksDeferredAlternativeRefinementsAtReadTime() {
+    var known = TypeSet.of(NUMBER);
+    var resolved = new java.util.concurrent.atomic.AtomicReference<>(TypeSet.EMPTY);
+    var lazy = new LazyTypeSet("source", resolved::get);
+    var eagerArray = TypeSet.of(ARRAY).withElement(ARRAY, known);
+    var lazyArray = TypeSet.of(ARRAY).withLazyElement(ARRAY, lazy);
+    var eagerStructure = TypeSet.of(STRUCTURE).withField(STRUCTURE, "Поле", known);
+    var lazyStructure = TypeSet.of(STRUCTURE).withLazyField(STRUCTURE, "Поле", lazy, "");
+
+    var array = eagerArray.unionAlternatives(lazyArray);
+    var structure = eagerStructure.unionAlternatives(lazyStructure);
+
+    assertThat(array.getElementTypes(ARRAY)).isEqualTo(known.withUnknownAlternative(true));
+    assertThat(structure.getLocalFields(STRUCTURE).get("Поле").types()).isEqualTo(known.withUnknownAlternative(true));
+    assertThat(eagerArray.union(lazyArray).getElementTypes(ARRAY)).isEqualTo(known);
+    assertThat(eagerStructure.union(lazyStructure).getFieldTypes("Поле")).isEqualTo(known);
+
+    resolved.set(known);
+    assertThat(array.getElementTypes(ARRAY)).isEqualTo(known);
+    assertThat(structure.getFieldTypes("Поле")).isEqualTo(known);
+  }
+
+  @Test
   void withElementAttachesElementTypes() {
     // given / when
     var array = TypeSet.of(ARRAY).withElement(ARRAY, TypeSet.of(NUMBER));

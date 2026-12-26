@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.types.model;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -50,7 +51,7 @@ import java.util.stream.Stream;
  * Объект <b>неизменяем</b> и <b>не мемоизирует</b> результат: {@link #get()}
  * каждый раз обращается к актуальному кэшу (никакой устаревшей информации и
  * разделяемого мутабельного состояния). {@code equals}/{@code hashCode} — по
- * набору ключей (значений-идентификаторов источников), а не по результату форса,
+ * ключам источников и признаку обязательного типа каждого источника, а не по результату форса,
  * поэтому участие в {@code equals} {@link TypeSet} конечно и стабильно.
  */
 public final class LazyTypeSet {
@@ -59,17 +60,20 @@ public final class LazyTypeSet {
   // составной список) и упорядочить их нельзя. Ключи в списке не повторяются.
   private final List<Source> sources;
   private final Set<Object> keys;
+  private final Set<Object> requiredTypes;
 
   public LazyTypeSet(Object key, Supplier<TypeSet> resolver) {
     this.sources = List.of(new Source(key, resolver));
     this.keys = Set.of(key);
+    this.requiredTypes = Set.of();
   }
 
-  private LazyTypeSet(List<Source> sources) {
+  private LazyTypeSet(List<Source> sources, Set<Object> requiredTypes) {
     this.sources = sources;
     var sourceKeys = new LinkedHashSet<>();
     sources.forEach(source -> sourceKeys.add(source.key()));
     this.keys = Collections.unmodifiableSet(sourceKeys);
+    this.requiredTypes = Set.copyOf(requiredTypes);
   }
 
   /**
@@ -81,9 +85,13 @@ public final class LazyTypeSet {
     var acc = TypeSet.EMPTY;
     for (var source : sources) {
       var resolved = source.resolver().get();
-      if (resolved != null) {
-        acc = acc.union(resolved);
+      if (resolved == null) {
+        resolved = TypeSet.EMPTY;
       }
+      if (resolved.isEmpty() && requiredTypes.contains(source.key())) {
+        resolved = resolved.withUnknownAlternative(true);
+      }
+      acc = acc.union(resolved);
     }
     return acc;
   }
@@ -109,7 +117,12 @@ public final class LazyTypeSet {
         return resolved == null ? null : mapper.apply(resolved);
       }))
       .toList();
-    return new LazyTypeSet(mapped);
+    return new LazyTypeSet(mapped, requiredTypes);
+  }
+
+  /** Пустой результат источника альтернативы при чтении означает неизвестный тип. */
+  LazyTypeSet requiringKnownTypes() {
+    return requiredTypes.equals(keys) ? this : new LazyTypeSet(sources, keys);
   }
 
   /**
@@ -118,27 +131,29 @@ public final class LazyTypeSet {
    * уже входят в другую, возвращается та, что их содержит.
    */
   public static LazyTypeSet combine(LazyTypeSet a, LazyTypeSet b) {
-    if (a.keys.containsAll(b.keys)) {
+    if (a.keys.containsAll(b.keys) && a.requiredTypes.containsAll(b.requiredTypes)) {
       return a;
     }
-    if (b.keys.containsAll(a.keys)) {
+    if (b.keys.containsAll(a.keys) && b.requiredTypes.containsAll(a.requiredTypes)) {
       return b;
     }
     var merged = Stream.concat(
         a.sources.stream(),
         b.sources.stream().filter(source -> !a.keys.contains(source.key())))
       .toList();
-    return new LazyTypeSet(merged);
+    var required = new LinkedHashSet<>(a.requiredTypes);
+    required.addAll(b.requiredTypes);
+    return new LazyTypeSet(merged, required);
   }
 
   @Override
   public boolean equals(Object o) {
-    return o instanceof LazyTypeSet other && keys.equals(other.keys);
+    return o instanceof LazyTypeSet other && keys.equals(other.keys) && requiredTypes.equals(other.requiredTypes);
   }
 
   @Override
   public int hashCode() {
-    return keys.hashCode();
+    return Objects.hash(keys, requiredTypes);
   }
 
   @Override

@@ -81,6 +81,26 @@ class ExternalRootContextCacheTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void neutralRootPreservesUnknownModeAlongsideKnownTypes() {
+    withFactory("""
+      Функция Фабрика()
+      #Если Сервер Тогда
+        Возврат Новый Структура;
+      #Иначе
+        Возврат НеизвестнаяФункция();
+      #КонецЕсли
+      КонецФункции
+      """, f -> {
+      var types = inferencer.infer(f.expression(), f.document());
+      assertThat(types.refs()).extracting(TypeRef::qualifiedName).containsExactly("Структура");
+      assertThat(types.hasUnknownAlternative()).isTrue();
+      assertThat(inferencer.infer(f.expression(), f.document(), ExecutionContext.SERVER)
+        .hasUnknownAlternative()).isFalse();
+      assertThat(inferencer.infer(f.expression(), f.document(), ExecutionContext.THIN_CLIENT).isEmpty()).isTrue();
+    });
+  }
+
+  @Test
   void neutralRootThenExplicitModesDoesNotRepeatBodyInference() {
     withFactory(FACTORY, f -> {
       inferencer.infer(f.expression(), f.document());

@@ -25,6 +25,7 @@ import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.function.BinaryOperator;
 
 /**
  * Тип каждой переменной тела в одной его точке.
@@ -80,6 +81,15 @@ record FlowEnvironment(TypeSet[] types) {
    * Так сходятся пути в точке слияния.
    */
   FlowEnvironment union(FlowEnvironment other) {
+    return merge(other, TypeSet::union);
+  }
+
+  /** Слияние достижимых рёбер с сохранением неизвестной альтернативы. */
+  FlowEnvironment joinAlternatives(FlowEnvironment other) {
+    return merge(other, TypeSet::unionAlternatives);
+  }
+
+  private FlowEnvironment merge(FlowEnvironment other, BinaryOperator<TypeSet> join) {
     if (this == other) {
       return this;
     }
@@ -94,7 +104,7 @@ record FlowEnvironment(TypeSet[] types) {
       if (types[i] == other.types[i]) {
         continue;
       }
-      var united = types[i].union(other.types[i]);
+      var united = join.apply(types[i], other.types[i]);
       if (merged == null && !united.equals(types[i])) {
         merged = types.clone();
       }
