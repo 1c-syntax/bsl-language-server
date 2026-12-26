@@ -11,6 +11,7 @@ Procedure PrepareFirstView(Cancel)
 #ElsIf ThinClient Then
     PopulateServer();
 #EndIf
+    RpcService.Fetch();
 EndProcedure
 
 &НаКлиенте

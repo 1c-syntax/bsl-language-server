@@ -30,6 +30,8 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticS
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
 import com.github._1c_syntax.bsl.languageserver.references.ReferenceIndex;
+import com.github._1c_syntax.bsl.languageserver.references.model.LocationRepository;
+import com.github._1c_syntax.bsl.languageserver.references.model.SymbolOccurrence;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CallAvailability;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver;
 import com.github._1c_syntax.bsl.languageserver.types.compilation.CompilationContextResolver.Declaration;
@@ -43,6 +45,7 @@ import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.eclipse.lsp4j.SymbolKind;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -63,7 +66,7 @@ public class ServerCallsOnFormOpeningDiagnostic extends AbstractDiagnostic {
 
   private static final List<String> OPENING_EVENTS = List.of("OnOpen", "OnReopen");
 
-  private final ReferenceIndex referenceIndex;
+  private final LocationRepository locationRepository;
   private final CompilationContextResolver contextResolver;
 
   @Override
@@ -121,11 +124,18 @@ public class ServerCallsOnFormOpeningDiagnostic extends AbstractDiagnostic {
 
   private boolean invokesServer(TerminalNode name) {
     var position = Positions.create(name);
-    var resolved = referenceIndex.getTargetSymbol(documentContext.getUri(), position);
-    if (!(resolved.orElse(null) instanceof MethodSymbol method)) {
+    // Экспорт и доступность зависят от ветки препроцессора. Проверяем их для каждого объявления.
+    var symbol = locationRepository.findByPosition(documentContext.getUri(), position)
+      .map(SymbolOccurrence::symbol)
+      .orElse(null);
+    if (symbol == null || symbol.symbolKind() != SymbolKind.Method
+      || ReferenceIndex.SELF_MEMBER_SCOPE.equals(symbol.scopeName())) {
       return false;
     }
-    var owner = method.getOwner();
+    var owner = documentContext.getServerContext().getDocument(symbol.mdoRef(), symbol.moduleType()).orElse(null);
+    if (owner == null) {
+      return false;
+    }
     boolean sameModule = owner.getUri().equals(documentContext.getUri());
     if (!sameModule && owner.getModuleType() != ModuleType.CommonModule) {
       return false;
@@ -136,7 +146,7 @@ public class ServerCallsOnFormOpeningDiagnostic extends AbstractDiagnostic {
       return false;
     }
     var callerProfile = caller.orElseThrow();
-    var definitions = contextResolver.declarations(owner).getOrDefault(method.getName(), List.of());
+    var definitions = contextResolver.declarations(owner).getOrDefault(symbol.symbolName(), List.of());
     return callerProfile.contexts().stream()
       .filter(ExecutionContext.MANAGED_CLIENTS::contains)
       .anyMatch(context -> invokesServerIn(context, callerProfile, owner, definitions, sameModule));

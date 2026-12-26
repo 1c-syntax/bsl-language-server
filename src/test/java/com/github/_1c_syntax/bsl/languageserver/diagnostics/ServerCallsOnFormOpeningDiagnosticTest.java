@@ -55,7 +55,7 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
     diagnosticInstance.getInfo().refresh();
 
     var diagnostics = getDiagnostics(document);
-    assertThat(diagnostics).hasSize(5);
+    assertThat(diagnostics).hasSize(6);
     var open = language == Language.RU
       ? "Вызов из обработчика события «ПриОткрытии» может добавить обращение к серверу."
       : "This call in the “OnOpen” event handler can add a server round trip.";
@@ -67,7 +67,8 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
       .hasMessageOnRange(open, 3, 13, 3, 28)
       .hasMessageOnRange(open, 3, 40, 3, 46)
       .hasMessageOnRange(open, 11, 4, 11, 18)
-      .hasMessageOnRange(reopen, 17, 4, 17, 21);
+      .hasMessageOnRange(open, 13, 15, 13, 20)
+      .hasMessageOnRange(reopen, 18, 4, 18, 21);
   }
 
   @Test
@@ -78,7 +79,7 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
     assertThat(content).isNotEqualTo(document.getContent());
     context.rebuildDocument(document, content, 1);
 
-    assertThat(getDiagnostics(document)).hasSize(4);
+    assertThat(getDiagnostics(document)).hasSize(5);
   }
 
   @Test
@@ -114,7 +115,7 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
 
     var diagnostics = getDiagnostics(document);
     assertThat(diagnostics).hasSize(1);
-    assertThat(diagnostics, true).hasRange(17, 4, 21);
+    assertThat(diagnostics, true).hasRange(18, 4, 21);
   }
 
   private DocumentContext reportForm() {
