@@ -43,8 +43,11 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 /** Строковый литерал, одинаковый на всех достижимых путях к чтению. */
 @Component
@@ -74,8 +77,15 @@ public final class StringLiteralResolver {
     var indexed = graphs.indexedGraphOf(document, body, CfgBuildOptions.defaults());
     var active = contexts.narrowedContextsAt(document, body, Ranges.create(read).getStart())
       .or(() -> contexts.possibleContexts(document, body)).orElseThrow();
-    var flow = indexed.compiledFlow(active);
-    if (!flow.vertices().contains(vertex)) {
+    // Нельзя соединять рёбра разных режимов. Без директив у всех режимов одна общая проекция.
+    var flows = Collections.newSetFromMap(new IdentityHashMap<PreprocessorFlow, Boolean>());
+    for (var context : active) {
+      var flow = indexed.compiledFlow(Set.of(context));
+      if (flow.vertices().contains(vertex)) {
+        flows.add(flow);
+      }
+    }
+    if (flows.isEmpty()) {
       return null;
     }
 
@@ -90,7 +100,7 @@ public final class StringLiteralResolver {
     if (name == null || passedByReference(statement, name, position)) {
       return null;
     }
-    return new Search(indexed.graph(), flow, layout, symbols).find(new Read(vertex, before, name));
+    return new Search(indexed.graph(), layout, symbols).find(new Read(vertex, before, name), flows);
   }
 
   // У свойства учитываем только непосредственную запись в то же поле в этом базовом блоке.
@@ -112,25 +122,33 @@ public final class StringLiteralResolver {
   @RequiredArgsConstructor
   private static final class Search {
     private final ControlFlowGraph graph;
-    private final PreprocessorFlow flow;
     private final FlowLayout layout;
     private final SymbolTree symbols;
     private final ArrayDeque<Read> pending = new ArrayDeque<>();
     private @Nullable String result;
 
-    private @Nullable String find(Read first) {
-      var seen = new HashSet<Read>();
-      pending.add(first);
-      while (!pending.isEmpty()) {
-        var read = pending.removeFirst();
-        if (seen.add(read) && !trace(read)) {
+    private @Nullable String find(Read first, Set<PreprocessorFlow> flows) {
+      for (var flow : flows) {
+        if (!matches(first, flow)) {
           return null;
         }
       }
       return result;
     }
 
-    private boolean trace(Read read) {
+    private boolean matches(Read first, PreprocessorFlow flow) {
+      var seen = new HashSet<Read>();
+      pending.add(first);
+      while (!pending.isEmpty()) {
+        var read = pending.removeFirst();
+        if (seen.add(read) && !trace(read, flow)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    private boolean trace(Read read, PreprocessorFlow flow) {
       var statements = layout.statementsOf(read.vertex());
       for (int i = read.before() - 1; i >= 0; i--) {
         var statement = statements.get(i);
@@ -142,7 +160,7 @@ public final class StringLiteralResolver {
           return false;
         }
       }
-      return addPredecessors(read);
+      return addPredecessors(read, flow);
     }
 
     private boolean acceptSource(CfgVertex vertex, int index, BSLParser.@Nullable MemberContext source) {
@@ -162,7 +180,7 @@ public final class StringLiteralResolver {
       return true;
     }
 
-    private boolean addPredecessors(Read read) {
+    private boolean addPredecessors(Read read, PreprocessorFlow flow) {
       if (read.vertex() == graph.getEntryPoint()) {
         return false;
       }

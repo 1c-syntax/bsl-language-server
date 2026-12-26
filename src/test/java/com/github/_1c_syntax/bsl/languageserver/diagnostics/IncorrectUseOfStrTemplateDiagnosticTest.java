@@ -69,7 +69,8 @@ class IncorrectUseOfStrTemplateDiagnosticTest extends AbstractDiagnosticTest<Inc
       "Т = \"%1 / %2\"; Пока Флаг Цикл Буфер = Т; Т = Буфер; КонецЦикла;",
       "Т = \"%1 / %2\"; Изменить(Т); Т = \"%(1) / %2 %%3\";"
     );
-    assertThat(cases).allSatisfy(statements -> assertThat(checkTemplate(statements)).hasSize(1));
+    assertThat(cases).allSatisfy(statements ->
+      assertThat(checkTemplate(statements), true).hasRange(2, 14, 31).hasSize(1));
   }
 
   @Test
@@ -134,6 +135,28 @@ class IncorrectUseOfStrTemplateDiagnosticTest extends AbstractDiagnosticTest<Inc
   }
 
   @Test
+  void keepsPreprocessorPathsInTheSameCompilationContext() {
+    var source = """
+      Процедура Проверить()
+        #Если Сервер Тогда
+          Т = "%%1 / %%2";
+        #КонецЕсли
+        #Если Не Сервер Тогда
+          Т = %s;
+        #КонецЕсли
+        Результат = СтрШаблон(Т, Имя);
+      КонецПроцедуры
+      """;
+
+    var same = TestUtils.getDocumentContext(source.formatted("\"%1 / %2\""));
+    assertThat(getDiagnostics(same), true).hasRange(7, 14, 31).hasSize(1);
+    var different = TestUtils.getDocumentContext(source.formatted("\"%1 и %2\""));
+    assertThat(getDiagnostics(different)).isEmpty();
+    var unknown = TestUtils.getDocumentContext(source.formatted("ПолучитьШаблон()"));
+    assertThat(getDiagnostics(unknown)).isEmpty();
+  }
+
+  @Test
   void respectsCompilationContextAfterDocumentEdit() {
     var source = """
       Процедура Проверить()
@@ -150,12 +173,12 @@ class IncorrectUseOfStrTemplateDiagnosticTest extends AbstractDiagnosticTest<Inc
     var document = TestUtils.getDocumentContext(source);
     var server = document.getServerContext();
 
-    assertThat(getDiagnostics(document)).hasSize(1);
+    assertThat(getDiagnostics(document), true).hasRange(7, 16, 39).hasSize(1);
     var changed = source.replace("Сервер Тогда\n    Результат", "Клиент Тогда\n    Результат");
     server.rebuildDocument(document, changed, 1);
     assertThat(getDiagnostics(document)).isEmpty();
     server.rebuildDocument(document, changed.replace("%%2", "%2"), 2);
-    assertThat(getDiagnostics(document)).hasSize(1);
+    assertThat(getDiagnostics(document), true).hasRange(7, 16, 39).hasSize(1);
   }
 
   private List<Diagnostic> checkTemplate(String statements) {
