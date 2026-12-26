@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config"
+                xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.11">
+  <AccumulationRegister uuid="81d75f50-0682-4902-8b6a-51dd133ef13a">
+    <Properties>
+      <Name>ТоварыНаСкладах</Name>
+      <RegisterType>Balance</RegisterType>
+    </Properties>
+    <ChildObjects>
+      <Dimension uuid="75c54537-6c86-43ad-b611-1aa9e0137b5f">
+        <Properties>
+          <Name>Номенклатура</Name>
+          <Type>
+            <v8:Type>cfg:CatalogRef.Номенклатура</v8:Type>
+          </Type>
+        </Properties>
+      </Dimension>
+    </ChildObjects>
+  </AccumulationRegister>
+</MetaDataObject>

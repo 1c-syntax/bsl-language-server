@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.11">
+  <Configuration uuid="89c438ca-a26e-4f55-8a6a-b15061383f66">
+    <Properties>
+      <Name>Запросы</Name>
+      <DefaultRunMode>ManagedApplication</DefaultRunMode>
+      <ScriptVariant>Russian</ScriptVariant>
+      <CompatibilityMode>Version8_3_24</CompatibilityMode>
+    </Properties>
+    <ChildObjects>
+      <Catalog>Номенклатура</Catalog>
+      <Catalog>Склады</Catalog>
+      <Catalog>Качество</Catalog>
+      <Catalog>Графики</Catalog>
+      <Catalog>ФизическиеЛица</Catalog>
+      <InformationRegister>ЦеныОбъектов</InformationRegister>
+      <AccumulationRegister>ТоварыНаСкладах</AccumulationRegister>
+    </ChildObjects>
+  </Configuration>
+</MetaDataObject>

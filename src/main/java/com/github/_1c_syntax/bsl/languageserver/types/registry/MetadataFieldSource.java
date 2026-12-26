@@ -27,6 +27,10 @@ import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.mdo.Attribute;
 import com.github._1c_syntax.bsl.mdo.AttributeOwner;
 import com.github._1c_syntax.bsl.mdo.MD;
+import com.github._1c_syntax.bsl.mdo.children.StandardAttribute;
+import com.github._1c_syntax.bsl.types.MdoReference;
+import com.github._1c_syntax.bsl.types.ValueType;
+import com.github._1c_syntax.bsl.types.value.CustomValueType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -79,6 +83,43 @@ class MetadataFieldSource implements QueryTableFieldSource {
     return mdoMembers.attributeMembers(attributes,
       mdoMembers.platformDescriptions(fullRu),
       mdoMembers.platformMetadata(fullRu + "Ссылка"));
+  }
+
+  /**
+   * Все явно заданные ссылочные типы поля. При объединении типов неразрешённые
+   * варианты отбрасываются, поэтому проверяем исходное описание в метаданных.
+   * Если хотя бы одна цель неизвестна, возвращаем пустой набор.
+   */
+  static Set<MdoReference> referenceTargets(QueryTableRequest request, String field) {
+    var md = request.mdo();
+    var configuration = request.configuration();
+    if (md == null || configuration == null) {
+      return Set.of();
+    }
+    var types = declaredAttributes(request, md).stream()
+      .filter(attribute -> !(attribute instanceof StandardAttribute) && attribute.getName().equalsIgnoreCase(field))
+      .map(attribute -> attribute.getValueType().getTypes())
+      .findFirst()
+      .orElse(List.of());
+    var targets = new HashSet<MdoReference>();
+    for (var type : types) {
+      var target = referenceTarget(type);
+      if (target.isEmpty() || configuration.findChild(target).isEmpty()) {
+        return Set.of();
+      }
+      targets.add(target);
+    }
+    return targets;
+  }
+
+  private static MdoReference referenceTarget(ValueType type) {
+    if (type instanceof CustomValueType ref) {
+      var prefix = ref.kind().nameEn() + "Ref.";
+      if (ref.nameEn().startsWith(prefix)) {
+        return MdoReference.create(ref.kind(), ref.nameEn().substring(prefix.length()));
+      }
+    }
+    return MdoReference.EMPTY;
   }
 
   /**

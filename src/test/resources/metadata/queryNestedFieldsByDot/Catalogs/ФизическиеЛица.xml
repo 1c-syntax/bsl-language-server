@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.11">
+  <Catalog uuid="6490ba08-d63e-4f6c-b42b-2cfcb62dbbdb">
+    <Properties>
+      <Name>ФизическиеЛица</Name>
+      <CodeLength>9</CodeLength>
+      <DescriptionLength>25</DescriptionLength>
+    </Properties>
+    <ChildObjects/>
+  </Catalog>
+</MetaDataObject>

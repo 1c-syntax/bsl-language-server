@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config"
+                xmlns:v8="http://v8.1c.ru/8.1/data/core" version="2.11">
+  <InformationRegister uuid="b2243851-f60e-41a6-9773-727f8df11413">
+    <Properties>
+      <Name>ЦеныОбъектов</Name>
+    </Properties>
+    <ChildObjects>
+      <Dimension uuid="773e5bd2-e9ab-4f27-9d0d-af88f51e3a12">
+        <Properties>
+          <Name>Объект</Name>
+          <Type>
+            <v8:Type>cfg:CatalogRef.Номенклатура</v8:Type>
+            <v8:Type>cfg:CatalogRef.Склады</v8:Type>
+          </Type>
+        </Properties>
+      </Dimension>
+      <Dimension uuid="2395e033-93bb-4925-bb1a-680f7b5ee4b4">
+        <Properties>
+          <Name>ВладелецЦены</Name>
+          <Type>
+            <v8:Type>cfg:CatalogRef.Номенклатура</v8:Type>
+            <v8:Type>cfg:CatalogRef.Склады</v8:Type>
+            <v8:Type>cfg:CatalogRef.Качество</v8:Type>
+            <v8:Type>cfg:CatalogRef.Графики</v8:Type>
+            <v8:Type>cfg:CatalogRef.ФизическиеЛица</v8:Type>
+          </Type>
+        </Properties>
+      </Dimension>
+      <Dimension uuid="d10f4f6c-ef8a-4a6d-b828-0612b8ecfbdc">
+        <Properties>
+          <Name>Товар</Name>
+          <Type>
+            <v8:Type>cfg:CatalogRef.Номенклатура</v8:Type>
+            <v8:Type>cfg:CatalogRef.ИзРасширения</v8:Type>
+          </Type>
+        </Properties>
+      </Dimension>
+    </ChildObjects>
+  </InformationRegister>
+</MetaDataObject>
