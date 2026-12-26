@@ -455,6 +455,9 @@
                 "SpaceAtStartComment": {
                     "$ref": "parameters-schema.json#/definitions/SpaceAtStartComment"
                 },
+                "StringIndexAccess": {
+                    "$ref": "parameters-schema.json#/definitions/StringIndexAccess"
+                },
                 "StyleElementConstructors": {
                     "$ref": "parameters-schema.json#/definitions/StyleElementConstructors"
                 },
