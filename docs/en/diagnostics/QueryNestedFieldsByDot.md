@@ -11,6 +11,7 @@ for the requested attribute.
 * If several types have the attribute, the diagnostic warns about possible additional joins.
   The exact number of joins depends on the query.
 * If only one type has the attribute, there is no warning, even for a composite field.
+  For instance, when checking the `Owner` field, the diagnostic counts only catalogs with a configured owner.
 * If the diagnostic cannot establish which types have the attribute, it keeps the general warning.
   This includes temporary tables and unknown types from extensions.
 

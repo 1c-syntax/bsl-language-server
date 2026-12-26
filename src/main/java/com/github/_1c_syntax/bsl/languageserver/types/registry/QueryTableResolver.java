@@ -95,7 +95,7 @@ public class QueryTableResolver {
    * @param column колонка текущего запроса.
    * @return число владельцев реквизита, если известны все варианты типа поля.
    */
-  public long countNestedFieldOwners(SDBLParser.ColumnContext column) {
+  public int countNestedFieldOwners(SDBLParser.ColumnContext column) {
     if (column.mdoName == null || column.columnNames.size() != 2
       || !(Trees.getRootParent(column, SDBLParser.RULE_query) instanceof SDBLParser.QueryContext query)) {
       return 0;
@@ -106,9 +106,7 @@ public class QueryTableResolver {
     }
     var field = column.columnNames.getFirst().getText();
     var nested = column.columnNames.getLast().getText();
-    return MetadataFieldSource.referenceTargets(request(table, null), field).stream()
-      .filter(target -> fields(target.getMdoRef()).stream().anyMatch(member -> member.matches(nested)))
-      .count();
+    return MetadataFieldSource.countNestedFieldOwners(request(table, null), field, nested);
   }
 
   private QueryTableRequest request(String tableName, @Nullable FormDynamicListAttribute list) {

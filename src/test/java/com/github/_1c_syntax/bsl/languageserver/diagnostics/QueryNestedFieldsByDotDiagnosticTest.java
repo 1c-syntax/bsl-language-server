@@ -21,7 +21,6 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
-import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMessage;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.utils.Absolute;
@@ -79,6 +78,21 @@ class QueryNestedFieldsByDotDiagnosticTest extends AbstractDiagnosticTest<QueryN
     // Оба справочника имеют Код одного типа. Из пяти возможных владельцев Артикул есть только у Номенклатуры.
     assertThat(diagnostics, true).hasSize(1)
       .hasMessageOnRange(COMPOSITE, 1, 2, 17);
+  }
+
+  @Test
+  void checksStandardFieldsAgainstTheCatalogSettings() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Объект.Владелец,
+      | Цены.Объект.Owner,
+      | Цены.Объект.Родитель
+      |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
+      """);
+
+    // Владелец указан только у справочника Склады. Иерархии нет у обоих справочников.
+    assertThat(diagnostics, true).hasSize(1)
+      .hasMessageOnRange(GENERIC, 3, 2, 22);
   }
 
   @Test
@@ -141,7 +155,10 @@ class QueryNestedFieldsByDotDiagnosticTest extends AbstractDiagnosticTest<QueryN
       |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
       """);
 
-    assertThat(diagnostics).extracting(DiagnosticMessage::getStringValue).containsExactly(GENERIC, GENERIC, GENERIC);
+    assertThat(diagnostics, true).hasSize(3)
+      .hasMessageOnRange(GENERIC, 1, 2, 16)
+      .hasMessageOnRange(GENERIC, 2, 2, 26)
+      .hasMessageOnRange(GENERIC, 3, 2, 23);
   }
 
   @Test
@@ -153,7 +170,9 @@ class QueryNestedFieldsByDotDiagnosticTest extends AbstractDiagnosticTest<QueryN
       |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
       """);
 
-    assertThat(diagnostics).extracting(DiagnosticMessage::getStringValue).containsExactly(GENERIC, GENERIC);
+    assertThat(diagnostics, true).hasSize(2)
+      .hasMessageOnRange(GENERIC, 1, 2, 20)
+      .hasMessageOnRange(GENERIC, 2, 2, 17);
   }
 
   @Test
@@ -162,7 +181,8 @@ class QueryNestedFieldsByDotDiagnosticTest extends AbstractDiagnosticTest<QueryN
       Запрос.Текст = "ВЫБРАТЬ Цены.Объект.Код ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
       """, context);
 
-    assertThat(getDiagnostics(document)).extracting(DiagnosticMessage::getStringValue).containsExactly(GENERIC);
+    assertThat(getDiagnostics(document), true).hasSize(1)
+      .hasMessageOnRange(GENERIC, 0, 24, 39);
   }
 
   private List<Diagnostic> withMetadata(String source) {

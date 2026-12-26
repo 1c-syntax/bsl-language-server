@@ -86,15 +86,15 @@ class MetadataFieldSource implements QueryTableFieldSource {
   }
 
   /**
-   * Все явно заданные ссылочные типы поля. При объединении типов неразрешённые
-   * варианты отбрасываются, поэтому проверяем исходное описание в метаданных.
-   * Если хотя бы одна цель неизвестна, возвращаем пустой набор.
+   * Число ссылочных типов поля, у которых есть указанный реквизит. При объединении
+   * типов неразрешённые варианты отбрасываются, поэтому проверяем исходное описание
+   * в метаданных. Если хотя бы одна цель неизвестна, возвращаем ноль.
    */
-  static Set<MdoReference> referenceTargets(QueryTableRequest request, String field) {
+  static int countNestedFieldOwners(QueryTableRequest request, String field, String nested) {
     var md = request.mdo();
     var configuration = request.configuration();
     if (md == null || configuration == null) {
-      return Set.of();
+      return 0;
     }
     var types = declaredAttributes(request, md).stream()
       .filter(attribute -> !(attribute instanceof StandardAttribute) && attribute.getName().equalsIgnoreCase(field))
@@ -104,12 +104,21 @@ class MetadataFieldSource implements QueryTableFieldSource {
     var targets = new HashSet<MdoReference>();
     for (var type : types) {
       var target = referenceTarget(type);
-      if (target.isEmpty() || configuration.findChild(target).isEmpty()) {
-        return Set.of();
+      if (target.isEmpty() || !(configuration.findChild(target).orElse(null) instanceof AttributeOwner owner)) {
+        return 0;
       }
-      targets.add(target);
+      if (hasAttribute(owner, nested)) {
+        targets.add(target);
+      }
     }
-    return targets;
+    return targets.size();
+  }
+
+  private static boolean hasAttribute(AttributeOwner owner, String field) {
+    // У неподчинённого справочника mdclasses тоже создаёт Владелец, но без типа.
+    return owner.getAllAttributes().stream()
+      .filter(attribute -> !(attribute instanceof StandardAttribute) || !attribute.getValueType().getTypes().isEmpty())
+      .anyMatch(attribute -> MdoMemberFactory.attributeBilingualName(attribute).matches(field));
   }
 
   private static MdoReference referenceTarget(ValueType type) {
