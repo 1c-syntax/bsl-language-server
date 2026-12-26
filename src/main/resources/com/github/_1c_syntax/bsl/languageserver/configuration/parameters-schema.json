@@ -2014,6 +2014,16 @@
             },
             "$id": "#/definitions/SpaceAtStartComment"
         },
+        "StringIndexAccess": {
+            "description": "String index for a known form item",
+            "default": false,
+            "type": [
+                "boolean",
+                "object"
+            ],
+            "title": "String index for a known form item",
+            "$id": "#/definitions/StringIndexAccess"
+        },
         "StyleElementConstructors": {
             "description": "Style element constructor",
             "default": true,
