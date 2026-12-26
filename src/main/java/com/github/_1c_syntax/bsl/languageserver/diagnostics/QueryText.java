@@ -54,6 +54,10 @@ record QueryText(String value, List<Span> spans, Range origin, boolean literal) 
   record Parameter(String name, int start, int end) { }
   record Source(Range range, List<Range> fragments) { }
 
+  boolean hasMarker() {
+    return value.indexOf('&') >= 0;
+  }
+
   static Position position(Token token, String[] lines) {
     int line = token.getLine() - 1;
     return new Position(line, lines[line].offsetByCodePoints(0, token.getCharPositionInLine()));

@@ -106,7 +106,23 @@ final class QueryParameterState {
     return copy;
   }
 
-  /** На границе лимита сохраняются только совместимые значения и гарантированные установки. */
+  /** Разные ссылки и фрагменты с параметрами должны дойти до места выполнения раздельно. */
+  boolean sameQueryBindings(QueryParameterState other) {
+    return preservesBindingsOf(other) && other.preservesBindingsOf(this);
+  }
+
+  private boolean preservesBindingsOf(QueryParameterState other) {
+    for (var entry : other.variables.entrySet()) {
+      var value = entry.getValue();
+      if ((value instanceof Ref || value instanceof Parameters || value instanceof QueryText text && text.hasMarker())
+        && !value.equals(variables.get(entry.getKey()))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Сохраняются только совместимые значения и гарантированные установки. */
   QueryParameterState merge(QueryParameterState other) {
     var merged = copy();
     merged.variables.entrySet().removeIf(e -> !e.getValue().equals(other.variables.get(e.getKey())));

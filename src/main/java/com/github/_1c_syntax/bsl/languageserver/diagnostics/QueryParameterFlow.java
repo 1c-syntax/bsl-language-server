@@ -381,7 +381,7 @@ final class QueryParameterFlow {
         last = i;
         // Даже при одинаковом наборе запросов наружу могут вернуться ссылки на разные экземпляры.
         if (previous.queries.equals(state.queries) && previous.returned.equals(state.returned)
-          && previous.variables.equals(state.variables)) {
+          && previous.sameQueryBindings(state)) {
           states.set(i, previous.merge(state));
           return;
         }
@@ -526,7 +526,7 @@ final class QueryParameterFlow {
   }
 
   private List<QueryText.Parameter> parameters(QueryText text) {
-    if (text.value().indexOf('&') < 0) {
+    if (!text.hasMarker()) {
       return List.of();
     }
     return parameters.computeIfAbsent(text.value(), ignored -> {

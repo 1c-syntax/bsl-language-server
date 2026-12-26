@@ -318,13 +318,17 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   }
 
   @Test
-  void localVariablesAndValueParametersDoNotUseUpTheReplayLimit() {
+  void unrelatedScalarsDoNotUseUpTheReplayLimit() {
     var source = getText("MissingQueryParameter/LocalVariants");
     var byValue = source.replace("Variants(A, B, C, D);", "Variants(A, B, C, D, \"\");")
       .replace("D)\n    S = \"\";", "D, Val S)");
-    for (var variant : List.of(source, byValue)) {
+    var byReference = source.replace("Variants(A, B, C, D)", "Variants(A, B, C, D, S)");
+    var shared = "Var S;\n" + source;
+    var flags = getText("MissingQueryParameter/BooleanVariants");
+    for (var variant : List.of(source, byValue, byReference, shared, flags)) {
+      var line = variant.equals(shared) ? 2 : 1;
       var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
-      assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+      assertThat(diagnostics, true).hasRange(line, 26, 28).hasSize(1);
       org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
         .isEqualTo(diagnosticInstance.getInfo().getResourceString("possible", "P"));
     }
@@ -341,6 +345,35 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
         .containsOnly(diagnosticInstance.getInfo().getResourceString("possible", "P"));
       var bound = variant.replace("MQ.Execute()", "MQ.SetParameter(\"P\", 1); MQ.Execute()");
       assertThat(getDiagnostics(TestUtils.getDocumentContext(bound, context))).isEmpty();
+    }
+  }
+
+  @Test
+  void helperKeepsQueryReferenceWhenTheOtherExitHasNone() {
+    var source = getText("MissingQueryParameter/ModuleQueryExits");
+    var first = source.replace("MQ = Q2;", "MQ = Undefined;");
+    var second = source.replace("MQ = Q1;", "MQ = Undefined;");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(first, context)), true).hasRange(8, 27, 29).hasSize(1);
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(second, context)), true).hasRange(9, 27, 29).hasSize(1);
+  }
+
+  @Test
+  void parameterMapExitsKeepTheirOwners() {
+    var source = getText("MissingQueryParameter/ParameterMapExits");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(3, 27, 29).hasRange(4, 27, 29).hasSize(2);
+    // Второй запрос выполняется только после успешного первого.
+    org.assertj.core.api.Assertions.assertThat(diagnostics).extracting(diagnostic -> diagnostic.getMessage().getLeft())
+      .containsExactlyInAnyOrder(diagnosticInstance.getInfo().getResourceString("possible", "P"),
+        diagnosticInstance.getInfo().getResourceString("diagnosticMessage", "P"));
+  }
+
+  @Test
+  void queryStringsKeepTheirSourceRangesAcrossHelperExits() {
+    var source = getText("MissingQueryParameter/QueryStringExits");
+    for (var variant : List.of(source, source.replace("&B", "&A"))) {
+      var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
+      assertThat(diagnostics, true).hasRange(10, 21, 23).hasRange(12, 21, 23).hasSize(2);
     }
   }
 
