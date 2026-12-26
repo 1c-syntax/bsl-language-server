@@ -29,7 +29,6 @@ import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConf
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.infrastructure.DiagnosticInfos;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.info.DiagnosticInfo;
-import com.github._1c_syntax.bsl.languageserver.reporters.data.AnalysisInfo;
 import com.github._1c_syntax.bsl.languageserver.reporters.data.FileInfo;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
@@ -59,7 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @CleanupContextBeforeClassAndAfterEachTestMethod
 class SarifReporterTest extends AbstractServerContextAwareTest {
 
-  private static final String SOURCE_DIR = ".";
+  private static final String SOURCE_DIR = "src/test/resources";
 
   @Autowired
   private SarifReporter reporter;
@@ -108,11 +107,19 @@ class SarifReporterTest extends AbstractServerContextAwareTest {
     );
 
     var documentContext = TestUtils.getDocumentContext("");
-    FileInfo fileInfo = new FileInfo(SOURCE_DIR, documentContext, Collections.singletonList(diagnostic));
-    AnalysisInfo analysisInfo = new AnalysisInfo(LocalDateTime.now(), Collections.singletonList(fileInfo), SOURCE_DIR);
+    var execution = new org.eclipse.lsp4j.Location(documentContext.getUri().toString(), Ranges.create(4, 0, 4, 7));
+    var primary = new org.eclipse.lsp4j.Location(documentContext.getUri().toString(), diagnostic.getRange());
+    diagnostic.setRelatedInformation(java.util.List.of(
+      new org.eclipse.lsp4j.DiagnosticRelatedInformation(execution, "Query execution"),
+      new org.eclipse.lsp4j.DiagnosticRelatedInformation(primary, "message"),
+      new org.eclipse.lsp4j.DiagnosticRelatedInformation(primary, "Parameter origin")));
+    var workspace = Path.of(".").toAbsolutePath().normalize();
+    var fileInfo = new FileInfo(workspace.toString(), documentContext, Collections.singletonList(diagnostic));
 
     // when
-    ReporterTestDriver.report(reporter, analysisInfo, Path.of("."));
+    reporter.beginReport(new ReportContext(LocalDateTime.now(), SOURCE_DIR, workspace), Path.of("."));
+    reporter.accept(fileInfo);
+    reporter.endReport();
 
     // then
     var mapper = new JsonMapper();
@@ -121,6 +128,12 @@ class SarifReporterTest extends AbstractServerContextAwareTest {
     assertThat(report).isNotNull();
 
     var run = report.getRuns().getFirst();
+    assertThat(run.getResults().getFirst().getAnalysisTarget().getUri()).isEqualTo(documentContext.getUri().toString());
+    assertThat(run.getResults().getFirst().getLocations().getFirst().getPhysicalLocation().getArtifactLocation().getUri())
+      .isEqualTo(documentContext.getUri().toString());
+    assertThat(run.getResults().getFirst().getRelatedLocations())
+      .extracting(location -> location.getMessage().getText())
+      .containsExactlyInAnyOrder("Query execution", "Parameter origin");
 
     assertThat(run.getTool().getDriver().getName()).isEqualTo("BSL Language Server");
     assertThat(run.getTool().getDriver().getRules())

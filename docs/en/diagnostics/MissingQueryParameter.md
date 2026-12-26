@@ -1,0 +1,43 @@
+# Missing query parameter (MissingQueryParameter)
+
+<!-- Блоки выше заполняются автоматически, не трогать -->
+## Description
+
+The rule checks the parameters of a `Query` before calls to `Execute`, `ExecuteBatch` and `ExecuteBatchWithIntermediateData`. It highlights the first occurrence of each missing name in the query language. Related locations point to the executions. Parameter names are case-insensitive.
+
+If only some reachable paths set the parameter, the message describes a possible omission. On each path the rule checks the text and bindings of the instance being executed. Setting a parameter after execution affects subsequent calls. An early return, preparing a query without running it, or a commented-out call does not trigger a finding.
+
+The analysis follows text assignments, aliases, constant concatenation and replacement, and unambiguous helpers in the same module. A dynamic text or an opaque mutation requires independent evidence from a path with a known query state.
+
+The rule is disabled by default.
+
+## Examples
+
+The following call can execute without a value for `Warehouse`.
+
+```bsl
+Query = New Query("SELECT &Warehouse AS Warehouse");
+If ApplyFilter Then
+    Query.SetParameter("Warehouse", SelectedWarehouse);
+EndIf;
+Return Query.Execute();
+```
+
+If the query should run only when a filter is present, move the execution into the same branch. If it always needs the parameter, set it before the condition.
+
+Both paths are valid when only the branch that sets the parameter uses it in the query text.
+
+```bsl
+Query = New Query;
+If ApplyFilter Then
+    Query.Text = "SELECT &Warehouse AS Warehouse";
+    Query.SetParameter("Warehouse", SelectedWarehouse);
+Else
+    Query.Text = "SELECT NULL AS Warehouse";
+EndIf;
+Return Query.Execute();
+```
+
+## Sources
+
+* [Issue describing the parameter check](https://github.com/1c-syntax/bsl-language-server/issues/536)
