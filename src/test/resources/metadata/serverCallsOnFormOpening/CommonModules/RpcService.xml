@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.11">
+  <CommonModule uuid="88910e13-c4ac-452e-b31d-0035091399d7">
+    <Properties>
+      <Name>RpcService</Name>
+      <Global>false</Global>
+      <ClientManagedApplication>false</ClientManagedApplication>
+      <Server>true</Server>
+      <ServerCall>true</ServerCall>
+    </Properties>
+  </CommonModule>
+</MetaDataObject>

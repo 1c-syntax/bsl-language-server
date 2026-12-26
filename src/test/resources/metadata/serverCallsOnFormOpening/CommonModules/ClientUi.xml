@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.11">
+  <CommonModule uuid="92f6f3b7-141e-4d6d-addc-c4cc3bd36a75">
+    <Properties>
+      <Name>ClientUi</Name>
+      <Global>false</Global>
+      <ClientManagedApplication>true</ClientManagedApplication>
+      <Server>false</Server>
+      <ServerCall>false</ServerCall>
+    </Properties>
+  </CommonModule>
+</MetaDataObject>
