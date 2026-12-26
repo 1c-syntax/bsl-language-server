@@ -97,10 +97,11 @@ public final class StringLiteralResolver {
     }
     var symbols = document.getSymbolTree();
     var name = localName(symbols, member);
-    if (name == null || passedByReference(statement, name, position)) {
+    var search = new Search(indexed.graph(), layout, symbols);
+    if (name == null || search.passedByReference(statement, name, position)) {
       return null;
     }
-    return new Search(indexed.graph(), layout, symbols).find(new Read(vertex, before, name), flows);
+    return search.find(new Read(vertex, before, name), flows);
   }
 
   // У свойства учитываем только непосредственную запись в то же поле в этом базовом блоке.
@@ -197,35 +198,42 @@ public final class StringLiteralResolver {
       }
       return true;
     }
-  }
 
-  private static boolean invalidates(ParserRuleContext statement, String name) {
-    return switch (statement) {
-      case BSLParser.ExecuteStatementContext ignored -> true;
-      case BSLParser.ForStatementContext loop -> name.equalsIgnoreCase(loop.IDENTIFIER().getText())
-        || loop.expression().stream().anyMatch(expression -> passedByReference(expression, name, Integer.MAX_VALUE));
-      case BSLParser.ForEachStatementContext loop -> name.equalsIgnoreCase(loop.IDENTIFIER().getText())
-        || passedByReference(loop.expression(), name, Integer.MAX_VALUE);
-      default -> passedByReference(statement, name, Integer.MAX_VALUE);
-    };
-  }
-
-  private static boolean passedByReference(ParserRuleContext statement, String name, int before) {
-    for (var args : Trees.<BSLParser.CallParamListContext>findAllRuleNodes(statement, BSLParser.RULE_callParamList)) {
-      if (args.getStop().getTokenIndex() >= before) {
-        continue;
-      }
-      if (args.getParent() instanceof BSLParser.DoCallContext invocation
-        && invocation.getParent() instanceof BSLParser.GlobalMethodCallContext call
-        && (MultilingualStringAnalyser.isStrTemplateCall(call) || MultilingualStringAnalyser.isNStrCall(call))) {
-        continue;
-      }
-      if (args.callParam().stream().anyMatch(arg -> arg.getStart() == arg.getStop()
-        && name.equalsIgnoreCase(arg.getStart().getText()))) {
-        return true;
-      }
+    private boolean invalidates(ParserRuleContext statement, String name) {
+      return switch (statement) {
+        case BSLParser.ExecuteStatementContext ignored -> true;
+        case BSLParser.ForStatementContext loop -> name.equalsIgnoreCase(loop.IDENTIFIER().getText())
+          || loop.expression().stream().anyMatch(expression -> passedByReference(expression, name, Integer.MAX_VALUE));
+        case BSLParser.ForEachStatementContext loop -> name.equalsIgnoreCase(loop.IDENTIFIER().getText())
+          || passedByReference(loop.expression(), name, Integer.MAX_VALUE);
+        default -> passedByReference(statement, name, Integer.MAX_VALUE);
+      };
     }
-    return false;
+
+    private boolean passedByReference(ParserRuleContext statement, String name, int before) {
+      for (var args : Trees.<BSLParser.CallParamListContext>findAllRuleNodes(statement, BSLParser.RULE_callParamList)) {
+        if (args.getStop().getTokenIndex() >= before) {
+          continue;
+        }
+        if (args.getParent() instanceof BSLParser.DoCallContext invocation
+          && invocation.getParent() instanceof BSLParser.GlobalMethodCallContext call
+          && onlyReadsArguments(call)) {
+          continue;
+        }
+        if (args.callParam().stream().anyMatch(arg -> arg.getStart() == arg.getStop()
+          && name.equalsIgnoreCase(arg.getStart().getText()))) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private boolean onlyReadsArguments(BSLParser.GlobalMethodCallContext call) {
+      var name = call.methodName().getText();
+      return (MultilingualStringAnalyser.isStrTemplateCall(call) || MultilingualStringAnalyser.isNStrCall(call)
+        || name.equalsIgnoreCase("Сообщить") || name.equalsIgnoreCase("Message"))
+        && symbols.getMethodSymbol(name).isEmpty();
+    }
   }
 
   private static @Nullable String localName(SymbolTree symbols, BSLParser.@Nullable MemberContext member) {

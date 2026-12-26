@@ -61,6 +61,8 @@ class IncorrectUseOfStrTemplateDiagnosticTest extends AbstractDiagnosticTest<Inc
   void reportsKnownTemplate() {
     var cases = List.of(
       "Т = \"%1 / %2\";",
+      "Т = \"%1 / %2\"; Сообщить(Т);",
+      "Т = \"%1 / %2\"; Message(Т);",
       "Перем Т; Т = \"%1 / %2\"; Верно = СтрШаблон(Т, Имя, Вид);",
       "Исходный = \"%1 / %2\"; Т = исходный; Исходный = ПолучитьШаблон();",
       "Если Флаг Тогда Т = \"%1 / %2\"; Иначе т = \"%1 / %2\"; КонецЕсли;",
@@ -81,6 +83,7 @@ class IncorrectUseOfStrTemplateDiagnosticTest extends AbstractDiagnosticTest<Inc
       "Т = \"%1 / %2\"; Изменить(т);",
       "Т = \"%1 / %2\"; Ответ = Вызвать(Изменить(Т));",
       "Т = \"%1 / %2\"; Объект.Изменить(Т);",
+      "Т = \"%1 / %2\"; Объект.Сообщить(Т);",
       "Т = \"%1 / %2\"; Попытка Т = ПолучитьШаблон(); Возврат; Исключение КонецПопытки;",
       "Т = \"%1 / %2\"; Если Изменить(Т) Тогда Возврат; КонецЕсли;",
       "Если Флаг Тогда Т = \"%1 / %2\"; Иначе Т = \"%1 и %2\"; КонецЕсли;",
@@ -93,6 +96,23 @@ class IncorrectUseOfStrTemplateDiagnosticTest extends AbstractDiagnosticTest<Inc
       "Т = \"%(1) %%2\";"
     );
     assertThat(cases).allSatisfy(statements -> assertThat(checkTemplate(statements)).isEmpty());
+  }
+
+  @Test
+  void skipsTemplatePassedToLocalMethodWithPlatformName() {
+    var document = TestUtils.getDocumentContext("""
+      Процедура Сообщить(Текст)
+        Текст = ПолучитьШаблон();
+      КонецПроцедуры
+
+      Процедура Проверить()
+        Т = "%1 / %2";
+        Сообщить(Т);
+        Результат = СтрШаблон(Т, Имя);
+      КонецПроцедуры
+      """);
+
+    assertThat(getDiagnostics(document)).isEmpty();
   }
 
   @Test
