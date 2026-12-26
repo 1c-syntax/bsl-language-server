@@ -99,6 +99,7 @@ final class QueryParameterFlow {
   private final Set<Body> visitedBodies = new HashSet<>();
   private final LinkedHashMap<Invocation, List<QueryParameterState>> summaries = new LinkedHashMap<>(16, 0.75f, true);
   private final Map<Body, Set<String>> moduleNames = new HashMap<>();
+  private final Map<Body, Set<String>> outputNames = new HashMap<>();
 
   QueryParameterFlow(DocumentContext document, ControlFlowGraphIndex graphs, CompilationContextResolver contexts,
                      TypeService types) {
@@ -265,6 +266,18 @@ final class QueryParameterFlow {
     });
   }
 
+  private Set<String> outputNames(Body body) {
+    return outputNames.computeIfAbsent(body, method -> {
+      var names = new HashSet<>(moduleNames(method));
+      for (var param : method.params()) {
+        if (param.VAL_KEYWORD() == null) {
+          names.add(key(param.IDENTIFIER().getText()));
+        }
+      }
+      return names;
+    });
+  }
+
   private Set<ExecutionContext> allowedContexts(Body body) {
     var allowed = ExecutionContext.copyOf(contexts.possibleContexts(document, body.block)
       .orElseGet(() -> contexts.supportedContexts(document)));
@@ -297,7 +310,7 @@ final class QueryParameterFlow {
       }
       visitedBodies.add(body);
       var guards = repeatedGuards.computeIfAbsent(body, ignored -> repeatedChecks(graph, moduleNames(body), body));
-      var exits = new Exits();
+      var exits = new Exits(outputNames(body));
       if (graph.vertexSet().stream().noneMatch(PreprocessorConditionVertex.class::isInstance)) {
         walk(body, graph, graph.edgeSet(), initial, caller, allowed, guards, exits);
       } else {
@@ -347,9 +360,18 @@ final class QueryParameterFlow {
 
   /** Версии одного запроса на выходе из помощника нельзя объединять до выполнения в вызывающем коде. */
   private static final class Exits {
+    private final Set<String> outputs;
     private final List<QueryParameterState> states = new ArrayList<>();
 
-    void add(QueryParameterState state) {
+    Exits(Set<String> outputs) {
+      this.outputs = outputs;
+    }
+
+    void add(QueryParameterState input) {
+      // Локальные переменные и параметры по значению не создают разных выходов для вызывающего кода.
+      var state = input.copy();
+      state.variables.keySet().retainAll(outputs);
+      state.guards.keySet().removeIf(check -> !outputs.contains(check.root()));
       int last = -1;
       for (int i = 0; i < states.size(); i++) {
         var previous = states.get(i);

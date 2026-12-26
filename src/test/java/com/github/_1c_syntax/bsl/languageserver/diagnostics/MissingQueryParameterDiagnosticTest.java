@@ -318,6 +318,19 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   }
 
   @Test
+  void localVariablesAndValueParametersDoNotUseUpTheReplayLimit() {
+    var source = getText("MissingQueryParameter/LocalVariants");
+    var byValue = source.replace("Variants(A, B, C, D);", "Variants(A, B, C, D, \"\");")
+      .replace("D)\n    S = \"\";", "D, Val S)");
+    for (var variant : List.of(source, byValue)) {
+      var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
+      assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+      org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
+        .isEqualTo(diagnosticInstance.getInfo().getResourceString("possible", "P"));
+    }
+  }
+
+  @Test
   void helperKeepsAlternativeQueryReferencesInModuleAndOutputVariables() {
     var source = getText("MissingQueryParameter/ModuleQueryExits");
     var byReference = source.replace("Var MQ;", "").replace("Prepare(Flag)", "Prepare(Flag, MQ)");
