@@ -69,8 +69,10 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -626,6 +628,13 @@ public class ReferenceIndexFiller {
     private final Map<VariableSymbol, String> variableToCommonModuleMap = new IdentityHashMap<>();
     /** Символ переменной → URI .os-файла класса, экземпляр которого хранит переменная. */
     private final Map<VariableSymbol, String> variableToLibraryClassUriMap = new IdentityHashMap<>();
+    /**
+     * Receiver без {@link VariableSymbol}: реквизит объекта или формы. Ключ — имя
+     * в нижнем регистре. Объявленные переменные сюда не попадают, чтобы локальная
+     * переменная не делила binding с одноимённой переменной модуля.
+     */
+    private final Map<String, String> unboundReceiverToCommonModuleMap = new HashMap<>();
+    private final Map<String, String> unboundReceiverToLibraryClassUriMap = new HashMap<>();
     private @Nullable GenericInterner<Symbol> localVariableInterner;
 
     private VariableSymbolReferenceIndexFinder(DocumentContext documentContext, BatchingSink sink) {
@@ -678,6 +687,10 @@ public class ReferenceIndexFiller {
     private void clearLocalVariableMappings() {
       variableToCommonModuleMap.keySet().removeIf(variable -> variable.getKind() != VariableKind.MODULE);
       variableToLibraryClassUriMap.keySet().removeIf(variable -> variable.getKind() != VariableKind.MODULE);
+      // Как и у name-keyed mapping до перехода на VariableSymbol: имя без символа
+      // не переживает вход в следующий метод.
+      unboundReceiverToCommonModuleMap.clear();
+      unboundReceiverToLibraryClassUriMap.clear();
     }
 
     @Override
@@ -692,7 +705,13 @@ public class ReferenceIndexFiller {
       var expression = ctx.expression();
 
       if (lValue != null && lValue.IDENTIFIER() != null && expression != null) {
-        findVariableSymbol(lValue.IDENTIFIER().getText()).ifPresent(variable -> bindReceiver(variable, expression));
+        var variableName = lValue.IDENTIFIER().getText();
+        var variable = findVariableSymbol(variableName);
+        if (variable.isPresent()) {
+          bindReceiver(variable.get(), expression);
+        } else {
+          bindUnboundReceiver(variableName, expression);
+        }
       }
 
       return super.visitAssignment(ctx);
@@ -720,6 +739,45 @@ public class ReferenceIndexFiller {
         variableToCommonModuleMap.remove(variable);
         variableToLibraryClassUriMap.remove(variable);
       }
+    }
+
+    private void bindUnboundReceiver(String variableName, BSLParser.ExpressionContext expression) {
+      var variableKey = variableName.toLowerCase(Locale.ENGLISH);
+      var libClassUri = extractLibraryClassUriFromExpression(expression);
+      if (libClassUri != null) {
+        unboundReceiverToLibraryClassUriMap.put(variableKey, libClassUri);
+        unboundReceiverToCommonModuleMap.remove(variableKey);
+      } else if (ModuleReference.isCommonModuleExpression(expression,
+        configuration.getReferencesOptions().getModuleAccessors())) {
+        var commonModuleOpt = ModuleReference.extractCommonModuleName(expression,
+            configuration.getReferencesOptions().getModuleAccessors())
+          .flatMap(moduleName -> documentContext.getServerContext()
+            .findCommonModule(moduleName));
+        if (commonModuleOpt.isPresent()) {
+          var mdoRef = commonModuleOpt.get().getMdoReference().getMdoRef();
+          unboundReceiverToCommonModuleMap.put(variableKey, mdoRef);
+        } else {
+          unboundReceiverToCommonModuleMap.remove(variableKey);
+        }
+        unboundReceiverToLibraryClassUriMap.remove(variableKey);
+      } else {
+        unboundReceiverToCommonModuleMap.remove(variableKey);
+        unboundReceiverToLibraryClassUriMap.remove(variableKey);
+      }
+    }
+
+    private @Nullable String commonModuleMdoRef(String variableName, Optional<VariableSymbol> variable) {
+      if (variable.isPresent()) {
+        return variableToCommonModuleMap.get(variable.get());
+      }
+      return unboundReceiverToCommonModuleMap.get(variableName.toLowerCase(Locale.ENGLISH));
+    }
+
+    private @Nullable String libraryClassUri(String variableName, Optional<VariableSymbol> variable) {
+      if (variable.isPresent()) {
+        return variableToLibraryClassUriMap.get(variable.get());
+      }
+      return unboundReceiverToLibraryClassUriMap.get(variableName.toLowerCase(Locale.ENGLISH));
     }
 
     /**
@@ -782,11 +840,11 @@ public class ReferenceIndexFiller {
       var modifiers = ctx.modifier();
       var accessCall = modifiers.isEmpty() ? ctx.accessCall() : modifiers.getFirst().accessCall();
       if (accessCall != null) {
-        var commonModuleMdoRef = variable.map(variableToCommonModuleMap::get).orElse(null);
+        var commonModuleMdoRef = commonModuleMdoRef(variableName, variable);
         if (commonModuleMdoRef != null) {
           processCommonModuleAccessCall(accessCall, commonModuleMdoRef);
         }
-        var libClassUri = variable.map(variableToLibraryClassUriMap::get).orElse(null);
+        var libClassUri = libraryClassUri(variableName, variable);
         if (libClassUri != null) {
           processLibraryClassAccessCall(accessCall, libClassUri);
         }
@@ -818,13 +876,13 @@ public class ReferenceIndexFiller {
       }
 
       // Check if variable references a common module
-      var commonModuleMdoRef = variable.map(variableToCommonModuleMap::get).orElse(null);
+      var commonModuleMdoRef = commonModuleMdoRef(variableName, variable);
       if (commonModuleMdoRef != null && !ctx.modifier().isEmpty() && !isInsideCallStatement) {
         // Process method calls on the common module variable
         processCommonModuleMethodCalls(ctx.modifier(), commonModuleMdoRef);
       }
 
-      var libClassUri = variable.map(variableToLibraryClassUriMap::get).orElse(null);
+      var libClassUri = libraryClassUri(variableName, variable);
       if (libClassUri != null && !ctx.modifier().isEmpty() && !isInsideCallStatement) {
         processLibraryClassMethodCalls(ctx.modifier(), libClassUri);
       }

@@ -640,6 +640,32 @@ class ReferenceIndexFillerTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void testCommonModuleReceiverThroughObjectAttribute() {
+    initServerContext(PATH_TO_METADATA);
+    var file = new File(PATH_TO_METADATA, "Catalogs/Справочник1/Ext/ObjectModule.bsl");
+    var document = TestUtils.getDocumentContext(Absolute.uri(file), """
+      Процедура ВызватьЧерезРеквизит()
+        Реквизит1 = ОбщегоНазначения.ОбщийМодуль("ПервыйОбщийМодуль");
+        Реквизит1.НеУстаревшаяПроцедура();
+        Сообщить(Реквизит1.НеУстаревшаяФункция());
+      КонецПроцедуры
+      """, context);
+
+    var method = document.getSymbolTree().getMethodSymbol("ВызватьЧерезРеквизит").orElseThrow();
+    assertThat(document.getSymbolTree().getVariableSymbol("Реквизит1", method)).isEmpty();
+
+    referenceIndexFiller.fill(document);
+
+    var uri = document.getUri();
+    var receiverModule = context.findCommonModule("ПервыйОбщийМодуль").orElseThrow()
+      .getMdoReference().getMdoRef();
+    assertThat(locations.findByPosition(uri, new Position(2, 12)).map(occ -> occ.symbol().mdoRef()))
+      .contains(receiverModule);
+    assertThat(locations.findByPosition(uri, new Position(3, 21)).map(occ -> occ.symbol().mdoRef()))
+      .contains(receiverModule);
+  }
+
+  @Test
   void testCommonModuleVariableIsolationBetweenMethods() throws IOException {
     initServerContext(PATH_TO_METADATA);
 
