@@ -49,6 +49,9 @@ import com.github._1c_syntax.bsl.parser.SDBLParser;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.eclipse.lsp4j.Range;
+import org.jgrapht.alg.connectivity.KosarajuStrongConnectivityInspector;
+import org.jgrapht.graph.DefaultDirectedGraph;
+import org.jgrapht.graph.DefaultEdge;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -63,7 +66,7 @@ import java.util.Set;
 
 /** Анализ достижимых альтернатив одного документа, включая однозначные вызовы в том же модуле. */
 final class QueryParameterFlow {
-  private static final int ALTERNATIVES = 16;
+  static final int ALTERNATIVES = 16;
   // Число переходов к локальным помощникам, без начального метода.
   private static final int CALL_DEPTH = 5;
   private static final int MAX_SUMMARIES = 1024;
@@ -91,8 +94,9 @@ final class QueryParameterFlow {
   private final Set<Body> candidates = new LinkedHashSet<>();
   private final Map<Body, Set<String>> repeatedGuards = new HashMap<>();
   private final Map<Body, Set<ExecutionContext>> bodyContexts = new HashMap<>();
+  private final LinkedHashSet<Body> deferred = new LinkedHashSet<>();
   private final Set<Body> visitedBodies = new HashSet<>();
-  private final LinkedHashMap<Invocation, QueryParameterState> summaries = new LinkedHashMap<>(16, 0.75f, true);
+  private final LinkedHashMap<Invocation, List<QueryParameterState>> summaries = new LinkedHashMap<>(16, 0.75f, true);
   private final Map<Body, Set<String>> moduleNames = new HashMap<>();
 
   QueryParameterFlow(DocumentContext document, ControlFlowGraphIndex graphs, CompilationContextResolver contexts,
@@ -161,20 +165,38 @@ final class QueryParameterFlow {
       }
     }
     if (!candidates.isEmpty() && PreprocessorDeadCode.collect(document, contexts, ast).wellFormed()) {
-      // У локального метода с известными вызовами нет дополнительного входа с произвольными аргументами.
-      for (var body : candidates) {
-        if (exported.contains(body) || !callers.containsKey(body)) {
-          run(body, new QueryParameterState(), null, null);
-        }
+      for (var body : entryPoints(callers, exported)) {
+        run(body, new QueryParameterState(), null, null);
       }
-      // Отдельные компоненты с рекурсией и методы за пределом глубины вызовов.
-      for (var body : candidates) {
+      while (!deferred.isEmpty()) {
+        var body = deferred.removeFirst();
         if (!visitedBodies.contains(body)) {
           run(body, new QueryParameterState(), null, null);
         }
       }
     }
     return findings();
+  }
+
+  // У локального помощника нет произвольного входа, даже если все вызовы отсечены условием.
+  // В изолированной группе взаимной рекурсии достаточно начать с одного метода.
+  private Set<Body> entryPoints(Map<Body, Set<Body>> callers, Set<Body> exported) {
+    var graph = new DefaultDirectedGraph<Body, DefaultEdge>(DefaultEdge.class);
+    candidates.forEach(graph::addVertex);
+    for (var body : candidates) {
+      for (var caller : callers.getOrDefault(body, Set.of())) {
+        graph.addEdge(caller, body);
+      }
+    }
+    var roots = new LinkedHashSet<>(candidates);
+    roots.retainAll(exported);
+    for (var component : new KosarajuStrongConnectivityInspector<>(graph).stronglyConnectedSets()) {
+      if (component.stream().noneMatch(body -> exported.contains(body)
+        || !component.containsAll(callers.getOrDefault(body, Set.of())))) {
+        roots.add(component.iterator().next());
+      }
+    }
+    return roots;
   }
 
   static String key(String name) {
@@ -201,11 +223,20 @@ final class QueryParameterFlow {
   }
 
   boolean canEnter(Body body) {
-    return !active.contains(body.block) && active.size() <= CALL_DEPTH;
+    if (active.contains(body.block)) {
+      return false;
+    }
+    if (active.size() > CALL_DEPTH) {
+      if (candidates.contains(body) && !visitedBodies.contains(body)) {
+        deferred.add(body);
+      }
+      return false;
+    }
+    return true;
   }
 
-  QueryParameterState call(Body body, QueryParameterState arguments, ParserRuleContext caller,
-                           Set<ExecutionContext> callerContexts) {
+  List<QueryParameterState> call(Body body, QueryParameterState arguments, ParserRuleContext caller,
+                                 Set<ExecutionContext> callerContexts) {
     var invocation = new Invocation(body, caller, callerContexts, arguments, Set.copyOf(active));
     if (summaries.containsKey(invocation)) {
       return summaries.get(invocation);
@@ -251,8 +282,8 @@ final class QueryParameterFlow {
     return allowed;
   }
 
-  QueryParameterState run(Body body, QueryParameterState initial, ParserRuleContext caller,
-                          Set<ExecutionContext> callerContexts) {
+  private List<QueryParameterState> run(Body body, QueryParameterState initial, ParserRuleContext caller,
+                                        Set<ExecutionContext> callerContexts) {
     active.add(body.block);
     try {
       var graph = graphs.graphOf(document, body.block, CfgBuildOptions.defaults());
@@ -261,22 +292,20 @@ final class QueryParameterFlow {
         allowed.retainAll(callerContexts);
       }
       if (allowed.isEmpty()) {
-        return null;
+        return List.of();
       }
       visitedBodies.add(body);
       var guards = repeatedGuards.computeIfAbsent(body, ignored -> guardNames(graph, moduleNames(body)));
+      var exits = new Exits();
       if (graph.vertexSet().stream().noneMatch(PreprocessorConditionVertex.class::isInstance)) {
-        return walk(body, graph, graph.edgeSet(), initial, caller, allowed, guards);
-      }
-      QueryParameterState result = null;
-      for (var variant : allowed) {
-        var edges = PreprocessorFlow.of(graph, Set.of(variant), document.getFileType()).edges();
-        var exit = walk(body, graph, edges, initial, caller, Set.of(variant), guards);
-        if (exit != null) {
-          result = result == null ? exit : result.merge(exit);
+        walk(body, graph, graph.edgeSet(), initial, caller, allowed, guards, exits);
+      } else {
+        for (var variant : allowed) {
+          var edges = PreprocessorFlow.of(graph, Set.of(variant), document.getFileType()).edges();
+          walk(body, graph, edges, initial, caller, Set.of(variant), guards, exits);
         }
       }
-      return result;
+      return exits.states;
     } finally {
       active.remove(body.block);
     }
@@ -303,14 +332,38 @@ final class QueryParameterFlow {
     return vertex instanceof WhileLoopVertex loop ? loop.getExpression() : null;
   }
 
-  private QueryParameterState walk(Body body, ControlFlowGraph graph, Set<CfgEdge> edges, QueryParameterState initial,
-                                   ParserRuleContext caller, Set<ExecutionContext> context, Set<String> guards) {
+  /** Версии одного запроса на выходе из помощника нельзя объединять до выполнения в вызывающем коде. */
+  private static final class Exits {
+    private final List<QueryParameterState> states = new ArrayList<>();
+
+    void add(QueryParameterState state) {
+      int last = -1;
+      for (int i = 0; i < states.size(); i++) {
+        var previous = states.get(i);
+        if (previous.normal != state.normal) {
+          continue;
+        }
+        last = i;
+        if (previous.queries.equals(state.queries) && previous.returned.equals(state.returned)) {
+          states.set(i, previous.merge(state));
+          return;
+        }
+      }
+      if (states.size() < ALTERNATIVES || last < 0) {
+        states.add(state);
+      } else {
+        states.set(last, states.get(last).merge(state));
+      }
+    }
+  }
+
+  private void walk(Body body, ControlFlowGraph graph, Set<CfgEdge> edges, QueryParameterState initial,
+                    ParserRuleContext caller, Set<ExecutionContext> context, Set<String> guards, Exits exits) {
     var transfer = new QueryParameterExpressions(this, body, caller, context);
     var pending = new ArrayDeque<Step>();
     var visited = new HashMap<CfgVertex, Set<QueryParameterState>>();
     var overflow = new HashMap<CfgVertex, QueryParameterState>();
     pending.add(new Step(graph.getEntryPoint(), initial));
-    QueryParameterState exit = null;
     while (!pending.isEmpty()) {
       var step = pending.removeFirst();
       var vertex = step.vertex;
@@ -329,43 +382,52 @@ final class QueryParameterFlow {
         }
         overflow.put(vertex, input);
       }
-      var state = input.copy();
       if (vertex == graph.getExitPoint()) {
-        exit = exit == null ? state : exit.merge(state);
+        if (caller != null) {
+          exits.add(input);
+        }
         continue;
       }
       var expr = condition(vertex);
-      Boolean known = null;
-      if (vertex instanceof BasicBlockVertex block) {
-        for (var statement : block.statements()) {
-          transfer.statement(statement, state);
+      do {
+        var state = input.copy();
+        Boolean known = null;
+        if (vertex instanceof BasicBlockVertex block) {
+          for (var statement : block.statements()) {
+            transfer.statement(statement, state);
+          }
+        } else if (expr != null) {
+          known = transfer.condition(expr, state);
+        } else if (vertex.getAst().isPresent()) {
+          known = transfer.loopHeader(vertex.getAst().get(), state);
         }
-      } else if (expr != null) {
-        known = transfer.condition(expr, state);
-      } else {
-        vertex.getAst().ifPresent(node -> transfer.loopHeader(node, state));
-      }
-      if (!state.normal) {
-        var handler = exceptionHandler(vertex, graph, edges);
-        if (handler != null) {
-          state.normal = true;
-          pending.addLast(new Step(handler, state));
+        if (!state.normal || raises(vertex)) {
+          transfer.failures.add(state);
+        } else {
+          for (var edge : graph.outgoingEdgesOf(vertex)) {
+            if (!edges.contains(edge) || vertex instanceof TryExceptVertex && edge.getType() == CfgEdgeType.FALSE_BRANCH) {
+              continue;
+            }
+            var next = branch(expr, known, edge, state, guards);
+            if (next != null) {
+              pending.addLast(new Step(graph.getEdgeTarget(edge), next));
+            }
+          }
         }
-        continue;
-      }
-      for (var edge : graph.outgoingEdgesOf(vertex)) {
-        var target = graph.getEdgeTarget(edge);
-        if (!edges.contains(edge) || vertex instanceof TryExceptVertex && edge.getType() == CfgEdgeType.FALSE_BRANCH
-          || target == graph.getExitPoint() && raises(vertex)) {
-          continue;
+        if (!transfer.failures.isEmpty()) {
+          var handler = exceptionHandler(vertex, graph, edges);
+          for (var failure : transfer.failures) {
+            failure.normal = handler != null;
+            if (handler != null) {
+              pending.addLast(new Step(handler, failure));
+            } else if (caller != null) {
+              exits.add(failure);
+            }
+          }
+          transfer.failures.clear();
         }
-        var next = branch(expr, known, edge, state, guards);
-        if (next != null) {
-          pending.addLast(new Step(target, next));
-        }
-      }
+      } while (transfer.nextPath());
     }
-    return exit;
   }
 
   private static CfgVertex exceptionHandler(CfgVertex vertex, ControlFlowGraph graph, Set<CfgEdge> edges) {
@@ -390,7 +452,7 @@ final class QueryParameterFlow {
 
   private static QueryParameterState branch(BSLParser.ExpressionContext expr, Boolean known, CfgEdge edge,
                                             QueryParameterState state, Set<String> guards) {
-    if (expr == null || edge.getType() != CfgEdgeType.TRUE_BRANCH && edge.getType() != CfgEdgeType.FALSE_BRANCH) {
+    if (edge.getType() != CfgEdgeType.TRUE_BRANCH && edge.getType() != CfgEdgeType.FALSE_BRANCH) {
       return state;
     }
     boolean truth = edge.getType() == CfgEdgeType.TRUE_BRANCH;

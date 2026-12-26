@@ -113,7 +113,8 @@ class SarifReporterTest extends AbstractServerContextAwareTest {
       new org.eclipse.lsp4j.DiagnosticRelatedInformation(execution, "Query execution"),
       new org.eclipse.lsp4j.DiagnosticRelatedInformation(primary, "message"),
       new org.eclipse.lsp4j.DiagnosticRelatedInformation(primary, "Parameter origin")));
-    var workspace = Path.of(".").toAbsolutePath().normalize();
+    var workspace = Path.of(documentContext.getUri()).getParent();
+    assertThat(workspace).isNotEqualTo(Path.of(".").toAbsolutePath().normalize());
     var fileInfo = new FileInfo(workspace.toString(), documentContext, Collections.singletonList(diagnostic));
 
     // when
