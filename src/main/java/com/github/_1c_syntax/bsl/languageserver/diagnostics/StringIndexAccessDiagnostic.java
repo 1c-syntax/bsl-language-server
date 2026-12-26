@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticMetadata;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticScope;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
@@ -38,8 +39,10 @@ import com.github._1c_syntax.bsl.languageserver.utils.expressiontree.UnaryOperat
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import lombok.RequiredArgsConstructor;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.eclipse.lsp4j.Diagnostic;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 @DiagnosticMetadata(
@@ -56,6 +59,15 @@ public class StringIndexAccessDiagnostic extends AbstractVisitorDiagnostic {
   private static final Pattern IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{N}_]*");
   private final ExpressionTypeInferencer inferencer;
   private final TypeService typeService;
+
+  @Override
+  public List<Diagnostic> getDiagnostics(DocumentContext documentContext) {
+    // Без метаданных типы коллекций с именованными элементами формы не регистрируются.
+    if (documentContext.getServerContext().getConfiguration().isEmpty()) {
+      return List.of();
+    }
+    return super.getDiagnostics(documentContext);
+  }
 
   @Override
   public ParseTree visitAccessIndex(BSLParser.AccessIndexContext ctx) {

@@ -37,6 +37,15 @@ import static org.assertj.core.api.Assertions.tuple;
 class StringIndexAccessDiagnosticTest extends AbstractDiagnosticTest<StringIndexAccessDiagnostic> {
 
   @Test
+  void skipsAstWithoutConfiguration() {
+    initServerContext();
+    // У документа без текста запрос AST вызвал бы DocumentContentUnavailableException.
+    var document = context.addDocument(Path.of(context.getWorkspaceUri()).resolve("Module.bsl").toUri());
+
+    assertThat(getDiagnostics(document)).isEmpty();
+  }
+
+  @Test
   void checksOnlyLiteralNamesOfExistingFormItems() {
     initServerContext(TestUtils.PATH_TO_METADATA);
     var module = Path.of(TestUtils.PATH_TO_METADATA,
