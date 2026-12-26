@@ -44,8 +44,11 @@ import com.github._1c_syntax.bsl.mdo.support.FormType;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
+import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.SymbolKind;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -116,23 +119,44 @@ public class ServerCallsOnFormOpeningDiagnostic extends AbstractDiagnostic {
         case BSLParser.MethodCallContext qualified -> qualified.methodName();
         default -> null;
       };
-      if (name != null && name.IDENTIFIER() != null && invokesServer(name.IDENTIFIER())) {
+      if (name == null || name.IDENTIFIER() == null) {
+        continue;
+      }
+      var throughForm = call instanceof BSLParser.MethodCallContext method && isThisObjectCall(method);
+      if (invokesServer(name.IDENTIFIER(), throughForm)) {
         diagnosticStorage.addDiagnostic(Ranges.create(name.IDENTIFIER()), info.getMessage(events));
       }
     }
   }
 
-  private boolean invokesServer(TerminalNode name) {
-    var position = Positions.create(name);
-    // Экспорт и доступность зависят от ветки препроцессора. Проверяем их для каждого объявления.
+  private static boolean isThisObjectCall(BSLParser.MethodCallContext call) {
+    if (!(call.getParent() instanceof BSLParser.AccessCallContext access)) {
+      return false;
+    }
+    // В выражении доступ обёрнут в modifier, у вызова-оператора он может быть прямым.
+    ParseTree selector = access.getParent() instanceof BSLParser.ModifierContext modifier ? modifier : access;
+    var receiver = selector.getParent();
+    if (receiver.getChild(1) != selector || !(receiver.getChild(0) instanceof TerminalNode identifier)) {
+      return false;
+    }
+    var name = identifier.getText();
+    return "ЭтотОбъект".equalsIgnoreCase(name) || "ThisObject".equalsIgnoreCase(name);
+  }
+
+  private @Nullable DocumentContext indexedOwner(Position position) {
     var symbol = locationRepository.findByPosition(documentContext.getUri(), position)
       .map(SymbolOccurrence::symbol)
       .orElse(null);
     if (symbol == null || symbol.symbolKind() != SymbolKind.Method
       || ReferenceIndex.SELF_MEMBER_SCOPE.equals(symbol.scopeName())) {
-      return false;
+      return null;
     }
-    var owner = documentContext.getServerContext().getDocument(symbol.mdoRef(), symbol.moduleType()).orElse(null);
+    return documentContext.getServerContext().getDocument(symbol.mdoRef(), symbol.moduleType()).orElse(null);
+  }
+
+  private boolean invokesServer(TerminalNode name, boolean throughForm) {
+    var position = Positions.create(name);
+    var owner = throughForm ? documentContext : indexedOwner(position);
     if (owner == null) {
       return false;
     }
@@ -146,17 +170,17 @@ public class ServerCallsOnFormOpeningDiagnostic extends AbstractDiagnostic {
       return false;
     }
     var callerProfile = caller.orElseThrow();
-    var definitions = contextResolver.declarations(owner).getOrDefault(symbol.symbolName(), List.of());
+    var definitions = contextResolver.declarations(owner).getOrDefault(name.getText(), List.of());
     return callerProfile.contexts().stream()
       .filter(ExecutionContext.MANAGED_CLIENTS::contains)
-      .anyMatch(context -> invokesServerIn(context, callerProfile, owner, definitions, sameModule));
+      .anyMatch(context -> invokesServerIn(context, callerProfile, owner, definitions, throughForm || !sameModule));
   }
 
   private boolean invokesServerIn(ExecutionContext context, MethodContext caller, DocumentContext owner,
-                                  List<Declaration> definitions, boolean sameModule) {
+                                  List<Declaration> definitions, boolean requireExport) {
     ExecutionContext target = null;
     for (var definition : definitions) {
-      if (!sameModule && !definition.exported()) {
+      if (requireExport && !definition.exported()) {
         continue;
       }
       var profile = contextResolver.methodContext(owner, definition.directive());

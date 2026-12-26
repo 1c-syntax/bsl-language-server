@@ -72,6 +72,30 @@ class ServerCallsOnFormOpeningDiagnosticTest extends AbstractDiagnosticTest<Serv
   }
 
   @Test
+  void reportsDirectCallsThroughThisObject() {
+    var document = reportForm();
+    var content = document.getContent()
+      .replace("Procedure PopulateServer()", "Procedure PopulateServer() Export")
+      .replace("Function ReadServerValue(Value)", "Function ReadServerValue(Value) Export")
+      .replace("    RpcService.Fetch();", """
+            RpcService.Fetch();
+            ЭтотОбъект.PopulateServer();
+            Result = ThisObject.ReadServerValue(1);
+            ЭтотОбъект.Other.PopulateServer();
+            Other.PopulateServer();
+            ThisObject.ForwardClient();
+            ЭтотОбъект.ЗагрузитьБезФормы();
+        """);
+    context.rebuildDocument(document, content, 1);
+
+    var diagnostics = getDiagnostics(document);
+    assertThat(diagnostics).hasSize(8);
+    assertThat(diagnostics, true)
+      .hasRange(14, 15, 29)
+      .hasRange(15, 24, 39);
+  }
+
+  @Test
   void ignoresServerSideHandlerEvenWithAnOpeningBinding() {
     var document = reportForm();
     var content = document.getContent().replace("&НаКлиенте\nПроцедура ОбновитьПанель",
