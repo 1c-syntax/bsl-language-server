@@ -21,6 +21,9 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterEachTestMethod;
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
+import com.github._1c_syntax.utils.Absolute;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
@@ -28,7 +31,13 @@ import java.util.List;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
 
+@CleanupContextBeforeClassAndAfterEachTestMethod
 class QueryNestedFieldsByDotDiagnosticTest extends AbstractDiagnosticTest<QueryNestedFieldsByDotDiagnostic> {
+
+  private static final String GENERIC = "Обнаружено разыменование ссылочного поля";
+  private static final String COMPOSITE =
+    "Поле есть у нескольких типов ссылки. Обращение через точку может привести к дополнительным соединениям";
+
   QueryNestedFieldsByDotDiagnosticTest() {
     super(QueryNestedFieldsByDotDiagnostic.class);
   }
@@ -53,5 +62,148 @@ class QueryNestedFieldsByDotDiagnosticTest extends AbstractDiagnosticTest<QueryN
       .hasRange(103, 7, 103, 65) //Ошибка №2
       .hasRange(115, 3, 115, 82) //Ошибка №6
       .hasRange(137, 6, 137, 40); //Ошибка №8
+  }
+
+  @Test
+  void checksTheRequestedFieldOnEachReferenceBeforeCombiningReturnTypes() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Объект.Код,
+      | ВЫРАЗИТЬ(Цены.Объект КАК Справочник.Номенклатура).Код,
+      | Цены.ВладелецЦены.Артикул
+      |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены
+      |ГДЕ Цены.Объект ССЫЛКА Справочник.Номенклатура";
+      """);
+
+    // Оба справочника имеют Код одного типа. Из пяти возможных владельцев Артикул есть только у Номенклатуры.
+    assertThat(diagnostics, true).hasSize(1)
+      .hasMessageOnRange(COMPOSITE, 1, 2, 17);
+  }
+
+  @Test
+  void checksStandardFieldsAgainstTheCatalogSettings() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Объект.Владелец,
+      | Цены.Объект.Owner,
+      | Цены.Объект.Родитель
+      |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
+      """);
+
+    // Владелец указан только у справочника Склады. Иерархии нет у обоих справочников.
+    assertThat(diagnostics, true).hasSize(1)
+      .hasMessageOnRange(GENERIC, 3, 2, 22);
+  }
+
+  @Test
+  void checksCommonAttributesForEachReferenceTarget() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Объект.регион,
+      | Цены.ВладелецЦены.Регион,
+      | Остатки.Номенклатура.Регион
+      |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены
+      | ЛЕВОЕ СОЕДИНЕНИЕ РегистрНакопления.ТоварыНаСкладах.Остатки() КАК Остатки
+      | ПО Цены.Объект = Остатки.Номенклатура";
+      """);
+
+    // Регион исключён только у справочника Склады. У Объекта остаётся одна цель, у ВладельцаЦены — четыре.
+    assertThat(diagnostics, true).hasSize(1)
+      .hasMessageOnRange(COMPOSITE, 2, 2, 26);
+  }
+
+  @Test
+  void resolvesEnglishNamesWithoutATypeFilter() {
+    var diagnostics = withMetadata("""
+      Query.Text = "SELECT
+      | Prices.Объект.Code,
+      | CAST(Prices.Объект AS Catalog.Номенклатура).Code
+      |FROM InformationRegister.ЦеныОбъектов AS Prices";
+      """);
+
+    assertThat(diagnostics, true).hasSize(1)
+      .hasMessageOnRange(COMPOSITE, 1, 2, 20);
+  }
+
+  @Test
+  void resolvesBalanceDimensionAndKeepsVirtualTableParameterCheck() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Остатки.Номенклатура.Наименование,
+      | Остатки.Номенклатура.Код
+      |ИЗ РегистрНакопления.ТоварыНаСкладах.Остатки(,
+      | Номенклатура.Код = &Код) КАК Остатки
+      |ГДЕ Остатки.Номенклатура = &Товар";
+      """);
+
+    assertThat(diagnostics, true).hasSize(1)
+      .hasMessageOnRange(GENERIC, 4, 2, 18);
+  }
+
+  @Test
+  void resolvesAliasesInTheirOwnQueryAndJoin() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Объект.Код,
+      | Данные.Объект.Код
+      |ИЗ ВТ КАК Данные
+      | ЛЕВОЕ СОЕДИНЕНИЕ РегистрСведений.ЦеныОбъектов КАК цены
+      | ПО Данные.Объект = Цены.Объект
+      |ГДЕ Цены.Объект В (ВЫБРАТЬ
+      | Цены.Объект.Код
+      | ИЗ ВТ КАК Цены)
+      | И Цены.Объект.Код = &Код";
+      """);
+
+    assertThat(diagnostics, true).hasSize(4)
+      .hasMessageOnRange(COMPOSITE, 1, 2, 17)
+      .hasMessageOnRange(GENERIC, 2, 2, 19)
+      .hasMessageOnRange(GENERIC, 7, 2, 17)
+      .hasMessageOnRange(COMPOSITE, 9, 4, 19);
+  }
+
+  @Test
+  void keepsGenericMessageForUnknownTargetsAndLongerPaths() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Товар.Код,
+      | Цены.Объект.ИзРасширения,
+      | Цены.Объект.Новый.Код
+      |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
+      """);
+
+    assertThat(diagnostics, true).hasSize(3)
+      .hasMessageOnRange(GENERIC, 1, 2, 16)
+      .hasMessageOnRange(GENERIC, 2, 2, 26)
+      .hasMessageOnRange(GENERIC, 3, 2, 23);
+  }
+
+  @Test
+  void keepsReferenceAccessSeparateFromReadingAnAttribute() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Объект.Ссылка,
+      | Цены.Объект.Ref
+      |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
+      """);
+
+    assertThat(diagnostics, true).hasSize(2)
+      .hasMessageOnRange(GENERIC, 1, 2, 20)
+      .hasMessageOnRange(GENERIC, 2, 2, 17);
+  }
+
+  @Test
+  void keepsGenericMessageWithoutMetadata() {
+    var document = TestUtils.getDocumentContext("""
+      Запрос.Текст = "ВЫБРАТЬ Цены.Объект.Код ИЗ РегистрСведений.ЦеныОбъектов КАК Цены";
+      """, context);
+
+    assertThat(getDiagnostics(document), true).hasSize(1)
+      .hasMessageOnRange(GENERIC, 0, 24, 39);
+  }
+
+  private List<Diagnostic> withMetadata(String source) {
+    initServerContext(Absolute.path("src/test/resources/metadata/queryNestedFieldsByDot"));
+    return getDiagnostics(TestUtils.getDocumentContext(source, context));
   }
 }

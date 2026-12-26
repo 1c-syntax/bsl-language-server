@@ -25,10 +25,12 @@ import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
+import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.mdclasses.CF;
 import com.github._1c_syntax.bsl.mdo.AccountingRegister;
 import com.github._1c_syntax.bsl.mdo.MD;
 import com.github._1c_syntax.bsl.mdo.storage.form.FormDynamicListAttribute;
+import com.github._1c_syntax.bsl.parser.SDBLParser;
 import com.github._1c_syntax.bsl.types.MDOType;
 import com.github._1c_syntax.bsl.types.MdoReference;
 import lombok.RequiredArgsConstructor;
@@ -85,19 +87,44 @@ public class QueryTableResolver {
     return resolve(tableName, list);
   }
 
-  private List<MemberDescriptor> resolve(String tableName, @Nullable FormDynamicListAttribute list) {
+  /**
+   * Количество ссылочных таблиц, которым принадлежит последний реквизит пути
+   * {@code источник.поле.реквизит}. Ноль означает, что владелец не установлен.
+   * Даже при одинаковом типе реквизита его владельцы остаются разными.
+   *
+   * @param column колонка текущего запроса.
+   * @return число владельцев реквизита, если известны все варианты типа поля.
+   */
+  public int countNestedFieldOwners(SDBLParser.ColumnContext column) {
+    if (column.mdoName == null || column.columnNames.size() != 2
+      || !(Trees.getRootParent(column, SDBLParser.RULE_query) instanceof SDBLParser.QueryContext query)) {
+      return 0;
+    }
+    var table = new QuerySources(query.from).tableOf(column.mdoName.getText());
+    if (table.isEmpty()) {
+      return 0;
+    }
+    var field = column.columnNames.getFirst().getText();
+    var nested = column.columnNames.getLast().getText();
+    return MetadataFieldSource.countNestedFieldOwners(request(table, null), field, nested);
+  }
+
+  private QueryTableRequest request(String tableName, @Nullable FormDynamicListAttribute list) {
     var configuration = currentConfiguration();
     var mdo = findMdo(tableName, configuration);
     var correspondence = !(mdo instanceof AccountingRegister register) || register.isCorrespondence();
     var match = platformTables.find(tableName, correspondence);
-    var request = new QueryTableRequest(
+    return new QueryTableRequest(
       tableName,
       mdo,
       configuration,
       match == null ? null : match.table(),
       match == null ? Map.of() : match.nameBindings(),
       list);
+  }
 
+  private List<MemberDescriptor> resolve(String tableName, @Nullable FormDynamicListAttribute list) {
+    var request = request(tableName, list);
     var byName = new LinkedHashMap<String, MemberDescriptor>();
     for (var source : sources) {
       for (var member : source.fields(request)) {

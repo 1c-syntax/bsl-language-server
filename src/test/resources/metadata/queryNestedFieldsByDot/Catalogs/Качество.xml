@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.11">
+  <Catalog uuid="55a5a450-b491-445c-b543-331146a88fd1">
+    <Properties>
+      <Name>Качество</Name>
+      <CodeLength>9</CodeLength>
+      <DescriptionLength>25</DescriptionLength>
+    </Properties>
+    <ChildObjects/>
+  </Catalog>
+</MetaDataObject>

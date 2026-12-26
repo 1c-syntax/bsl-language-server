@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.11">
+  <Catalog uuid="8019e7de-d4d2-4e2b-9030-19d54d629cc1">
+    <Properties>
+      <Name>Склады</Name>
+      <Owners>
+        <xr:Item xsi:type="xr:MDObjectRef">Catalog.Графики</xr:Item>
+      </Owners>
+      <CodeLength>9</CodeLength>
+      <DescriptionLength>25</DescriptionLength>
+    </Properties>
+    <ChildObjects/>
+  </Catalog>
+</MetaDataObject>

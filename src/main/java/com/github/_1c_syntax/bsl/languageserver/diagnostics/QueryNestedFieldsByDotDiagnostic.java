@@ -25,7 +25,10 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticM
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
+import com.github._1c_syntax.bsl.languageserver.types.registry.QueryTableResolver;
 import com.github._1c_syntax.bsl.parser.SDBLParser;
+import com.github._1c_syntax.bsl.types.StdAttributeNames;
+import lombok.RequiredArgsConstructor;
 
 @DiagnosticMetadata(
   type = DiagnosticType.CODE_SMELL,
@@ -37,7 +40,10 @@ import com.github._1c_syntax.bsl.parser.SDBLParser;
     DiagnosticTag.PERFORMANCE
   }
 )
+@RequiredArgsConstructor
 public class QueryNestedFieldsByDotDiagnostic extends AbstractSDBLListenerDiagnostic {
+
+  private final QueryTableResolver tableResolver;
 
   //Флаг обработки параметров виртуальной таблицы
   private boolean isVirtualTable = false;
@@ -71,15 +77,25 @@ public class QueryNestedFieldsByDotDiagnostic extends AbstractSDBLListenerDiagno
 
   @Override
   public void enterColumn(SDBLParser.ColumnContext ctx) {
-    /*
-    Если взведен флаг обработки виртуальной таблицы
-    и определен контекст метаданных, то проверяем заполненность контекста имен колонок.
-    В противном случае считаем что работаем со стандартным полем выборки или соединения
-    и выводим ошибку когда список имен колонки содержит более одного идентификатора
-    */
-    if ((isVirtualTable && ctx.mdoName != null && !ctx.columnNames.isEmpty()) || ctx.columnNames.size() > 1) {
+    if (isVirtualTable && ctx.mdoName != null && !ctx.columnNames.isEmpty()) {
       diagnosticStorage.addDiagnostic(ctx);
+    } else if (ctx.columnNames.size() > 1) {
+      checkNestedField(ctx);
     }
     super.enterColumn(ctx);
+  }
+
+  private void checkNestedField(SDBLParser.ColumnContext ctx) {
+    var field = ctx.columnNames.getLast().getText();
+    if (StdAttributeNames.REF.getRu().equalsIgnoreCase(field) || StdAttributeNames.REF.getEn().equalsIgnoreCase(field)) {
+      diagnosticStorage.addDiagnostic(ctx);
+      return;
+    }
+    var owners = tableResolver.countNestedFieldOwners(ctx);
+    if (owners == 0) {
+      diagnosticStorage.addDiagnostic(ctx);
+    } else if (owners > 1) {
+      diagnosticStorage.addDiagnostic(ctx, info.getResourceString("multipleOwners"));
+    }
   }
 }

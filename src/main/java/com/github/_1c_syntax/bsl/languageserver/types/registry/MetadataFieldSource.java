@@ -26,7 +26,13 @@ import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.mdo.Attribute;
 import com.github._1c_syntax.bsl.mdo.AttributeOwner;
+import com.github._1c_syntax.bsl.mdo.CommonAttribute;
 import com.github._1c_syntax.bsl.mdo.MD;
+import com.github._1c_syntax.bsl.mdo.children.StandardAttribute;
+import com.github._1c_syntax.bsl.types.MDOType;
+import com.github._1c_syntax.bsl.types.MdoReference;
+import com.github._1c_syntax.bsl.types.ValueType;
+import com.github._1c_syntax.bsl.types.value.CustomValueType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -79,6 +85,54 @@ class MetadataFieldSource implements QueryTableFieldSource {
     return mdoMembers.attributeMembers(attributes,
       mdoMembers.platformDescriptions(fullRu),
       mdoMembers.platformMetadata(fullRu + "Ссылка"));
+  }
+
+  /**
+   * Число ссылочных типов поля, у которых есть указанный реквизит. При объединении
+   * типов неразрешённые варианты отбрасываются, поэтому проверяем исходное описание
+   * в метаданных. Если хотя бы одна цель неизвестна, возвращаем ноль.
+   */
+  static int countNestedFieldOwners(QueryTableRequest request, String field, String nested) {
+    var md = request.mdo();
+    var configuration = request.configuration();
+    if (md == null || configuration == null) {
+      return 0;
+    }
+    var types = declaredAttributes(request, md).stream()
+      .filter(attribute -> !(attribute instanceof StandardAttribute) && attribute.getName().equalsIgnoreCase(field))
+      .map(attribute -> attribute.getValueType().getTypes())
+      .findFirst()
+      .orElse(List.of());
+    var common = configuration.findChild(MdoReference.create(MDOType.COMMON_ATTRIBUTE, nested)).orElse(null);
+    var targets = new HashSet<MdoReference>();
+    for (var type : types) {
+      var target = referenceTarget(type);
+      if (target.isEmpty() || !(configuration.findChild(target).orElse(null) instanceof AttributeOwner owner)) {
+        return 0;
+      }
+      if (hasAttribute(owner, nested)
+        || (common instanceof CommonAttribute attribute && MdoMemberFactory.appliesTo(attribute, target))) {
+        targets.add(target);
+      }
+    }
+    return targets.size();
+  }
+
+  private static boolean hasAttribute(AttributeOwner owner, String field) {
+    // У неподчинённого справочника mdclasses тоже создаёт Владелец, но без типа.
+    return owner.getAllAttributes().stream()
+      .filter(attribute -> !(attribute instanceof StandardAttribute) || !attribute.getValueType().getTypes().isEmpty())
+      .anyMatch(attribute -> MdoMemberFactory.attributeBilingualName(attribute).matches(field));
+  }
+
+  private static MdoReference referenceTarget(ValueType type) {
+    if (type instanceof CustomValueType ref) {
+      var prefix = ref.kind().nameEn() + "Ref.";
+      if (ref.nameEn().startsWith(prefix)) {
+        return MdoReference.create(ref.kind(), ref.nameEn().substring(prefix.length()));
+      }
+    }
+    return MdoReference.EMPTY;
   }
 
   /**
