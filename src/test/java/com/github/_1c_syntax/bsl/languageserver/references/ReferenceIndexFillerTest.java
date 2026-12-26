@@ -593,6 +593,79 @@ class ReferenceIndexFillerTest extends AbstractServerContextAwareTest {
   }
 
   @Test
+  void testCommonModuleReceiverShadowedInNoContextFormMethod() {
+    initServerContext(PATH_TO_METADATA);
+    var file = new File(PATH_TO_METADATA, "Catalogs/Справочник1/Forms/ФормаЭлемента/Ext/Form/Module.bsl");
+    var document = TestUtils.getDocumentContext(Absolute.uri(file), """
+      &НаСервере
+      Перем Получатель;
+
+      &НаСервере
+      Процедура ИнициализироватьПолучатель()
+        Получатель = ОбщегоНазначения.ОбщийМодуль("ГлобальныйСерверныйМодуль");
+      КонецПроцедуры
+
+      &НаСервереБезКонтекста
+      Функция ВызватьЧерезЛокальнуюПеременную()
+        Получатель = ОбщегоНазначения.ОбщийМодуль("ПервыйОбщийМодуль");
+        получатель.НеУстаревшаяПроцедура();
+        Возврат получатель.НеУстаревшаяФункция();
+      КонецФункции
+
+      &НаСервере
+      Процедура ВызватьЧерезПеременнуюМодуля()
+        Получатель.ГлобальнаяСервернаяПроцедура();
+        Получатель.НеУстаревшаяПроцедура();
+        Сообщить(Получатель.НеУстаревшаяФункция());
+      КонецПроцедуры
+      """, context);
+
+    referenceIndexFiller.fill(document);
+
+    var uri = document.getUri();
+    var localReceiverModule = context.findCommonModule("ПервыйОбщийМодуль").orElseThrow()
+      .getMdoReference().getMdoRef();
+    var moduleReceiverModule = context.findCommonModule("ГлобальныйСерверныйМодуль").orElseThrow()
+      .getMdoReference().getMdoRef();
+    assertThat(locations.findByPosition(uri, new Position(11, 13)).map(occ -> occ.symbol().mdoRef()))
+      .contains(localReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(12, 21)).map(occ -> occ.symbol().mdoRef()))
+      .contains(localReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(17, 13)).map(occ -> occ.symbol().mdoRef()))
+      .contains(moduleReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(18, 13)).map(occ -> occ.symbol().mdoRef()))
+      .contains(moduleReceiverModule);
+    assertThat(locations.findByPosition(uri, new Position(19, 22)).map(occ -> occ.symbol().mdoRef()))
+      .contains(moduleReceiverModule);
+  }
+
+  @Test
+  void testCommonModuleReceiverThroughObjectAttribute() {
+    initServerContext(PATH_TO_METADATA);
+    var file = new File(PATH_TO_METADATA, "Catalogs/Справочник1/Ext/ObjectModule.bsl");
+    var document = TestUtils.getDocumentContext(Absolute.uri(file), """
+      Процедура ВызватьЧерезРеквизит()
+        Реквизит1 = ОбщегоНазначения.ОбщийМодуль("ПервыйОбщийМодуль");
+        Реквизит1.НеУстаревшаяПроцедура();
+        Сообщить(Реквизит1.НеУстаревшаяФункция());
+      КонецПроцедуры
+      """, context);
+
+    var method = document.getSymbolTree().getMethodSymbol("ВызватьЧерезРеквизит").orElseThrow();
+    assertThat(document.getSymbolTree().getVariableSymbol("Реквизит1", method)).isEmpty();
+
+    referenceIndexFiller.fill(document);
+
+    var uri = document.getUri();
+    var receiverModule = context.findCommonModule("ПервыйОбщийМодуль").orElseThrow()
+      .getMdoReference().getMdoRef();
+    assertThat(locations.findByPosition(uri, new Position(2, 12)).map(occ -> occ.symbol().mdoRef()))
+      .contains(receiverModule);
+    assertThat(locations.findByPosition(uri, new Position(3, 21)).map(occ -> occ.symbol().mdoRef()))
+      .contains(receiverModule);
+  }
+
+  @Test
   void testCommonModuleVariableIsolationBetweenMethods() throws IOException {
     initServerContext(PATH_TO_METADATA);
 
