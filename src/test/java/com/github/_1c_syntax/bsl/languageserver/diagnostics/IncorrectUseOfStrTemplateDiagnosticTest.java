@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
 
@@ -54,5 +55,115 @@ class IncorrectUseOfStrTemplateDiagnosticTest extends AbstractDiagnosticTest<Inc
     ;
     assertThat(diagnostics).hasSize(12);
 
+  }
+
+  @Test
+  void reportsKnownTemplate() {
+    var cases = List.of(
+      "Т = \"%1 / %2\";",
+      "Перем Т; Т = \"%1 / %2\"; Верно = СтрШаблон(Т, Имя, Вид);",
+      "Исходный = \"%1 / %2\"; Т = исходный; Исходный = ПолучитьШаблон();",
+      "Если Флаг Тогда Т = \"%1 / %2\"; Иначе т = \"%1 / %2\"; КонецЕсли;",
+      "Если Флаг Тогда Возврат; Иначе Т = \"%1 / %2\"; КонецЕсли;",
+      "Т = \"%1 / %2\"; Пока Флаг Цикл Т = \"%1 / %2\"; КонецЦикла;",
+      "Т = \"%1 / %2\"; Пока Флаг Цикл Буфер = Т; Т = Буфер; КонецЦикла;",
+      "Т = \"%1 / %2\"; Изменить(Т); Т = \"%(1) / %2 %%3\";"
+    );
+    assertThat(cases).allSatisfy(statements -> assertThat(checkTemplate(statements)).hasSize(1));
+  }
+
+  @Test
+  void skipsUnknownOrMatchingTemplate() {
+    var cases = List.of(
+      "Т = \"%1 / %2\"; Т = ПолучитьШаблон();",
+      "Т = \"%1 / %2\"; Т = Т + \"%3\";",
+      "Т = \"%1 / %2\"; Изменить(т);",
+      "Т = \"%1 / %2\"; Ответ = Вызвать(Изменить(Т));",
+      "Т = \"%1 / %2\"; Объект.Изменить(Т);",
+      "Т = \"%1 / %2\"; Попытка Т = ПолучитьШаблон(); Возврат; Исключение КонецПопытки;",
+      "Т = \"%1 / %2\"; Если Изменить(Т) Тогда Возврат; КонецЕсли;",
+      "Если Флаг Тогда Т = \"%1 / %2\"; Иначе Т = \"%1 и %2\"; КонецЕсли;",
+      "Если Флаг Тогда Т = \"%1 / %2\"; КонецЕсли;",
+      "Пока Флаг Цикл Т = \"%1 / %2\"; КонецЦикла;",
+      "Т = \"%1 / %2\"; Пока Флаг Цикл Т = ПолучитьШаблон(); КонецЦикла;",
+      "Т = \"%1 / %2\"; Для Каждого Т Из Коллекция Цикл КонецЦикла;",
+      "Т = \"%1 / %2\"; Для Т = 1 По 10 Цикл КонецЦикла;",
+      "Т = \"%1 / %2\"; Выполнить(Код);",
+      "Т = \"%(1) %%2\";"
+    );
+    assertThat(cases).allSatisfy(statements -> assertThat(checkTemplate(statements)).isEmpty());
+  }
+
+  @Test
+  void checksTheValueBeforeTheReadOnEveryIteration() {
+    var document = TestUtils.getDocumentContext("""
+      Процедура Проверить(Флаг)
+        Т = "%1 / %2";
+        Пока Флаг Цикл
+          Результат = СтрШаблон(Т, Имя);
+          Т = ПолучитьШаблон();
+        КонецЦикла;
+        Т = "%1 / %2";
+        Т = СтрШаблон(Т, Имя);
+        Т = "%1 / %2";
+        Результат = Изменить(Т) + СтрШаблон(Т, Имя);
+      КонецПроцедуры
+      """);
+
+    var diagnostics = getDiagnostics(document);
+    assertThat(diagnostics).hasSize(1);
+    assertThat(diagnostics, true).hasRange(7, 6, 23);
+  }
+
+  @Test
+  void distinguishesPropertiesAndModuleVariables() {
+    var document = TestUtils.getDocumentContext("""
+      Перем ОбщийШаблон;
+      Процедура Проверить()
+        Объект.Другой = "%1 / %2";
+        Результат = СтрШаблон(Объект.Шаблон, Имя);
+        Объект.Шаблон = "%1 / %2";
+        Результат = Изменить(Объект) + СтрШаблон(Объект.Шаблон, Имя);
+        ОбщийШаблон = "%1 / %2";
+        ВызватьМетод();
+        Результат = СтрШаблон(ОбщийШаблон, Имя);
+      КонецПроцедуры
+      """);
+
+    assertThat(getDiagnostics(document)).isEmpty();
+  }
+
+  @Test
+  void respectsCompilationContextAfterDocumentEdit() {
+    var source = """
+      Процедура Проверить()
+        #Если Сервер Тогда
+          Т = "ru='%(1) / %2'";
+        #Иначе
+          Т = "ru='%(1) %%2'";
+        #КонецЕсли
+        #Если Сервер Тогда
+          Результат = СтрШаблон(НСтр(Т), Имя);
+        #КонецЕсли
+      КонецПроцедуры
+      """;
+    var document = TestUtils.getDocumentContext(source);
+    var server = document.getServerContext();
+
+    assertThat(getDiagnostics(document)).hasSize(1);
+    var changed = source.replace("Сервер Тогда\n    Результат", "Клиент Тогда\n    Результат");
+    server.rebuildDocument(document, changed, 1);
+    assertThat(getDiagnostics(document)).isEmpty();
+    server.rebuildDocument(document, changed.replace("%%2", "%2"), 2);
+    assertThat(getDiagnostics(document)).hasSize(1);
+  }
+
+  private List<Diagnostic> checkTemplate(String statements) {
+    return getDiagnostics(TestUtils.getDocumentContext("""
+      Процедура Проверить(Флаг)
+        %s
+        Результат = СтрШаблон(Т, Имя);
+      КонецПроцедуры
+      """.formatted(statements)));
   }
 }

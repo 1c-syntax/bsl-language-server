@@ -25,18 +25,16 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticM
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
-import com.github._1c_syntax.bsl.languageserver.utils.Trees;
+import com.github._1c_syntax.bsl.languageserver.types.inferencer.StringLiteralResolver;
 import com.github._1c_syntax.bsl.parser.BSLParser;
-import com.github._1c_syntax.utils.CaseInsensitivePattern;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import static com.github._1c_syntax.bsl.languageserver.utils.MultilingualStringAnalyser.NSTR_METHOD_NAME_PATTERN;
+import static com.github._1c_syntax.bsl.languageserver.utils.MultilingualStringAnalyser.TEMPLATE_METHOD_NAME_PATTERN;
 
 @DiagnosticMetadata(
   type = DiagnosticType.ERROR,
@@ -52,10 +50,6 @@ import java.util.regex.Pattern;
 
 public class IncorrectUseOfStrTemplateDiagnostic extends AbstractFindMethodDiagnostic {
 
-  private static final Pattern messagePattern = CaseInsensitivePattern.compile(
-    "(стршаблон|strtemplate)"
-  );
-
   // https://regex101.com/r/9segNm/3
   private static final Pattern paramsPattern = Pattern.compile("(?<!%)%(?:(10|[1-9])(?!\\d)|\\((10|[1-9])\\))");
   // https://regex101.com/r/s4y7Nz/2
@@ -63,15 +57,14 @@ public class IncorrectUseOfStrTemplateDiagnostic extends AbstractFindMethodDiagn
     "(?<!%)%(?:(1[1-9]\\d*|[2-9]\\d+|0|10\\d+)(?!\\d)|\\((1[1-9]\\d*|[2-9]\\d+|0|10\\d+)\\))");
   private static final Pattern TWO_PERCENT_PATTERN = Pattern.compile("%%");
 
-  private static final Pattern nstrPattern = CaseInsensitivePattern.compile(
-    "(нстр|nstr)"
-  );
+  private final StringLiteralResolver strings;
 
-  public IncorrectUseOfStrTemplateDiagnostic() {
-    super(messagePattern);
+  public IncorrectUseOfStrTemplateDiagnostic(StringLiteralResolver strings) {
+    super(TEMPLATE_METHOD_NAME_PATTERN);
+    this.strings = strings;
   }
 
-  private static boolean paramsAreDifferent(BSLParser.GlobalMethodCallContext ctx) {
+  private boolean paramsAreDifferent(BSLParser.GlobalMethodCallContext ctx) {
     var params = ctx.doCall().callParamList().callParam();
 
     if (params.isEmpty()) {
@@ -107,131 +100,23 @@ public class IncorrectUseOfStrTemplateDiagnostic extends AbstractFindMethodDiagn
       || wrongNumbersPattern.matcher(templateString).find();
   }
 
-  @Nullable
-  private static String getTemplateString(BSLParser.CallParamContext context) {
-
-    final var ctx = Optional.of(context);
-    final var templateStringBefore = getString(ctx)
-      .orElseGet(() -> getStringFromNStrCall(ctx)
-        .orElse(""));
-    if (templateStringBefore.isEmpty()) {
+  private @Nullable String getTemplateString(BSLParser.CallParamContext param) {
+    var expression = param.expression();
+    if (expression == null || expression.getChildCount() != 1 || expression.member(0) == null
+      || expression.member(0).getChildCount() != 1) {
       return null;
     }
-
-    return templateStringBefore.substring(1, templateStringBefore.length() - 1);
-
-  }
-
-  private static Optional<String> getString(Optional<BSLParser.CallParamContext> ctx) {
-
-    final var expressionContext = ctx
-      .map(BSLParser.CallParamContext::expression);
-    return getStringFromExpression(expressionContext);
-  }
-
-  private static Optional<String> getStringFromExpression(Optional<BSLParser.ExpressionContext> expressionContext) {
-    final var LENGTH_OF_EMPTY_STRING_FROM_AST = 2;
-    return getConstValue(expressionContext, true)
-      .map(BSLParser.ConstValueContext::string)
-      .map(ParserRuleContext::getText)
-      .filter(s -> s.length() > LENGTH_OF_EMPTY_STRING_FROM_AST);
-  }
-
-  private static Optional<BSLParser.ConstValueContext> getConstValue(Optional<BSLParser.ExpressionContext> expressionContext,
-                                                                     boolean isFullSearch) {
-    return expressionContext
-      .map(BSLParser.ExpressionContext::member)
-      .filter(memberContexts -> memberContexts.size() == 1)
-      .map(List::getFirst)
-      .flatMap(memberContext -> calcStringForMemberContext(memberContext, isFullSearch));
-  }
-
-  private static Optional<BSLParser.ConstValueContext> calcStringForMemberContext(BSLParser.MemberContext memberContext, 
-                                                                                  boolean isFullSearch) {
-    final var constValue = memberContext.constValue();
-    if (constValue != null) {
-      return Optional.of(constValue);
-    }
-    if (isFullSearch) {
-      final var complexIdentifier = memberContext.complexIdentifier();
-      if (complexIdentifier != null) {
-        return calcAssignedValueForIdentifier(complexIdentifier);
+    var identifier = expression.member(0).complexIdentifier();
+    if (identifier != null && identifier.modifier().isEmpty() && identifier.globalMethodCall() != null) {
+      var call = identifier.globalMethodCall();
+      var args = call.doCall().callParamList().callParam();
+      if (!NSTR_METHOD_NAME_PATTERN.matcher(call.methodName().getText()).matches() || args.isEmpty()) {
+        return null;
       }
+      expression = args.getFirst().expression();
     }
-    return Optional.empty();
-  }
-
-  private static Optional<BSLParser.ConstValueContext> calcAssignedValueForIdentifier(
-          BSLParser.ComplexIdentifierContext complexIdentifier) {
-    
-    final var identifier = complexIdentifier.IDENTIFIER();
-    if (identifier == null) {
-      return Optional.empty();
-    }
-    final var varName = identifier.getText();
-
-    var prevStatement = (BSLParser.StatementContext) Objects.requireNonNull(Trees.getRootParent(complexIdentifier,
-      BSLParser.RULE_statement));
-    while (true) {
-      prevStatement = (BSLParser.StatementContext) getPreviousNode(Objects.requireNonNull(prevStatement), 
-        BSLParser.RULE_statement);
-      
-      if (prevStatement == null) {
-        break;
-      }
-      final var constValueContext = Optional.ofNullable(prevStatement.assignment())
-        .filter(assignment -> isAssignmentForVar(varName, assignment))
-        .map(BSLParser.AssignmentContext::expression)
-        .flatMap(expression -> getConstValue(Optional.of(expression), false));
-      if (constValueContext.isPresent()) {
-        return constValueContext;
-      }
-    }
-    return Optional.empty();
-  }
-
-  @Nullable
-  private static ParserRuleContext getPreviousNode(ParserRuleContext node, int ruleStatement) {
-
-    final var children = node.getParent().getChildren();
-    final var pos = children.indexOf(node);
-    if (pos > 0) {
-      for (int i = pos - 1; i >= 0; i--) {
-        final var prev = (ParserRuleContext) children.get(i);
-        if (prev.getRuleIndex() == ruleStatement) {
-          return prev;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  private static boolean isAssignmentForVar(String varName, BSLParser.AssignmentContext assignment) {
-    final var lValue = assignment.lValue();
-    if (lValue == null) {
-      return false;
-    }
-    final var identifier = lValue.IDENTIFIER();
-    return identifier != null && identifier.getText().equalsIgnoreCase(varName);
-  }
-
-  private static Optional<String> getStringFromNStrCall(Optional<BSLParser.CallParamContext> ctx) {
-
-    final var nstrCallParamCtx = ctx
-      .map(BSLParser.CallParamContext::expression)
-      .map(BSLParser.ExpressionContext::member)
-      .filter(memberContexts -> memberContexts.size() == 1)
-      .map(List::getFirst)
-      .map(BSLParser.MemberContext::complexIdentifier)
-      .map(BSLParser.ComplexIdentifierContext::globalMethodCall)
-      .filter(globalMethodCallContext -> nstrPattern.matcher(globalMethodCallContext.methodName().getText()).matches())
-      .map(BSLParser.GlobalMethodCallContext::doCall)
-      .map(BSLParser.DoCallContext::callParamList)
-      .filter(callParamListContext -> !callParamListContext.callParam().isEmpty())
-      .map(callParamContexts -> callParamContexts.callParam(0));
-
-    return getString(nstrCallParamCtx);
+    var literal = strings.resolve(documentContext, expression);
+    return literal == null || literal.length() <= 2 ? null : literal.substring(1, literal.length() - 1);
   }
 
   private static boolean variousParams(int usedParamsCount, Matcher matcher) {

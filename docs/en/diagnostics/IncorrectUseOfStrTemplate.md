@@ -9,6 +9,11 @@ It is important to remember that
 - `StrTemplate` only accepts parameters from `%1` to `%10`
 - if you want to pass a number immediately after the template, you need to add parentheses - `"%(1)45"`
 
+The diagnostic checks a local variable when every path to the call yields the same string.
+It follows string literals and copies of other local variables.
+A branch that returns before the call does not contribute a value. A loop may run zero times.
+The diagnostic skips the check if the value depends on a function result or a call may have changed it by reference.
+
 ## Examples
 <!-- В данном разделе приводятся примеры, на которые диагностика срабатывает, а также можно привести пример, как можно исправить ситуацию -->
 
@@ -28,7 +33,17 @@ Correct option
   - `StrTemplate(NStr("en='Name (version %1)'"), Version());`
 
 Option 3 - correct example of passing digits immediately after a template value
-  - `StrTemplate("Name %(1)2"), Name); // if pass the value "MyString", then the result will be "MyString2"`
+  - `StrTemplate("%(1)2", "MyString"); // "MyString2"`
+
+Option 4 - template in a local variable
+
+```bsl
+Template = "%1 / %2";
+Copy = Template;
+Template = GetTemplate();
+Result = StrTemplate(Template, Name); // Unknown template
+Result = StrTemplate(Copy, Name); // Missing argument for %2
+```
 
 ## Sources
 <!-- Необходимо указывать ссылки на все источники, из которых почерпнута информация для создания диагностики -->
