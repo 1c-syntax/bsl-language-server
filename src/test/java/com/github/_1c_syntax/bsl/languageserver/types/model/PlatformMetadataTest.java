@@ -84,10 +84,10 @@ class PlatformMetadataTest {
     assertThat(meta.returnValueDescription().en()).isEmpty();
     assertThat(meta.notes().ru()).isEqualTo("примечание");
     assertThat(meta.examples()).hasSize(2);
-    assertThat(meta.examples().get(0).ru()).isEqualTo("ru1");
-    assertThat(meta.examples().get(0).en()).isEmpty();
+    assertThat(meta.examples().getFirst().ru()).isEqualTo("ru1");
+    assertThat(meta.examples().getFirst().en()).isEmpty();
     assertThat(meta.seeAlso()).hasSize(1);
-    assertThat(meta.seeAlso().get(0).ru()).isEqualTo("См.ссылка");
+    assertThat(meta.seeAlso().getFirst().ru()).isEqualTo("См.ссылка");
   }
 
   @Test

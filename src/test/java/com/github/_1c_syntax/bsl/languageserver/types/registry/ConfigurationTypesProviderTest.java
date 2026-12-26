@@ -340,7 +340,7 @@ class ConfigurationTypesProviderTest extends AbstractServerContextAwareTest {
         .as("matches(%s) должен находить ровно один член — тот же, что и matches(%s)", en, ru)
         .hasSize(1)
         .containsExactlyElementsOf(matchedByRu);
-      var descriptor = matchedByRu.get(0);
+      var descriptor = matchedByRu.getFirst();
       assertThat(descriptor.displayName(Language.RU)).isEqualTo(ru);
       assertThat(descriptor.displayName(Language.EN)).isEqualTo(en);
     }

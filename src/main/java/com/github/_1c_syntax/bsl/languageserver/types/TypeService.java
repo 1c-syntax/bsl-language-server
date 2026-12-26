@@ -599,8 +599,20 @@ public class TypeService implements SelfMemberClassifier {
     return typeRegistry.mayBeDeprecatedMemberName(name, target);
   }
 
+  public boolean mayBeDeprecatedMemberName(String name,
+                                           MemberKind kind,
+                                           com.github._1c_syntax.bsl.support.CompatibilityMode target) {
+    return typeRegistry.mayBeDeprecatedMemberName(name, kind, target);
+  }
+
   public boolean mayBeUnavailableMemberName(String name, com.github._1c_syntax.bsl.support.CompatibilityMode target) {
     return typeRegistry.mayBeUnavailableMemberName(name, target);
+  }
+
+  public boolean mayBeUnavailableMemberName(String name,
+                                            MemberKind kind,
+                                            com.github._1c_syntax.bsl.support.CompatibilityMode target) {
+    return typeRegistry.mayBeUnavailableMemberName(name, kind, target);
   }
 
   /**
@@ -611,6 +623,18 @@ public class TypeService implements SelfMemberClassifier {
    */
   public boolean hasAnyReadOnlyMember() {
     return typeRegistry.hasAnyReadOnlyMember();
+  }
+
+  /**
+   * Дешёвый pre-filter по имени свойства: есть ли хотя бы один зарегистрированный
+   * тип, на котором свойство с таким именем (ru/en, без учёта регистра) имеет
+   * режим доступа «только для чтения».
+   *
+   * @param name имя свойства.
+   * @return {@code true}, если свойство может оказаться read-only после точного резолва владельца.
+   */
+  public boolean isReadOnlyMemberName(String name) {
+    return typeRegistry.isReadOnlyMemberName(name);
   }
 
   /**
@@ -680,6 +704,21 @@ public class TypeService implements SelfMemberClassifier {
    */
   public Optional<TypedMember> memberAt(DocumentContext documentContext, TerminalNode terminal) {
     return membersAt(documentContext, terminal).stream().findFirst();
+  }
+
+  /**
+   * Разрешить неквалифицированный терминал-идентификатор как глобальный или собственный
+   * член модуля без перехода к анализу квалифицированного получателя.
+   *
+   * @param documentContext документ, которому принадлежит терминал.
+   * @param terminal терминал-идентификатор; для других токенов возвращается {@code empty}.
+   * @return найденный член, либо {@code empty}.
+   */
+  public Optional<TypedMember> bareMemberAt(DocumentContext documentContext, TerminalNode terminal) {
+    if (terminal.getSymbol().getType() != BSLParser.IDENTIFIER) {
+      return Optional.empty();
+    }
+    return resolveBareName(terminal, documentContext);
   }
 
   /**
@@ -761,11 +800,9 @@ public class TypeService implements SelfMemberClassifier {
     }
     // Случай глобальной функции / свойства / library-модуля (например,
     // КодировкаТекста, ФС) — резолвится напрямую, без инференса ресивера.
+    // Не-аксессор никогда не соответствует узлу dereference (см. DereferenceLocator).
     if (!isAccessorIdentifier(terminal)) {
-      var bare = resolveBareName(terminal, documentContext);
-      if (bare.isPresent()) {
-        return List.of(bare.get());
-      }
+      return resolveBareName(terminal, documentContext).map(List::of).orElse(List.of());
     }
     return inferArguments ? dereferenceMatcher.matchAt(terminal, documentContext, context)
       : dereferenceMatcher.matchWithReceiverAt(terminal, documentContext, context).members();
@@ -965,7 +1002,7 @@ public class TypeService implements SelfMemberClassifier {
     }
     var ownersWithMember = match.members().stream().map(TypedMember::owner).collect(Collectors.toSet());
     var missing = match.receiverTypes().refs().stream()
-      .filter(ref -> !ref.equals(TypeRef.ANY) && !ref.equals(TypeRef.UNKNOWN) && !ownersWithMember.contains(ref))
+      .filter(ref -> !ref.isOpenType() && !ownersWithMember.contains(ref))
       .toList();
     return missing.isEmpty() ? Optional.empty() : Optional.of(TypeSet.of(missing));
   }
@@ -1229,14 +1266,21 @@ public class TypeService implements SelfMemberClassifier {
    *                    для type-aware подбора перегрузки сигнатуры
    *                    ({@link com.github._1c_syntax.bsl.languageserver.types.util.SignatureSelection#pickIndexByTypes}).
    *                    Пустой список для не-вызова или если типы не удалось проинферить.
+   * @param localField  поле, известное из структуры типов получателя
    */
   public record TypedMember(
     @Nullable TypeRef owner,
     MemberDescriptor descriptor,
     Range range,
     int callArgCount,
-    List<TypeSet> argTypes
+    List<TypeSet> argTypes,
+    boolean localField
   ) {
+    public TypedMember(@Nullable TypeRef owner, MemberDescriptor descriptor, Range range, int callArgCount,
+                       List<TypeSet> argTypes) {
+      this(owner, descriptor, range, callArgCount, argTypes, false);
+    }
+
     public TypedMember(@Nullable TypeRef owner, MemberDescriptor descriptor, Range range, int callArgCount) {
       this(owner, descriptor, range, callArgCount, List.of());
     }

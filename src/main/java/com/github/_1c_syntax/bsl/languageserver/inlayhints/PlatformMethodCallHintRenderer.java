@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.inlayhints;
 import com.github._1c_syntax.bsl.languageserver.configuration.Language;
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
+import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
@@ -51,10 +52,16 @@ public class PlatformMethodCallHintRenderer {
 
   private final LanguageServerConfiguration configuration;
   private final Resources resources;
+  private final TypeService typeService;
 
-  public PlatformMethodCallHintRenderer(LanguageServerConfiguration configuration, Resources resources) {
+  public PlatformMethodCallHintRenderer(
+    LanguageServerConfiguration configuration,
+    Resources resources,
+    TypeService typeService
+  ) {
     this.configuration = configuration;
     this.resources = resources;
+    this.typeService = typeService;
   }
 
   /**
@@ -189,7 +196,7 @@ public class PlatformMethodCallHintRenderer {
         if (!first) {
           sb.append(" | ");
         }
-        sb.append(ref.qualifiedName());
+        sb.append(typeService.displayName(ref, lang));
         first = false;
       }
     }

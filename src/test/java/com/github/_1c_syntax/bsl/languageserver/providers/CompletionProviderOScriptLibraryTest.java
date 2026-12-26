@@ -218,12 +218,13 @@ class CompletionProviderOScriptLibraryTest extends AbstractServerContextAwareTes
     // top-level vs procedure-body для error-recovery парсера).
     initLib();
 
-    var content = ""
-      + "#Использовать mylib\n"
-      + "Процедура Тест()\n"
-      + "  MyClass = Новый MyClass();\n"
-      + "  MyClass.\n"
-      + "КонецПроцедуры\n";
+    var content = """
+      #Использовать mylib
+      Процедура Тест()
+        MyClass = Новый MyClass();
+        MyClass.
+      КонецПроцедуры
+      """;
     var dc = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content, context);
 
     var params = new CompletionParams();

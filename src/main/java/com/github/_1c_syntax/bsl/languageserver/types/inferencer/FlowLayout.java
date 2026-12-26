@@ -39,6 +39,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Collections;
 import java.util.Iterator;
@@ -62,6 +63,8 @@ import java.util.Set;
 final class FlowLayout {
 
   private static final int MIN_BRANCH_EDGES = 2;
+  private static final CfgEdge[] NO_PREDECESSORS = new CfgEdge[0];
+  private static final int[] NO_PREDECESSOR_INDEXES = new int[0];
 
   /**
    * Оператор с границами и вершиной, которой он принадлежит.
@@ -94,6 +97,7 @@ final class FlowLayout {
     }
   }
 
+  private final ControlFlowGraph graph;
   private final List<Slot> slots;
   private final Map<ParserRuleContext, Slot> byStatement;
   private final List<CfgVertex> orderedVertices;
@@ -102,14 +106,42 @@ final class FlowLayout {
 
   /** Операторы с вызовами: считаются по первому требованию, см. {@link #hasCall}. */
   private final Lazy<Set<ParserRuleContext>> callStatements = new Lazy<>(this::findCallStatements);
+  private final Lazy<VertexTraversal> traversal = new Lazy<>(this::indexVertices);
+
+  /** Номера вершин и предшественников в порядке штатного обхода. */
+  record VertexTraversal(List<CfgVertex> vertices, CfgEdge[][] incoming, int[][] predecessors, int entry, int exit) {
+    VertexTraversal {
+      vertices = List.copyOf(vertices);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof VertexTraversal that && entry == that.entry && exit == that.exit
+        && vertices.equals(that.vertices) && Arrays.deepEquals(incoming, that.incoming)
+        && Arrays.deepEquals(predecessors, that.predecessors);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(vertices, Arrays.deepHashCode(incoming), Arrays.deepHashCode(predecessors), entry, exit);
+    }
+
+    @Override
+    public String toString() {
+      return "VertexTraversal[vertices=" + vertices + ", incoming=" + Arrays.deepToString(incoming)
+        + ", predecessors=" + Arrays.deepToString(predecessors) + ", entry=" + entry + ", exit=" + exit + "]";
+    }
+  }
 
   private FlowLayout(
+    ControlFlowGraph graph,
     List<Slot> slots,
     Map<ParserRuleContext, Slot> byStatement,
     List<CfgVertex> orderedVertices,
     int bodyStartLine,
     int bodyEndLine
   ) {
+    this.graph = graph;
     this.slots = slots;
     this.byStatement = byStatement;
     this.orderedVertices = orderedVertices;
@@ -128,37 +160,35 @@ final class FlowLayout {
     var slots = new ArrayList<Slot>();
     Map<ParserRuleContext, Slot> byStatement = new IdentityHashMap<>();
     for (var vertex : graph.vertexSet()) {
-      if (vertex instanceof BasicBlockVertex block) {
-        for (var statement : block.statements()) {
-          addSlot(slots, byStatement, statement, statement.getStop(), vertex);
+      switch (vertex) {
+        case BasicBlockVertex block -> {
+          for (var statement : block.statements()) {
+            addSlot(slots, byStatement, statement, statement.getStop(), vertex);
+          }
         }
-      } else if (vertex instanceof ForeachLoopVertex loop) {
-        // Связывание «Для Каждого Х Из Коллекция» — тоже присваивание, но отдельным
-        // оператором в граф оно не попадает. Берём заголовок цикла, ограничивая его
-        // выражением коллекции: тело лежит дальше и должно остаться за отдельными
-        // операторами, иначе участки текста перестанут быть непересекающимися.
-        var header = loop.getLoopHeader();
-        addSlot(slots, byStatement, header, header.expression().getStop(), vertex);
-      } else if (vertex instanceof ForLoopVertex loop) {
+        case ForeachLoopVertex loop -> {
+          // Связывание «Для Каждого Х Из Коллекция» — тоже присваивание, но отдельным
+          // оператором в граф оно не попадает. Берём заголовок цикла, ограничивая его
+          // выражением коллекции: тело лежит дальше и должно остаться за отдельными
+          // операторами, иначе участки текста перестанут быть непересекающимися.
+          var header = loop.getLoopHeader();
+          addSlot(slots, byStatement, header, header.expression().getStop(), vertex);
+        }
         // «Для Сч = 1 По Граница» — присваивание счётчика, тоже без отдельного оператора.
-        // Граница заголовка — выражение верхней границы, дальше начинается тело.
-        var header = loop.getLoopHeader();
-        var bounds = header.expression();
-        if (bounds.isEmpty()) {
-          // Без «Каждого» разбор относит заголовок к счётному циклу, границ (= … По …) нет.
-          addSlot(slots, byStatement, header, header.getStop(), vertex);
-        } else {
-          addSlot(slots, byStatement, header, bounds.get(bounds.size() - 1).getStop(), vertex);
-        }
-      } else if (vertex instanceof ConditionalVertex conditional) {
+        case ForLoopVertex loop ->
+          addSlot(slots, byStatement, loop.getLoopHeader(), forLoopHeaderStop(loop.getLoopHeader()), vertex);
         // Само условие «Если …» отдельным оператором в граф не попадает, а обращения к
         // переменным в нём — самое частое место, где спрашивают тип. Регистрируем выражение
         // условия: типы в нём — те, что пришли на вход вершины, ещё не суженные этим же
         // условием (сужение применяется к рёбрам ветвления, то есть дальше).
-        addSlot(slots, byStatement, conditional.getExpression(), conditional.getExpression().getStop(), vertex);
-      } else if (vertex instanceof WhileLoopVertex loop) {
+        case ConditionalVertex conditional ->
+          addSlot(slots, byStatement, conditional.getExpression(), conditional.getExpression().getStop(), vertex);
         // Условие «Пока …» — то же самое.
-        addSlot(slots, byStatement, loop.getExpression(), loop.getExpression().getStop(), vertex);
+        case WhileLoopVertex loop ->
+          addSlot(slots, byStatement, loop.getExpression(), loop.getExpression().getStop(), vertex);
+        case null, default -> {
+          // прочие вершины операторов не содержат
+        }
       }
     }
     // Операторы графа занимают непересекающиеся участки текста (составные операторы в
@@ -169,12 +199,52 @@ final class FlowLayout {
     // Последнего токена может не быть у недоразобранного блока — тогда границей служит первый.
     var bodyStop = Objects.requireNonNullElse(body.getStop(), bodyStart);
     return new FlowLayout(
+      graph,
       List.copyOf(slots),
       byStatement,
       orderVertices(graph),
       bodyStart.getLine() - 1,
       bodyStop.getLine() - 1
     );
+  }
+
+  VertexTraversal traversal() {
+    return traversal.getOrCompute();
+  }
+
+  private VertexTraversal indexVertices() {
+    var count = orderedVertices.size();
+    Map<CfgVertex, Integer> indexes = new IdentityHashMap<>(count);
+    for (var i = 0; i < count; i++) {
+      indexes.put(orderedVertices.get(i), i);
+    }
+
+    var edgesByVertex = new CfgEdge[count][];
+    var predecessors = new int[count][];
+    for (var i = 0; i < count; i++) {
+      var incomingEdges = graph.incomingEdgesOf(orderedVertices.get(i));
+      var edges = incomingEdges.isEmpty() ? NO_PREDECESSORS : incomingEdges.toArray(CfgEdge[]::new);
+      var sources = edges.length == 0 ? NO_PREDECESSOR_INDEXES : new int[edges.length];
+      for (var edge = 0; edge < edges.length; edge++) {
+        sources[edge] = indexes.get(graph.getEdgeSource(edges[edge]));
+      }
+      edgesByVertex[i] = edges;
+      predecessors[i] = sources;
+    }
+    return new VertexTraversal(orderedVertices, edgesByVertex, predecessors,
+      indexes.get(graph.getEntryPoint()), indexes.getOrDefault(graph.getExitPoint(), -1));
+  }
+  /**
+   * Конец заголовка счётного цикла: выражение верхней границы, дальше начинается тело.
+   * Без «Каждого» разбор относит заголовок к счётному циклу и без границ (= … По …) —
+   * тогда концом служит сам заголовок.
+   *
+   * @param header заголовок счётного цикла.
+   * @return последний токен заголовка.
+   */
+  private static @Nullable Token forLoopHeaderStop(BSLParser.ForStatementContext header) {
+    var bounds = header.expression();
+    return bounds.isEmpty() ? header.getStop() : bounds.getLast().getStop();
   }
 
   /**
@@ -285,6 +355,38 @@ final class FlowLayout {
   /** Есть ли оператор в графе. */
   boolean hasStatement(ParserRuleContext statement) {
     return byStatement.containsKey(statement);
+  }
+
+  /**
+   * @param node узел исходного выражения или оператора.
+   * @return самый внешний блок кода над узлом или {@code null}, если узел вне тела.
+   */
+  static BSLParser.@Nullable CodeBlockContext enclosingBody(ParserRuleContext node) {
+    ParserRuleContext current = node;
+    BSLParser.CodeBlockContext outermost = null;
+    while (current != null) {
+      if (current instanceof BSLParser.CodeBlockContext codeBlock) {
+        outermost = codeBlock;
+      }
+      current = current.getParent();
+    }
+    return outermost;
+  }
+
+  /**
+   * @param node узел исходного выражения или оператора.
+   * @return ближайший оператор из раскладки, содержащий узел, или {@code null}.
+   */
+  @Nullable
+  ParserRuleContext enclosingStatement(ParserRuleContext node) {
+    ParserRuleContext current = node;
+    while (current != null) {
+      if (hasStatement(current)) {
+        return current;
+      }
+      current = current.getParent();
+    }
+    return null;
   }
 
   /**

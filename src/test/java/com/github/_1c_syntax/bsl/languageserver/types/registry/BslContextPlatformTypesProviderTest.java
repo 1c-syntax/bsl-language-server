@@ -43,15 +43,20 @@ import com.github._1c_syntax.bsl.context.platform.PlatformContextSignatureParame
 import com.github._1c_syntax.bsl.context.platform.PlatformContextType;
 import com.github._1c_syntax.bsl.context.platform.PlatformGlobalContext;
 import com.github._1c_syntax.bsl.context.platform.PlatformLanguageKeyword;
+import com.github._1c_syntax.bsl.context.platform.internal.LinkedTypeNames;
 import com.github._1c_syntax.bsl.context.platform.internal.PlatformContextStorage;
+import com.github._1c_syntax.bsl.context.platform.primitive.AnyRefType;
 import com.github._1c_syntax.bsl.context.platform.primitive.PrimitivePlaceholderType;
 import com.github._1c_syntax.bsl.languageserver.types.model.AccessMode;
 import com.github._1c_syntax.bsl.languageserver.types.model.Availability;
 import com.github._1c_syntax.bsl.languageserver.types.model.BilingualString;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
@@ -110,33 +115,53 @@ class BslContextPlatformTypesProviderTest {
   }
 
   @Test
+  void anyRefTypeBecomesCanonicalPrimitiveTypeDecl() {
+    var provider = providerOf(new AnyRefType());
+
+    var types = new BslContextPlatformTypesProvider(holderOf(provider)).getTypes();
+
+    assertThat(types).singleElement().satisfies(decl -> {
+      assertThat(decl.kind()).isEqualTo(TypeKind.PRIMITIVE);
+      assertThat(decl.qualifiedName()).isEqualTo(TypeRef.ANY_REF.qualifiedName());
+      assertThat(decl.name().ru()).isEqualTo("ЛюбаяСсылка");
+      assertThat(decl.name().en()).isEqualTo("AnyRef");
+      assertThat(decl.members()).isEmpty();
+    });
+  }
+
+  @Test
   void homonymousTypesHaveDistinctKeysAndPreserveReferencedIdentity() {
     for (var reversed : List.of(false, true)) {
       var ordinary = PlatformContextType.builder()
         .name(new ContextName("ЭлементыФормы", "Controls"))
+        .pagePath("objects/Controls.html")
         .properties(List.of()).methods(List.of()).events(List.of()).constructors(List.of())
         .availabilities(List.of(com.github._1c_syntax.bsl.context.api.Availability.THICK_CLIENT)).build();
       var managed = PlatformContextType.builder()
         .name(new ContextName("ЭлементыФормы", "FormItems"))
+        .pagePath("objects/FormItems.html")
         .properties(List.of()).methods(List.of()).events(List.of()).constructors(List.of())
         .availabilities(List.of(com.github._1c_syntax.bsl.context.api.Availability.THIN_CLIENT)).build();
       var children = PlatformContextProperty.builder()
         .name(new ContextName("ПодчиненныеЭлементы", "ChildItems"))
-        .rawTypes(List.of("ЭлементыФормы")).availabilities(List.of()).build();
+        .rawTypes(LinkedTypeNames.append(new ArrayList<>(), "ЭлементыФормы", "objects/FormItems.html"))
+        .availabilities(List.of()).build();
       var group = PlatformContextType.builder()
         .name(new ContextName("ГруппаФормы", "FormGroup"))
         .properties(new ArrayList<>(List.of(children)))
         .methods(List.of()).events(List.of()).constructors(List.of()).build();
       var controls = PlatformContextProperty.builder()
         .name(new ContextName("ЭлементыФормы", "Controls"))
-        .rawTypes(List.of("ЭлементыФормы")).availabilities(List.of()).build();
+        .rawTypes(LinkedTypeNames.append(new ArrayList<>(), "ЭлементыФормы", "objects/Controls.html"))
+        .availabilities(List.of()).build();
       var form = PlatformContextType.builder()
         .name(new ContextName("Форма", "Form"))
         .properties(new ArrayList<>(List.of(controls)))
         .methods(List.of()).events(List.of()).constructors(List.of()).build();
       var provider = reversed ? providerOf(group, managed, ordinary, form) : providerOf(form, ordinary, managed, group);
 
-      var types = new BslContextPlatformTypesProvider(holderOf(provider)).getTypes();
+      var pack = new BslContextPlatformTypesProvider(holderOf(provider));
+      var types = pack.getTypes();
 
       assertThat(types).extracting(TypePackProvider.TypeDecl::qualifiedName)
         .containsExactlyInAnyOrder("Controls", "FormItems", "ГруппаФормы", "Форма");
@@ -153,6 +178,30 @@ class BslContextPlatformTypesProviderTest {
         .findFirst().orElseThrow();
       assertThat(formType.members()).singleElement().satisfies(member ->
         assertThat(member.returnTypes().refs()).extracting(ref -> ref.qualifiedName()).containsExactly("Controls"));
+
+      var registry = new TypeRegistry(List.of(pack), mock(MemberMetadataIndex.class), new DefinedTypesIndex());
+      registry.bootstrap();
+
+      assertThat(registry.resolveDocumentedHomonyms("элементыформы")).hasValueSatisfying(homonyms ->
+        assertThat(homonyms.refs()).extracting(TypeRef::qualifiedName).containsExactly("Controls", "FormItems"));
+      assertThat(registry.resolveDocumentedHomonyms("Controls")).isEmpty();
+      assertThat(registry.resolveSet("Controls").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly("Controls");
+      assertThat(registry.resolveDocumentedHomonyms("FormItems")).isEmpty();
+      assertThat(registry.resolveSet("FormItems").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly("FormItems");
+      assertThat(registry.resolveSet("ЭлементыФормы").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly(reversed ? "Controls" : "FormItems");
+
+      var configurationType = registry.registerConfigurationType("СправочникСсылка.Значение");
+      registry.registerConfigurationTypeAlias("ЭлементыФормы", configurationType);
+      assertThat(registry.resolveDocumentedHomonyms("ЭлементыФормы")).isEmpty();
+      assertThat(registry.resolveSet("ЭлементыФормы").refs()).containsExactly(configurationType);
+
+      registry.registerDefinedType("ЭлементыФормы", List.of("Controls"));
+      assertThat(registry.resolveDocumentedHomonyms("ЭлементыФормы")).isEmpty();
+      assertThat(registry.resolveSet("ЭлементыФормы").refs()).extracting(TypeRef::qualifiedName)
+        .containsExactly("Controls");
     }
   }
 
@@ -209,13 +258,13 @@ class BslContextPlatformTypesProviderTest {
     // Порядок: properties → methods.
     var members = List.copyOf(decl.members());
     assertThat(members).hasSize(2);
-    assertThat(members.get(0).name()).isEqualTo("Количество");
-    assertThat(members.get(0).kind()).isEqualTo(MemberKind.PROPERTY);
-    assertThat(members.get(0).returnType().qualifiedName()).isEqualTo("Число");
+    assertThat(members.getFirst().name()).isEqualTo("Количество");
+    assertThat(members.getFirst().kind()).isEqualTo(MemberKind.PROPERTY);
+    assertThat(members.getFirst().returnType().qualifiedName()).isEqualTo("Число");
     assertThat(members.get(1).name()).isEqualTo("Добавить");
     assertThat(members.get(1).kind()).isEqualTo(MemberKind.METHOD);
     assertThat(members.get(1).signatures()).hasSize(1);
-    var param = members.get(1).signatures().get(0).parameters().get(0);
+    var param = members.get(1).signatures().getFirst().parameters().getFirst();
     assertThat(param.name()).isEqualTo("Значение");
     assertThat(param.optional()).isFalse();
 
@@ -285,8 +334,8 @@ class BslContextPlatformTypesProviderTest {
     assertThat(event.returnTypes().refs()).isEmpty();
     // Сигнатура хранит только параметры.
     assertThat(event.signatures()).hasSize(1);
-    assertThat(event.signatures().get(0).parameters()).hasSize(1);
-    var param = event.signatures().get(0).parameters().get(0);
+    assertThat(event.signatures().getFirst().parameters()).hasSize(1);
+    var param = event.signatures().getFirst().parameters().getFirst();
     assertThat(param.name()).isEqualTo("Отказ");
   }
 
@@ -374,6 +423,26 @@ class BslContextPlatformTypesProviderTest {
     assertThat(decl.members()).hasSize(1);
     assertThat(decl.members().iterator().next().returnType().qualifiedName())
       .isEqualTo("Картинка");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "String"})
+  void enumOfStringsReturnsThePrimitiveType(String valueTypeAlias) {
+    var stringType = primitive("Строка", "String");
+    var symbols = PlatformContextEnum.builder()
+      .name(new ContextName("Символы", "Chars"))
+      .values(List.of(new PlatformContextEnumValue(new ContextName("ПС", "LF"))))
+      .valueType(new ContextName("Строка", valueTypeAlias))
+      .build();
+    var provider = mock(ContextProvider.class);
+    when(provider.getContexts()).thenReturn(List.of(symbols, stringType));
+
+    var types = new BslContextPlatformTypesProvider(holderOf(provider)).getTypes();
+
+    assertThat(types.stream().filter(type -> type.qualifiedName().equals("Символы")).findFirst().orElseThrow()
+      .members()).singleElement()
+      .satisfies(symbol -> assertThat(symbol.returnTypes().refs())
+        .containsExactly(new TypeRef(TypeKind.PRIMITIVE, "Строка")));
   }
 
   @Test
@@ -518,15 +587,15 @@ class BslContextPlatformTypesProviderTest {
     var ctors = decl.constructors();
     assertThat(ctors).hasSize(2);
     // 1. По умолчанию: без параметров.
-    assertThat(ctors.get(0).description()).isEqualTo("Создаёт пустой массив.");
-    assertThat(ctors.get(0).parameters()).isEmpty();
-    assertThat(ctors.get(0).returnType().qualifiedName())
+    assertThat(ctors.getFirst().description()).isEqualTo("Создаёт пустой массив.");
+    assertThat(ctors.getFirst().parameters()).isEmpty();
+    assertThat(ctors.getFirst().returnType().qualifiedName())
       .as("returnType конструктора — сам тип Массив")
       .isEqualTo("Массив");
     // 2. По размеру: один обязательный параметр с резолвом типа.
     assertThat(ctors.get(1).description()).isEqualTo("Создаёт массив с заданной вместимостью.");
     assertThat(ctors.get(1).parameters()).hasSize(1);
-    var param = ctors.get(1).parameters().get(0);
+    var param = ctors.get(1).parameters().getFirst();
     assertThat(param.name()).isEqualTo("ФиксированныйРазмер");
     assertThat(param.optional()).isFalse();
     assertThat(ctors.get(1).returnType().qualifiedName()).isEqualTo("Массив");
@@ -588,8 +657,8 @@ class BslContextPlatformTypesProviderTest {
     assertThat(member.signatures())
       .as("Оба варианта синтаксиса должны быть опубликованы")
       .hasSize(2);
-    assertThat(member.signatures().get(0).parameters()).hasSize(1);
-    assertThat(member.signatures().get(0).description()).isEqualTo("Поиск с начала строки.");
+    assertThat(member.signatures().getFirst().parameters()).hasSize(1);
+    assertThat(member.signatures().getFirst().description()).isEqualTo("Поиск с начала строки.");
     assertThat(member.signatures().get(1).parameters()).hasSize(2);
     assertThat(member.signatures().get(1).description())
       .isEqualTo("Поиск начиная с указанной позиции.");
@@ -768,7 +837,7 @@ class BslContextPlatformTypesProviderTest {
     var decl = new BslContextPlatformTypesProvider(holderOf(providerOf(type)))
       .getTypes().iterator().next();
 
-    var param = decl.members().iterator().next().signatures().get(0).parameters().get(0);
+    var param = decl.members().iterator().next().signatures().getFirst().parameters().getFirst();
     assertThat(param.optional()).isTrue();
     assertThat(param.defaultValue()).isEqualTo("Истина");
   }
@@ -896,7 +965,7 @@ class BslContextPlatformTypesProviderTest {
     var decl = new BslContextPlatformTypesProvider(holderOf(providerOf(type)))
       .getTypes().iterator().next();
 
-    var metadata = decl.constructors().get(0).metadata();
+    var metadata = decl.constructors().getFirst().metadata();
     assertThat(metadata.sinceVersion()).isEqualTo("8.3.10");
     assertThat(metadata.deprecatedSinceVersion()).isEqualTo("8.3.27");
     assertThat(metadata.recommendedReplacements()).containsExactly("НовыйОбъект");

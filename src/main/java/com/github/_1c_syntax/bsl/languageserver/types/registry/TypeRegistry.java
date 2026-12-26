@@ -68,6 +68,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -76,6 +77,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import java.util.function.UnaryOperator;
 
 /**
@@ -133,6 +135,9 @@ public class TypeRegistry {
   private final GenericInterner<TypeRef> refInterner = new GenericInterner<>();
   /** Алиасы (включая Ru/En) → канонический TypeRef. Ключ — имя без учёта регистра. */
   private final Map<NameKey, TypeRef> aliasIndex = new ConcurrentHashMap<>();
+
+  /** Неоднозначные русские имена из HBK, собранные при инициализации реестра. */
+  private final Map<NameKey, TypeSet> hbkHomonymsByAlias = new HashMap<>();
 
   /**
    * Имя типа как ключ без учёта регистра. Ключ держит само имя, а не его копию в нижнем
@@ -357,8 +362,12 @@ public class TypeRegistry {
     }
     for (var provider : platformProviders) {
       var fileType = provider.getFileType();
-      for (var decl : provider.getTypes()) {
+      var declarations = provider.getTypes();
+      for (var decl : declarations) {
         registerPack(decl, fileType);
+      }
+      if (provider instanceof BslContextPlatformTypesProvider) {
+        collectHbkHomonyms(declarations);
       }
     }
     // Единый источник членов GLOBAL_CONTEXT из типов-глобал-свойств. Override
@@ -373,6 +382,10 @@ public class TypeRegistry {
     aliasIndex.put(new NameKey("Произвольный"), TypeRef.ANY);
     aliasIndex.put(new NameKey("Arbitrary"), TypeRef.ANY);
     registerDisplayName(TypeRef.ANY, BilingualString.of("Произвольный", "Arbitrary"));
+
+    aliasIndex.put(new NameKey("ЛюбаяСсылка"), TypeRef.ANY_REF);
+    aliasIndex.put(new NameKey("AnyRef"), TypeRef.ANY_REF);
+    registerDisplayName(TypeRef.ANY_REF, BilingualString.of("ЛюбаяСсылка", "AnyRef"));
   }
 
   /**
@@ -413,6 +426,26 @@ public class TypeRegistry {
       return definedTypes.compositionOf(name, this::asTypeSet);
     }
     return asTypeSet(name);
+  }
+
+  /**
+   * Найти платформенные альтернативы имени в BSLDoc.
+   *
+   * @param name имя типа без внешних пробелов.
+   * @return группа омонимов, если имя принадлежит ей и не перекрыто определяемым типом
+   * или другим алиасом.
+   */
+  public Optional<TypeSet> resolveDocumentedHomonyms(String name) {
+    if (hbkHomonymsByAlias.isEmpty()) {
+      return Optional.empty();
+    }
+    var key = new NameKey(name);
+    var homonyms = hbkHomonymsByAlias.get(key);
+    if (homonyms == null || definedTypes.knows(name)) {
+      return Optional.empty();
+    }
+    var current = aliasIndex.get(key);
+    return current != null && homonyms.refs().contains(current) ? Optional.of(homonyms) : Optional.empty();
   }
 
   /**
@@ -1301,6 +1334,7 @@ public class TypeRegistry {
     }
     var safeTypeBindings = Map.copyOf(typeBindings);
     var safeExpansions = deepCopyExpansions(memberExpansions);
+    indexExpandedMemberNames(genericRef, safeExpansions, fileType);
     MemberSource source = () -> {
       var materialized = expandGenericMembers(genericRef, safeTypeBindings, safeExpansions, fileType);
       // Индексируем как делает registerSpecialization: read-only/версионные
@@ -1311,6 +1345,63 @@ public class TypeRegistry {
       return materialized;
     };
     registerMemberSource(specializedRef, source, fileType);
+  }
+
+  /**
+   * Заранее индексирует имена разворачиваемых generic-членов до первой ленивой
+   * материализации {@code specializedRef}, чтобы pre-filter'ы диагностик
+   * ({@link #isReadOnlyMemberName}, {@link #mayBeUnavailableMemberName})
+   * видели их сразу после регистрации конфигурации.
+   */
+  private void indexExpandedMemberNames(TypeRef genericRef,
+                                        Map<String, List<String>> memberExpansions,
+                                        FileType fileType) {
+    var raw = getMembers(genericRef, fileType);
+    if (raw.isEmpty()) {
+      return;
+    }
+    for (var template : raw) {
+      var metadata = template.metadata();
+      if (template.generic() && (metadata.hasVersionInfo() || metadata.accessMode() == AccessMode.READ)) {
+        indexExpandedTemplateNames(template, memberExpansions, metadata);
+      }
+    }
+  }
+
+  private void indexExpandedTemplateNames(MemberDescriptor template,
+                                          Map<String, List<String>> memberExpansions,
+                                          PlatformMetadata metadata) {
+    var ruName = template.bilingualName().primary();
+    var ruPlaceholders = ContextNames.placeholders(ruName);
+    Placeholder ruMatch = null;
+    var ruIndex = -1;
+    for (var i = 0; i < ruPlaceholders.size(); i++) {
+      var candidate = ruPlaceholders.get(i);
+      if (memberExpansions.containsKey(candidate.name())) {
+        ruMatch = candidate;
+        ruIndex = i;
+        break;
+      }
+    }
+    if (ruMatch == null) {
+      return;
+    }
+
+    var enName = template.bilingualName().en();
+    var enPlaceholders = enName.isEmpty() ? List.<Placeholder>of() : ContextNames.placeholders(enName);
+    var enMatch = (ruIndex >= 0 && ruIndex < enPlaceholders.size()) ? enPlaceholders.get(ruIndex) : null;
+
+    for (var value : memberExpansions.get(ruMatch.name())) {
+      var newRu = substitutePlaceholder(ruName, ruMatch, value);
+      var newEn = (enMatch != null && !enName.isEmpty())
+        ? substitutePlaceholder(enName, enMatch, value)
+        : enName;
+      memberMetadataIndex.indexGeneratedName(BilingualString.of(newRu, newEn), template.kind(), metadata);
+    }
+  }
+
+  private static String substitutePlaceholder(String name, Placeholder match, String value) {
+    return name.substring(0, match.start()) + value + name.substring(match.end());
   }
 
   /**
@@ -1342,7 +1433,11 @@ public class TypeRegistry {
     }
     var safeTypeBindings = Map.copyOf(typeBindings);
     var safeExpansions = deepCopyExpansions(memberExpansions);
-    return expandGenericMembers(genericRef, safeTypeBindings, safeExpansions, fileType);
+    var materialized = expandGenericMembers(genericRef, safeTypeBindings, safeExpansions, fileType);
+    for (var member : materialized) {
+      memberMetadataIndex.indexGeneratedName(member.bilingualName(), member.kind(), member.metadata());
+    }
+    return materialized;
   }
 
   /**
@@ -1743,6 +1838,23 @@ public class TypeRegistry {
     }
   }
 
+  private void collectHbkHomonyms(Collection<TypePackProvider.TypeDecl> declarations) {
+    Map<NameKey, Set<TypeRef>> byRussianName = new HashMap<>();
+    for (var decl : declarations) {
+      var name = decl.name().ru();
+      if (!name.isEmpty() && !name.equalsIgnoreCase(decl.qualifiedName())) {
+        byRussianName.computeIfAbsent(new NameKey(name), ignored -> new TreeSet<>())
+          .add(intern(decl.kind(), decl.qualifiedName()));
+      }
+    }
+    byRussianName.forEach((NameKey alias, Set<TypeRef> refs) -> {
+      if (refs.size() > 1
+        && declarations.stream().noneMatch(decl -> alias.name().equalsIgnoreCase(decl.qualifiedName()))) {
+        hbkHomonymsByAlias.put(alias, TypeSet.of(refs));
+      }
+    });
+  }
+
   /**
    * Описания пака: TypeRegistry хранит description как scoped-String
    * (ConfigurationTypesProvider и пр. передают одноязычные). Bilingual
@@ -2035,8 +2147,20 @@ public class TypeRegistry {
     return name != null && memberMetadataIndex.mayBeDeprecated(name, target);
   }
 
+  public boolean mayBeDeprecatedMemberName(@Nullable String name,
+                                           MemberKind kind,
+                                           com.github._1c_syntax.bsl.support.CompatibilityMode target) {
+    return name != null && memberMetadataIndex.mayBeDeprecated(name, kind, target);
+  }
+
   public boolean mayBeUnavailableMemberName(@Nullable String name, com.github._1c_syntax.bsl.support.CompatibilityMode target) {
     return name != null && memberMetadataIndex.mayBeUnavailable(name, target);
+  }
+
+  public boolean mayBeUnavailableMemberName(@Nullable String name,
+                                            MemberKind kind,
+                                            com.github._1c_syntax.bsl.support.CompatibilityMode target) {
+    return name != null && memberMetadataIndex.mayBeUnavailable(name, kind, target);
   }
 
   /**
@@ -2057,6 +2181,10 @@ public class TypeRegistry {
    */
   public boolean isReadOnlyMember(@Nullable TypeRef typeRef, @Nullable String name) {
     return typeRef != null && name != null && memberMetadataIndex.isReadOnly(typeRef, name);
+  }
+
+  void indexGeneratedMemberNames(TypeRef genericRef, Supplier<Stream<BilingualString>> names) {
+    memberMetadataIndex.indexGeneratedNames(genericRef, names);
   }
 
   /**

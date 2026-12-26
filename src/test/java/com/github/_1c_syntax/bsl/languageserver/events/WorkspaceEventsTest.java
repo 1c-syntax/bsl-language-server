@@ -74,7 +74,7 @@ class WorkspaceEventsTest {
 
     // then
     assertThat(eventCollector.getAddedEvents()).hasSize(1);
-    var event = eventCollector.getAddedEvents().get(0);
+    var event = eventCollector.getAddedEvents().getFirst();
     assertThat(event.getWorkspaceUri()).isEqualTo(workspaceUri);
     assertThat(event.getSource()).isSameAs(serverContextProvider);
   }
@@ -91,7 +91,7 @@ class WorkspaceEventsTest {
 
     // then
     assertThat(eventCollector.getBeforeRemovedEvents()).hasSize(1);
-    var event = eventCollector.getBeforeRemovedEvents().get(0);
+    var event = eventCollector.getBeforeRemovedEvents().getFirst();
     assertThat(event.getWorkspaceUri()).isEqualTo(workspaceUri);
     assertThat(event.getSource()).isSameAs(serverContextProvider);
   }
@@ -108,7 +108,7 @@ class WorkspaceEventsTest {
 
     // then
     assertThat(eventCollector.getRemovedEvents()).hasSize(1);
-    var event = eventCollector.getRemovedEvents().get(0);
+    var event = eventCollector.getRemovedEvents().getFirst();
     assertThat(event.getWorkspaceUri()).isEqualTo(workspaceUri);
     assertThat(event.getSource()).isSameAs(serverContextProvider);
   }
@@ -127,8 +127,8 @@ class WorkspaceEventsTest {
     assertThat(eventCollector.getBeforeRemovedEvents()).hasSize(1);
     assertThat(eventCollector.getRemovedEvents()).hasSize(1);
 
-    var beforeEvent = eventCollector.getBeforeRemovedEvents().get(0);
-    var afterEvent = eventCollector.getRemovedEvents().get(0);
+    var beforeEvent = eventCollector.getBeforeRemovedEvents().getFirst();
+    var afterEvent = eventCollector.getRemovedEvents().getFirst();
 
     // Both events should have the same workspace URI
     assertThat(beforeEvent.getWorkspaceUri()).isEqualTo(afterEvent.getWorkspaceUri());

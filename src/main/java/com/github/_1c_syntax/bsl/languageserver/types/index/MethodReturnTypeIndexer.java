@@ -29,9 +29,9 @@ import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentState;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
-import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextConfigurationBindingChangedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClearedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentClosedEvent;
 import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextPopulatedEvent;
@@ -72,9 +72,14 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -106,13 +111,23 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   private static final int MAX_PASSES = 10;
 
   /**
-   * Сколько документов допустимо держать разобранными разом: и ради обхода цикла, и ради
-   * параллельного счёта компонент.
+   * Сколько документов допустимо держать разобранными разом по умолчанию: и ради обхода цикла,
+   * и ради параллельного счёта компонент.
    */
-  private static final int MAX_DOCUMENTS_IN_MEMORY = 8;
+  static final int DEFAULT_MAX_DOCUMENTS_IN_MEMORY = 64;
+
+  private static final int MIN_DOCUMENTS_IN_MEMORY = 2;
+  private static final int HUB_RETENTION_MEMORY_FLOOR = 8;
+  private static final int PARALLEL_METHODS_THRESHOLD = 8;
+  private static final int MAX_PARALLEL_DRAIN_HELPERS = 3;
+  private static final int MAX_RETAINED_HUBS = 24;
+  private static final int RETAINED_HUB_MIN_METHODS = 8;
+
+  private static final Object UNSCOPED_INPUTS = new Object();
 
   private final ExpressionTypeInferencer inferencer;
   private final SymbolTypeIndex symbolTypeIndex;
+  private final InferredExpressionTypeIndex inferredExpressionTypeIndex;
 
   private final WorkDoneProgressHelper workDoneProgressHelper;
   private final GlobalLanguageServerConfiguration globalConfiguration;
@@ -130,6 +145,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   @Qualifier("resolveReturnTypesExecutor")
   private final ExecutorService resolveReturnTypesExecutor;
+  private int maxDocumentsInMemory = DEFAULT_MAX_DOCUMENTS_IN_MEMORY;
 
   /**
    * Документы, чьи значения построены на этом. Связи держатся по документам, а не по
@@ -153,8 +169,8 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   /** Методы, тела которых уже разбирались: пустой ответ у них значит «ничего не возвращает». */
   private final Set<MethodSymbol> indexed = ConcurrentHashMap.newKeySet();
 
-  /** Методы, значение которых посчитано по приближениям и ждёт пересчёта (см. computeIfAbsent). */
-  private final Set<MethodSymbol> provisional = ConcurrentHashMap.newKeySet();
+  /** Допуск публикаций и состояние предварительных результатов. */
+  private final ReturnPublication publication = new ReturnPublication();
 
   /**
    * Часы, по которым видно, что чей расчёт застал, а что появилось уже после него. Своё
@@ -174,6 +190,18 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
   /** Общее число перечитываний и число уникальных документов за проход. */
   private final DocumentRebuildStatistics rebuilds = new DocumentRebuildStatistics();
+
+  /** Ограниченный набор крупных хаб-документов, удерживаемых между оборотами общего прохода. */
+  private final Set<DocumentContext> retainedHubs = ConcurrentHashMap.newKeySet();
+  private final AtomicInteger retainedHubCount = new AtomicInteger();
+
+  MethodReturnTypeIndexer withMaxDocumentsInMemory(int maxDocumentsInMemory) {
+    if (maxDocumentsInMemory < MIN_DOCUMENTS_IN_MEMORY) {
+      throw new IllegalArgumentException("maxDocumentsInMemory must be >= 2: " + maxDocumentsInMemory);
+    }
+    this.maxDocumentsInMemory = maxDocumentsInMemory;
+    return this;
+  }
 
   @PostConstruct
   void captureCompilationSettings() {
@@ -198,16 +226,47 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       return;
     }
     supportThickClientFileMode = enabled;
-    pending.addAll(indexed);
-    indexed.clear();
-    provisional.clear();
-    computedAt.clear();
-    changedAt.clear();
-    symbolTypeIndex.clearInferredReturnTypes();
+    resetPublication();
     var workspace = WorkspaceContextHolder.get();
     var context = workspace == null ? null : serverContextProvider.getAllContexts().get(workspace);
     if (context != null && !context.isClearing() && !maintenance && !pending.isEmpty()) {
       handleServerContextPopulated(new ServerContextPopulatedEvent(context));
+    }
+  }
+
+  private void resetPublication() {
+    var exclusive = publication.gate.writeLock();
+    try {
+      exclusive.lock();
+      try {
+        configurationGeneration().current = false;
+        publication.generation.set(ConfigurationGeneration.RESETTING);
+        // Принятые публикации закончат обновление SymbolTypeIndex до очистки.
+        // Новые публикации и результаты прежнего поколения больше не принимаются.
+        while (!publication.inProgress.isEmpty()) {
+          publication.changed.awaitUninterruptibly();
+        }
+
+        pending.addAll(indexed);
+        indexed.clear();
+        publication.provisional.clear();
+      } finally {
+        exclusive.unlock();
+      }
+      // Слот computedAt берётся до допуска к публикации, поэтому очищаем карту без блокировки допуска.
+      computedAt.clear();
+      changedAt.clear();
+      symbolTypeIndex.clearInferredReturnTypes();
+      // За время между ранним сбросом выражений и закрытием публикации могли появиться новые записи.
+      inferredExpressionTypeIndex.clearAll();
+    } finally {
+      exclusive.lock();
+      try {
+        publication.generation.set(new ConfigurationGeneration(true));
+        publication.changed.signalAll();
+      } finally {
+        exclusive.unlock();
+      }
     }
   }
 
@@ -239,23 +298,101 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    *                    расчёта устареют.
    */
   public void computeIfAbsent(MethodSymbol method, Supplier<ComputedReturnTypes> computation, boolean approximate) {
-    if (!method.isFunction()) {
-      return;
+    computeIfAbsent(method, computation, approximate, UNSCOPED_INPUTS);
+  }
+
+  /**
+   * Считает значение с ключом текущих приближений. Предварительное значение повторно используется
+   * только при совпадении ключа по ссылке; после изменения ячеек или защиты вызывающий передаёт новый.
+   * Ключ не должен удерживать дерево разбора или состояние запроса.
+   *
+   * @param method метод.
+   * @param computation расчёт в контексте вызывающего.
+   * @param approximate считается ли значение по текущим приближениям.
+   * @param inputs непрозрачный ключ входных данных и защиты текущего расчёта.
+   * @return результат выполненного расчёта либо {@code null}, если расчёт не потребовался.
+   */
+  public @Nullable ComputedReturnTypes computeIfAbsent(MethodSymbol method, Supplier<ComputedReturnTypes> computation,
+                                                       boolean approximate, Object inputs) {
+    return computeIfAbsent(method, computation, approximate, inputs, null);
+  }
+
+  /**
+   * Поколение, которое исходный запрос вывода передаёт своим вложенным расчётам.
+   *
+   * @return токен текущего поколения либо токен временно закрытой публикации.
+   */
+  public ConfigurationGeneration configurationGeneration() {
+    return publication.generation.get();
+  }
+
+  /**
+   * Посчитать метод по запросу и опубликовать результат в пределах поколения исходного запроса.
+   *
+   * @param method      рассчитываемый метод.
+   * @param computation вывод типа вне блокировок индекса.
+   * @param approximate мог ли расчёт использовать промежуточные значения.
+   * @param inputs      идентичность входов предварительного расчёта.
+   * @param requestedGeneration поколение исходного запроса либо {@code null} для нового запроса.
+   * @return результат расчёта либо {@code null}, если расчёт не нужен или поколение уже сменилось.
+   */
+  public @Nullable ComputedReturnTypes computeIfAbsent(MethodSymbol method, Supplier<ComputedReturnTypes> computation,
+                                                       boolean approximate, Object inputs,
+                                                        @Nullable ConfigurationGeneration requestedGeneration) {
+    var result = computeOrReuse(method, computation, approximate, inputs, requestedGeneration);
+    return result instanceof ComputedReturnTypes computed ? computed : null;
+  }
+
+  /**
+   * Возвращает собственный расчёт либо снимок предварительного значения с теми же входами.
+   * Ключ и тип читаются из одной записи. При готовом значении вызывающий обращается к общему индексу.
+   *
+   * @param method рассчитываемый метод.
+   * @param computation вывод типа вне блокировок индекса.
+   * @param approximate допускаются ли результаты расчёта по приближениям.
+   * @param inputs идентичность входов предварительного расчёта.
+   * @param requestedGeneration поколение исходного запроса либо {@code null} для нового запроса.
+   * @return снимок результата либо {@code null} для чтения общего индекса.
+   */
+  public @Nullable OnDemandReturnTypes computeOrReuse(MethodSymbol method, Supplier<ComputedReturnTypes> computation,
+                                                     boolean approximate, Object inputs,
+                                                     @Nullable ConfigurationGeneration requestedGeneration) {
+    var generation = requestedGeneration == null ? configurationGeneration() : requestedGeneration;
+    if (!generation.isCurrent() || generation != configurationGeneration()
+      || !method.isFunction()) {
+      return null;
     }
-    var known = indexed.contains(method);
-    if (known && (approximate || !provisional.contains(method))) {
-      return;
+    if (indexed.contains(method)) {
+      var previous = publication.provisional.get(new MethodDeclarationKey(method));
+      if (previous == null) {
+        return null;
+      }
+      var reused = approximate ? previous.estimateFor(inputs) : null;
+      if (reused != null) {
+        return generation.isCurrent() ? reused : null;
+      }
     }
-    var startedAt = clock.incrementAndGet();
-    store(method, computation.get(), startedAt);
-    if (approximate) {
-      provisional.add(method);
-    } else {
-      provisional.remove(method);
+    return computeAndStore(method, computation, approximate, inputs, generation);
+  }
+
+  private @Nullable ComputedReturnTypes computeAndStore(MethodSymbol method,
+    Supplier<ComputedReturnTypes> computation, boolean approximate, Object inputs, ConfigurationGeneration generation) {
+    return finishComputeAndStore(method, clock.incrementAndGet(), computation.get(), approximate, inputs, generation);
+  }
+
+  private @Nullable ComputedReturnTypes finishComputeAndStore(
+    MethodSymbol method,
+    long startedAt,
+    ComputedReturnTypes computed,
+    boolean approximate,
+    Object inputs,
+    ConfigurationGeneration generation
+  ) {
+    if (computed.externallyCut()) {
+      return generation == configurationGeneration() ? computed : null;
     }
-    if (!known) {
-      rememberMethodOfUri(method);
-    }
+    var result = store(method, computed, startedAt, provisionalResult(computed, approximate, inputs), true, generation);
+    return result != StoreResult.DISCARDED && generation == configurationGeneration() ? computed : null;
   }
 
   /**
@@ -281,7 +418,12 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если типы возврата метода уже выводились и не по приближениям.
    */
   public boolean isIndexed(MethodSymbol method) {
-    return indexed.contains(method) && !provisional.contains(method);
+    return indexed.contains(method) && !publication.provisional.containsKey(new MethodDeclarationKey(method));
+  }
+
+  /** Идёт ли доразрешение возвратов при запуске рабочей области. */
+  public boolean isResolvingDeferredReturns() {
+    return maintenance;
   }
 
   /**
@@ -308,16 +450,17 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   /**
-   * Посчитать заново значения документа, у которого изменилась привязка к метаданным
-   * конфигурации. Его дерево символов построено заново, а методы нового дерева не равны
-   * прежним, если сменился их вид, поэтому значения, записанные по прежним, уже не найти.
+   * Посчитать заново значения документа, дерево символов которого построено заново по прежнему
+   * тексту (в том числе после изменения привязки к метаданным конфигурации). Методы нового
+   * дерева не равны прежним, если сменился их вид, поэтому значения, записанные по прежним, уже
+   * не найти.
    *
-   * @param event событие изменения привязки документа.
+   * @param event событие построения дерева символов заново.
    */
   @Order(300)
   @EventListener
   @Override
-  public void handleConfigurationBindingChanged(DocumentContextConfigurationBindingChangedEvent event) {
+  public void handleSymbolTreeRebuilt(DocumentContextSymbolTreeRebuiltEvent event) {
     reindexDocument(event.getSource());
   }
 
@@ -359,6 +502,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     try {
       drainPending(serverContext, new ResolveProgress(progressReporter));
     } finally {
+      releaseRetainedHubs(serverContext);
       maintenance = false;
       pending.clear();
       progressReporter.endProgress(getMessage("resolveReturnTypesDone"));
@@ -405,9 +549,15 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     changedAt.remove(uri);
     var methods = methodsByUri.remove(uri);
     if (methods != null) {
+      var exclusive = publication.gate.writeLock();
       methods.forEach(method -> {
-        indexed.remove(method);
-        provisional.remove(method);
+        exclusive.lock();
+        try {
+          indexed.remove(method);
+          publication.provisional.remove(new MethodDeclarationKey(method));
+        } finally {
+          exclusive.unlock();
+        }
         computedAt.remove(method);
       });
     }
@@ -424,25 +574,53 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return методы, у которых набор типов изменился.
    */
   private List<MethodSymbol> recomputeDocument(DocumentContext documentContext) {
-    try (var scope = MemberLookupSession.openIfAbsent()) {
-      var changed = new ArrayList<MethodSymbol>();
-      var methods = new ArrayList<MethodSymbol>();
-      for (var method : documentContext.getSymbolTree().getMethods()) {
-        // Заранее считаются только экспортные функции: остальные видны лишь внутри своего
-        // документа и считаются по запросу (см. getOrCompute).
-        if (!method.isFunction() || !method.isExport()) {
-          continue;
-        }
+    var methods = new ArrayList<MethodSymbol>();
+    for (var method : documentContext.getSymbolTree().getMethods()) {
+      // Заранее считаются только экспортные функции: остальные видны лишь внутри своего
+      // документа и считаются по запросу (см. getOrCompute).
+      if (method.isFunction() && method.isExport()) {
         methods.add(method);
+      }
+    }
+    if (methods.isEmpty()) {
+      return List.of();
+    }
+    List<MethodSymbol> changed;
+    if (!maintenance
+      && methods.size() >= PARALLEL_METHODS_THRESHOLD
+      && Thread.currentThread() instanceof ForkJoinWorkerThread workerThread
+      && workerThread.getPool().getParallelism() > 1) {
+      changed = recomputeDocumentMethodsParallel(methods, workerThread.getPool().getParallelism());
+    } else {
+      changed = recomputeDocumentMethodsSequential(methods);
+    }
+    rememberMethodsOfUri(documentContext.getUri(), methods);
+    return changed;
+  }
+
+  private List<MethodSymbol> recomputeDocumentMethodsSequential(List<MethodSymbol> methods) {
+    try (var _ = MemberLookupSession.openIfAbsent()) {
+      var changed = new ArrayList<MethodSymbol>();
+      for (var method : methods) {
         if (recompute(method)) {
           changed.add(method);
         }
       }
-      if (!methods.isEmpty()) {
-        rememberMethodsOfUri(documentContext.getUri(), methods);
-      }
       return changed;
     }
+  }
+
+  private List<MethodSymbol> recomputeDocumentMethodsParallel(List<MethodSymbol> methods, int parallelism) {
+    var before = methods.stream().map(symbolTypeIndex::getReturnTypes).toList();
+    new ParallelMethodDrain(methods, this::recompute, resolveReturnTypesExecutor, MAX_PARALLEL_DRAIN_HELPERS)
+      .run(parallelism, true);
+    var changed = new ArrayList<MethodSymbol>();
+    for (var i = 0; i < methods.size(); i++) {
+      if (!symbolTypeIndex.getReturnTypes(methods.get(i)).equals(before.get(i))) {
+        changed.add(methods.get(i));
+      }
+    }
+    return changed;
   }
 
   /**
@@ -480,13 +658,53 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если набор типов изменился.
    */
   private boolean recompute(MethodSymbol method) {
-    // Отметка снимается до расчёта: значение, изменившееся уже во время него, расчёт
-    // застать не мог, и вызывающему понадобится ещё один заход.
-    var startedAt = clock.incrementAndGet();
-    var changed = store(method, inferencer.computeReturnTypes(method), startedAt);
-    // Расчёт со свежего контекста идёт не посреди кругов: значение окончательное.
-    provisional.remove(method);
-    return changed;
+    while (!Thread.currentThread().isInterrupted()) {
+      var generation = awaitGeneration();
+      if (generation == null) {
+        return false;
+      }
+      // Отметка снимается до расчёта: значение, изменившееся уже во время него, расчёт
+      // застать не мог, и вызывающему понадобится ещё один заход.
+      var startedAt = clock.incrementAndGet();
+      var computed = inferencer.computeReturnTypes(method);
+      var result = store(method, computed, startedAt, provisionalResult(computed, false, UNSCOPED_INPUTS),
+        false, generation);
+      if (result != StoreResult.DISCARDED) {
+        return result == StoreResult.CHANGED;
+      }
+    }
+    return false;
+  }
+
+  private @Nullable ConfigurationGeneration awaitGeneration() {
+    var generation = configurationGeneration();
+    if (generation != ConfigurationGeneration.RESETTING) {
+      return generation;
+    }
+    var exclusive = publication.gate.writeLock();
+    exclusive.lock();
+    try {
+      while ((generation = configurationGeneration()) == ConfigurationGeneration.RESETTING) {
+        try {
+          publication.changed.await();
+        } catch (InterruptedException _) {
+          Thread.currentThread().interrupt();
+          return null;
+        }
+      }
+      return generation;
+    } finally {
+      exclusive.unlock();
+    }
+  }
+
+  private static @Nullable ProvisionalReturn provisionalResult(ComputedReturnTypes computed, boolean approximate,
+                                                               Object inputs) {
+    if (approximate || computed.incomplete()) {
+      var missing = approximate ? null : computed.incompleteMethodReturns();
+      return new ProvisionalReturn(inputs, missing, new ReusedReturnTypes(computed.types()));
+    }
+    return null;
   }
 
   /**
@@ -495,10 +713,71 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @param method    метод.
    * @param computed  результат расчёта.
    * @param startedAt отметка часов на момент начала расчёта.
-   * @return {@code true}, если набор типов изменился.
+   * @param partial   признак предварительного значения либо {@code null} для окончательного.
+   * @param onDemand  расчёт, начатый из-за отсутствия готового результата.
+   * @param generation поколение настроек, для которого получен результат.
+   * @return результат публикации, включая отклонённый устаревший расчёт.
    */
-  private boolean store(MethodSymbol method, ComputedReturnTypes computed, long startedAt) {
-    link(method, computed.consulted());
+  private StoreResult store(MethodSymbol method, ComputedReturnTypes computed, long startedAt,
+                            @Nullable ProvisionalReturn partial, boolean onDemand,
+                            ConfigurationGeneration generation) {
+    var result = new AtomicReference<>(StoreResult.DISCARDED);
+    // Блокировка записи computedAt объединяет публикацию типа и признака неполноты.
+    // Расчёт тела выполняется до её захвата: тело может вызывать другие функции.
+    computedAt.compute(method, (MethodSymbol key, @Nullable Long publishedAt) -> {
+      var declaration = new MethodDeclarationKey(key);
+      if (!beginPublication(declaration, onDemand && partial != null, generation)) {
+        return publishedAt;
+      }
+      try {
+        if (onDemand && !indexed.contains(key)) {
+          rememberMethodOfUri(key);
+        }
+        link(key, computed.consulted());
+        schedulePending(key, computed);
+        result.set(publishReturnType(declaration, computed.types(), startedAt, partial)
+          ? StoreResult.CHANGED : StoreResult.UNCHANGED);
+        return startedAt;
+      } finally {
+        finishPublication(declaration, partial == null && result.get() != StoreResult.DISCARDED);
+      }
+    });
+    return result.get();
+  }
+
+  private boolean beginPublication(MethodDeclarationKey declaration, boolean keepCompleted,
+                                   ConfigurationGeneration generation) {
+    var admission = publication.gate.readLock();
+    admission.lock();
+    try {
+      if (configurationGeneration() != generation || (keepCompleted && isIndexed(declaration.method()))) {
+        return false;
+      }
+      publication.inProgress.add(declaration);
+      return true;
+    } finally {
+      admission.unlock();
+    }
+  }
+
+  private void finishPublication(MethodDeclarationKey declaration, boolean complete) {
+    if (complete) {
+      publication.provisional.remove(declaration);
+    }
+    // После снятия отметки метод можно проверять при завершении компоненты.
+    publication.inProgress.remove(declaration);
+    if (configurationGeneration() == ConfigurationGeneration.RESETTING && publication.inProgress.isEmpty()) {
+      var exclusive = publication.gate.writeLock();
+      exclusive.lock();
+      try {
+        publication.changed.signalAll();
+      } finally {
+        exclusive.unlock();
+      }
+    }
+  }
+
+  private void schedulePending(MethodSymbol method, ComputedReturnTypes computed) {
     if (!maintenance && computed.consulted().stream().anyMatch(pending::contains)) {
       // Расчёт опирался на значение, которое само ждёт пересчёта: вызванный метод посчитан,
       // но предварительно. Когда проход доведёт его до полного, вызывающему понадобится
@@ -525,15 +804,23 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           method.getName(), method.getOwner().getUri(),
           computed.consulted().stream()
             .filter(dependency -> !indexed.contains(dependency))
-            .map(dependency -> dependency.getName() + "@" + dependency.getOwner().getMdoRef())
+            .map(dependency -> dependency.getName() + "@" + dependency.getOwner().getUri())
             .toList());
       }
     }
+  }
+
+  private boolean publishReturnType(MethodDeclarationKey declaration, TypeSet types, long startedAt,
+                                    @Nullable ProvisionalReturn partial) {
+    var method = declaration.method();
+    // Признак неполноты виден до обновления типа и indexed.
+    if (partial != null) {
+      publication.provisional.put(declaration, partial);
+    }
     var previous = symbolTypeIndex.getReturnTypes(method);
-    symbolTypeIndex.putReturnTypes(method, computed.types());
+    symbolTypeIndex.putReturnTypes(method, types);
     indexed.add(method);
     var valueChanged = !symbolTypeIndex.getReturnTypes(method).equals(previous);
-    computedAt.put(method, startedAt);
     if (valueChanged) {
       // Обе отметки берутся из одной точки — до расчёта. Строго полнее было бы отмечать
       // изменение уже после того, как значение выложено: тогда ловился бы и расчёт,
@@ -615,7 +902,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    */
   private boolean recomputeLoaded(URI uri) {
     var methods = methodsByUri.get(uri);
-    if (methods == null || methods.isEmpty() || !isReadable(methods.get(0))) {
+    if (methods == null || methods.isEmpty() || !isReadable(methods.getFirst())) {
       return false;
     }
     return recomputeEach(methods);
@@ -678,7 +965,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * <p>
    * Внутри компоненты сходимости за один заход нет — там цикл, — поэтому её документы
    * держатся загруженными и крутятся до неподвижной точки. Компонента крупнее
-   * {@link #MAX_DOCUMENTS_IN_MEMORY} обрабатывается с загрузкой и освобождением
+   * {@link #maxDocumentsInMemory} обрабатывается с загрузкой и освобождением
    * документов на каждом обороте: память дороже лишних разборов. Со второго оборота
    * разбираются только документы, итог которых может измениться.
    * <p>
@@ -779,7 +1066,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     List<MethodSymbol> methods
   ) {
     if (component.size() == 1) {
-      recomputeLoading(serverContext, byDocument.get(component.get(0)));
+      recomputeLoading(serverContext, byDocument.get(component.getFirst()));
       return;
     }
     withDocumentsLoaded(serverContext, component, () -> {
@@ -789,6 +1076,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           changed |= recompute(method);
         }
         if (!changed) {
+          completeComponent(component);
           return;
         }
       }
@@ -840,7 +1128,11 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     ResolveProgress progress,
     int pass
   ) {
-    if (pass >= MAX_PASSES || changedLastPass.isEmpty()) {
+    if (changedLastPass.isEmpty()) {
+      completeComponent(component);
+      return CompletableFuture.completedFuture(null);
+    }
+    if (pass >= MAX_PASSES) {
       return CompletableFuture.completedFuture(null);
     }
     var dispatch = new PassDispatch(serverContext, component, byDocument, changedLastPass, progress, pass == 0);
@@ -890,7 +1182,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
   }
 
   /**
-   * Запуск работ, зависящих друг от друга, в пределе {@link #MAX_DOCUMENTS_IN_MEMORY} разом
+   * Запуск работ, зависящих друг от друга, в пределе {@link #maxDocumentsInMemory} разом
    * разобранных документов.
    * <p>
    * Работа готова, когда закончены все, от кого она зависит. Готовые запускаются по порядку
@@ -913,7 +1205,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     private final List<List<Integer>> dependents;
     private final PriorityQueue<Integer> ready = new PriorityQueue<>();
     private final CompletableFuture<Void> completion = new CompletableFuture<>();
-    private int free = MAX_DOCUMENTS_IN_MEMORY;
+    private int free = maxDocumentsInMemory;
     private int running;
     private int finished;
     private boolean dispatching;
@@ -1200,13 +1492,13 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
     @Override
     int places(int item) {
-      return Math.min(components.get(item).size(), MAX_DOCUMENTS_IN_MEMORY);
+      return Math.min(components.get(item).size(), maxDocumentsInMemory);
     }
 
     @Override
     CompletableFuture<Void> perform(int item) {
       var component = components.get(item);
-      if (component.size() > MAX_DOCUMENTS_IN_MEMORY) {
+      if (component.size() > maxDocumentsInMemory) {
         return resolveUnloaded(serverContext, component, byDocument, new HashSet<>(component), progress, 0);
       }
       return CompletableFuture.runAsync(
@@ -1287,7 +1579,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
 
     @Override
     CompletableFuture<Void> discard(int item) {
-      var owner = byDocument.get(component.get(item)).get(0).getOwner();
+      var owner = byDocument.get(component.get(item)).getFirst().getOwner();
       // Освобождение берёт замок документа, поэтому не выполняется под замком раздачи.
       // Запись остаётся до успеха: при отказе пула её подхватит releaseUnused.
       return preloads.get(item)
@@ -1303,7 +1595,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     CompletableFuture<Void> perform(int item) {
       var uri = component.get(item);
       var methods = byDocument.get(uri);
-      var owner = methods.get(0).getOwner();
+      var owner = methods.getFirst().getOwner();
       // Разбор впереди уже идёт — расчёт ждёт его, иначе документ разобрали бы дважды. Не начат —
       // документ разбирается тем же путём на своём месте: сбой такого разбора не валит оборот, а
       // повторяется на месте при расчёте.
@@ -1315,10 +1607,41 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
             changed.add(uri);
           }
         }, resolveReturnTypesExecutor)
-        .whenComplete((ignored, error) -> {
-          release(owner, loaded.getNow(false));
+        .whenComplete((_, error) -> {
+          var loadedHere = loaded.getNow(false);
+          if (!shouldRetainHub(loadedHere, error, methods, changed.contains(uri)) || !retainHub(owner)) {
+            release(owner, loadedHere);
+          }
           progress.done(1);
         });
+    }
+
+    private boolean shouldRetainHub(boolean loadedHere, @Nullable Throwable error,
+                                    List<MethodSymbol> methods, boolean changedDocument) {
+      return loadedHere
+        && error == null
+        && maxDocumentsInMemory > HUB_RETENTION_MEMORY_FLOOR
+        && methods.size() >= RETAINED_HUB_MIN_METHODS
+        && changedDocument;
+    }
+
+    private boolean retainHub(DocumentContext documentContext) {
+      if (retainedHubs.contains(documentContext)) {
+        return true;
+      }
+      while (true) {
+        var current = retainedHubCount.get();
+        if (current >= MAX_RETAINED_HUBS) {
+          return false;
+        }
+        if (retainedHubCount.compareAndSet(current, current + 1)) {
+          if (retainedHubs.add(documentContext)) {
+            return true;
+          }
+          retainedHubCount.decrementAndGet();
+          return true;
+        }
+      }
     }
 
     /**
@@ -1329,7 +1652,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
      */
     @Override
     void spare() {
-      while (preloads.size() < MAX_DOCUMENTS_IN_MEMORY - 1 && nextCertain < certain.size()) {
+      while (preloads.size() < maxDocumentsInMemory - 1 && nextCertain < certain.size()) {
         int item = certain.get(nextCertain);
         if (!isPending(item)) {
           nextCertain++;
@@ -1339,7 +1662,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
           return;
         }
         nextCertain++;
-        preloads.put(item, preload(byDocument.get(component.get(item)).get(0).getOwner()));
+        preloads.put(item, preload(byDocument.get(component.get(item)).getFirst().getOwner()));
       }
     }
 
@@ -1356,7 +1679,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       }
       return CompletableFuture.allOf(unused.stream()
         .map(entry -> entry.getValue().thenAccept(loaded ->
-          release(byDocument.get(component.get(entry.getKey())).get(0).getOwner(), loaded)))
+          release(byDocument.get(component.get(entry.getKey())).getFirst().getOwner(), loaded)))
         .toArray(CompletableFuture[]::new));
     }
 
@@ -1369,7 +1692,7 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
             LOGGER.warn("Can't preload document {}", documentContext.getUri(), e);
             return false;
           });
-      } catch (RejectedExecutionException e) {
+      } catch (RejectedExecutionException _) {
         return CompletableFuture.completedFuture(false);
       }
     }
@@ -1409,7 +1732,9 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
       var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
       lock.lock();
       try {
-        serverContext.tryClearDocument(documentContext);
+        if (isReadable(documentContext)) {
+          serverContext.tryClearDocument(documentContext);
+        }
       } finally {
         lock.unlock();
       }
@@ -1496,22 +1821,24 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если хоть у одного метода набор типов изменился.
    */
   private boolean recomputeLoading(ServerContext serverContext, List<MethodSymbol> methods) {
-    var documentContext = methods.get(0).getOwner();
+    var documentContext = methods.getFirst().getOwner();
     var lock = serverContext.getDocumentLock(documentContext.getUri());
     lock.readLock().lock();
     try {
       if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+        var writeHeldBySelf = lock instanceof ReentrantReadWriteLock rrwl && rrwl.isWriteLockedByCurrentThread();
+        return recomputeEach(methods, !writeHeldBySelf);
       }
     } finally {
       lock.readLock().unlock();
     }
     lock.writeLock().lock();
+    var writeLocked = true;
     try {
       // Пока ждали блокировку, документ мог догрузить другой поток: тогда разбирать его
       // заново не надо, а освобождать — тем более, он сейчас кому-то нужен.
       if (isReadable(documentContext)) {
-        return recomputeEach(methods);
+        return recomputeEach(methods, false);
       }
       rebuilds.recordReload(documentContext.getUri());
       // Разбор сам пересчитает экспортные методы документа по событию, а неэкспортные,
@@ -1523,11 +1850,50 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
         // файла не вернёт, только повторит ошибку чтения.
         return false;
       }
-      var changed = recomputeEach(methods);
-      serverContext.tryClearDocument(documentContext);
+      boolean changed;
+      if (methods.size() >= PARALLEL_METHODS_THRESHOLD) {
+        lock.readLock().lock();
+        lock.writeLock().unlock();
+        writeLocked = false;
+        try {
+          changed = recomputeEach(methods, true);
+        } finally {
+          lock.readLock().unlock();
+        }
+        lock.writeLock().lock();
+        writeLocked = true;
+      } else {
+        changed = recomputeEach(methods, false);
+      }
+      if (isReadable(documentContext)) {
+        serverContext.tryClearDocument(documentContext);
+      }
       return changed;
     } finally {
-      lock.writeLock().unlock();
+      if (writeLocked) {
+        lock.writeLock().unlock();
+      }
+    }
+  }
+
+  private void releaseRetainedHubs(ServerContext serverContext) {
+    if (retainedHubs.isEmpty()) {
+      retainedHubCount.set(0);
+      return;
+    }
+    var toRelease = List.copyOf(retainedHubs);
+    retainedHubs.clear();
+    retainedHubCount.set(0);
+    for (var documentContext : toRelease) {
+      var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
+      lock.lock();
+      try {
+        if (isReadable(documentContext)) {
+          serverContext.tryClearDocument(documentContext);
+        }
+      } finally {
+        lock.unlock();
+      }
     }
   }
 
@@ -1544,18 +1910,44 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @return {@code true}, если хоть у одного набор типов изменился.
    */
   private boolean recomputeEach(List<MethodSymbol> methods) {
+    return recomputeEach(methods, false);
+  }
+
+  private boolean recomputeEach(List<MethodSymbol> methods, boolean allowParallel) {
+    var generation = awaitGeneration();
+    if (generation == null) {
+      return false;
+    }
     var before = methods.stream().map(symbolTypeIndex::getReturnTypes).toList();
-    provisional.addAll(methods);
-    for (var method : methods) {
-      // Пометка «посчитан» не снимается: пересчёт и так идёт напрямую, а без пометки
-      // соседний метод, читающий этот прямо сейчас, счёл бы его непосчитанным и снова
-      // ушёл бы в отложенные — очередь не сходилась бы.
-      recompute(method);
+    var exclusive = publication.gate.writeLock();
+    exclusive.lock();
+    try {
+      if (configurationGeneration() == generation) {
+        methods.forEach(method -> publication.provisional.put(new MethodDeclarationKey(method),
+          new ProvisionalReturn(UNSCOPED_INPUTS, null, null)));
+      }
+    } finally {
+      exclusive.unlock();
+    }
+    if (allowParallel && methods.size() >= PARALLEL_METHODS_THRESHOLD) {
+      recomputeEachParallel(methods);
+    } else {
+      for (var method : methods) {
+        // Пометка «посчитан» не снимается: пересчёт и так идёт напрямую, а без пометки
+        // соседний метод, читающий этот прямо сейчас, счёл бы его непосчитанным и снова
+        // ушёл бы в отложенные — очередь не сходилась бы.
+        recompute(method);
+      }
     }
     // Изменение считается по значениям до и после: метод мог пересчитаться раньше своей
     // очереди — по запросу соседки, — и собственный пересчёт тогда уже ничего не меняет.
     return IntStream.range(0, methods.size())
       .anyMatch(index -> !symbolTypeIndex.getReturnTypes(methods.get(index)).equals(before.get(index)));
+  }
+
+  private void recomputeEachParallel(List<MethodSymbol> methods) {
+    new ParallelMethodDrain(methods, this::recompute, resolveReturnTypesExecutor, MAX_PARALLEL_DRAIN_HELPERS)
+      .run(ForkJoinPool.getCommonPoolParallelism(), false);
   }
 
   /**
@@ -1641,6 +2033,166 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
     return Resources.getResourceString(globalConfiguration.getLanguage(), getClass(), key);
   }
 
+  /** Завершить стабильные циклы, чья единственная недостающая информация находится внутри компоненты. */
+  private void completeComponent(List<URI> component) {
+    // Снимок читает computedAt; во время публикации его слот уже удерживается.
+    finalizeComponent(component, componentCandidates(component));
+  }
+
+  private void finalizeComponent(List<URI> component, Map<MethodDeclarationKey, ProvisionalReturn> candidates) {
+    if (candidates.isEmpty()) {
+      return;
+    }
+    var dependencies = componentDependencies(component, candidates);
+    var exclusive = publication.gate.writeLock();
+    exclusive.lock();
+    try {
+      // Новые публикации не начнутся. Активные методы пропускаем вместе с их потребителями.
+      removeCompletedCandidates(candidates, dependencies);
+    } finally {
+      exclusive.unlock();
+    }
+  }
+
+  /** Граф строится по снимку: актуальность его записей проверяется только при завершении. */
+  private static ComponentDependencies componentDependencies(
+    List<URI> component, Map<MethodDeclarationKey, ProvisionalReturn> candidates) {
+    var members = Set.copyOf(component);
+    var dependents = new HashMap<MethodDeclarationKey, List<MethodDeclarationKey>>();
+    var externalInputs = new HashMap<MethodDeclarationKey, List<MethodDeclarationKey>>();
+    var blocked = new ArrayDeque<MethodDeclarationKey>();
+    for (var entry : candidates.entrySet()) {
+      var declaration = entry.getKey();
+      for (var dependency : java.util.Objects.requireNonNull(entry.getValue().missingMethods)) {
+        if (!members.contains(dependency.getOwner().getUri())) {
+          blocked.add(declaration);
+        } else {
+          var key = new MethodDeclarationKey(dependency);
+          var edges = candidates.containsKey(key) ? dependents : externalInputs;
+          edges.computeIfAbsent(key, ignored -> new ArrayList<>()).add(declaration);
+        }
+      }
+    }
+    return new ComponentDependencies(dependents, externalInputs, blocked);
+  }
+
+  private void removeCompletedCandidates(Map<MethodDeclarationKey, ProvisionalReturn> candidates,
+                                         ComponentDependencies dependencies) {
+    var blocked = dependencies.blocked();
+    candidates.forEach((MethodDeclarationKey declaration, ProvisionalReturn candidate) -> {
+      if (!isCurrentIndexedCandidate(declaration, candidate)) {
+        blocked.add(declaration);
+      }
+    });
+    dependencies.externalInputs().forEach((MethodDeclarationKey input, List<MethodDeclarationKey> dependents) -> {
+      if (publication.inProgress.contains(input) || !isIndexed(input.method())) {
+        blocked.addAll(dependents);
+      }
+    });
+    while (!blocked.isEmpty()) {
+      var method = blocked.removeFirst();
+      if (candidates.remove(method) != null) {
+        blocked.addAll(dependencies.dependents().getOrDefault(method, List.of()));
+      }
+    }
+    candidates.forEach(publication.provisional::remove);
+  }
+
+  private boolean isCurrentIndexedCandidate(MethodDeclarationKey declaration, ProvisionalReturn candidate) {
+    return !publication.inProgress.contains(declaration)
+      && publication.provisional.get(declaration) == candidate
+      && indexed.contains(declaration.method());
+  }
+
+  private record ComponentDependencies(Map<MethodDeclarationKey, List<MethodDeclarationKey>> dependents,
+                                       Map<MethodDeclarationKey, List<MethodDeclarationKey>> externalInputs,
+                                       ArrayDeque<MethodDeclarationKey> blocked) {
+  }
+
+
+  private Map<MethodDeclarationKey, ProvisionalReturn> componentCandidates(List<URI> component) {
+    Map<MethodDeclarationKey, ProvisionalReturn> candidates = new HashMap<>();
+    for (var uri : component) {
+      for (var method : methodsByUri.getOrDefault(uri, List.of())) {
+        computedAt.computeIfPresent(method, (MethodSymbol key, Long startedAt) -> {
+          var declaration = new MethodDeclarationKey(key);
+          var observed = publication.provisional.get(declaration);
+          if (indexed.contains(key) && observed != null && observed.missingMethods != null
+            && !observed.missingMethods.isEmpty()) {
+            candidates.put(declaration, observed);
+          }
+          return startedAt;
+        });
+      }
+    }
+    return candidates;
+  }
+
+  private static final class ReturnPublication {
+    /** Разделяемый допуск публикаций, исключительный доступ для сброса и завершения компоненты. */
+    private final ReentrantReadWriteLock gate = new ReentrantReadWriteLock();
+    private final Condition changed = gate.writeLock().newCondition();
+
+    private final AtomicReference<ConfigurationGeneration> generation =
+      new AtomicReference<>(new ConfigurationGeneration(true));
+    private final Map<MethodDeclarationKey, ProvisionalReturn> provisional = new ConcurrentHashMap<>();
+
+    /** Запись добавляется при допуске, снимается после последнего изменения результата. */
+    private final Set<MethodDeclarationKey> inProgress = ConcurrentHashMap.newKeySet();
+  }
+
+  /** Непрозрачный токен поколения настроек индекса. */
+  public static final class ConfigurationGeneration {
+    private static final ConfigurationGeneration RESETTING = new ConfigurationGeneration(false);
+    private volatile boolean current;
+
+    private ConfigurationGeneration(boolean current) {
+      this.current = current;
+    }
+
+    /**
+     * Действует ли это поколение для полученного результата в момент проверки.
+     *
+     * @return {@code false}, если уже начинается очистка старого состояния.
+     */
+    public boolean isCurrent() {
+      return current;
+    }
+  }
+
+  private enum StoreResult {
+    CHANGED,
+    UNCHANGED,
+    DISCARDED
+  }
+
+
+  /** Запись сравнивается по идентичности, чтобы завершение не снимало более новую предварительную версию. */
+  private static final class ProvisionalReturn {
+    private final Object inputs;
+    private final @Nullable Set<MethodSymbol> missingMethods;
+    private final @Nullable ReusedReturnTypes reused;
+
+    private ProvisionalReturn(Object inputs, @Nullable Set<MethodSymbol> missingMethods,
+                              @Nullable ReusedReturnTypes reused) {
+      this.inputs = inputs;
+      this.missingMethods = missingMethods;
+      this.reused = reused;
+    }
+
+    private @Nullable ReusedReturnTypes estimateFor(Object inputs) {
+      return this.inputs == inputs ? reused : null;
+    }
+  }
+
+  /** Новый расчёт либо ранее опубликованное предварительное значение с совпавшим ключом. */
+  public sealed interface OnDemandReturnTypes permits ComputedReturnTypes, ReusedReturnTypes {
+    TypeSet types();
+  }
+
+  private record ReusedReturnTypes(TypeSet types) implements OnDemandReturnTypes {
+  }
+
   /**
    * Результат расчёта типов возврата метода.
    *
@@ -1648,7 +2200,29 @@ public class MethodReturnTypeIndexer extends AbstractDocumentLifecycleClearableI
    * @param consulted  методы, значения которых участвовали в расчёте.
    * @param incomplete расчёт обращался к методу, значение которого ещё не посчитано, —
    *                   значит его надо повторить, когда рабочая область будет наполнена.
+   * @param incompleteMethodReturns все незавершённые входы, если неполнота вызвана только возвратами
+   *                                этих функций; {@code null} сохраняет прочие либо неизвестные причины.
+   * @param externallyCut           расчёт был усечён внешним стеком вызовов, активным телом либо лимитом глубины
+   *                                и не должен публиковаться в общий индекс.
    */
-  public record ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete) {
+  public record ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete,
+                                    @Nullable Set<MethodSymbol> incompleteMethodReturns, boolean externallyCut)
+    implements OnDemandReturnTypes {
+    public ComputedReturnTypes {
+      if (incompleteMethodReturns != null) {
+        incompleteMethodReturns = Set.copyOf(incompleteMethodReturns);
+      }
+    }
+
+    /** Контракт без признака внешнего отсечения публикует результат в общий индекс. */
+    public ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete,
+                               @Nullable Set<MethodSymbol> incompleteMethodReturns) {
+      this(types, consulted, incomplete, incompleteMethodReturns, false);
+    }
+
+    /** Прежний контракт без уточнения причины неполноты не разрешает завершать цикл по предположению. */
+    public ComputedReturnTypes(TypeSet types, Set<MethodSymbol> consulted, boolean incomplete) {
+      this(types, consulted, incomplete, incomplete ? null : Set.of(), false);
+    }
   }
 }

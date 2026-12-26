@@ -35,6 +35,7 @@ import com.github._1c_syntax.bsl.languageserver.types.model.BilingualString;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberSource;
+import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.mdclasses.CF;
 import com.github._1c_syntax.bsl.mdo.Attribute;
@@ -44,6 +45,7 @@ import com.github._1c_syntax.bsl.mdo.Catalog;
 import com.github._1c_syntax.bsl.mdo.ChartOfAccounts;
 import com.github._1c_syntax.bsl.mdo.ChartOfCalculationTypes;
 import com.github._1c_syntax.bsl.mdo.CommonAttribute;
+import com.github._1c_syntax.bsl.mdo.Constant;
 import com.github._1c_syntax.bsl.mdo.DefinedType;
 import com.github._1c_syntax.bsl.mdo.DocumentJournal;
 import com.github._1c_syntax.bsl.mdo.Enum;
@@ -253,7 +255,7 @@ public class ConfigurationTypesProvider {
     // Прогрев платформенных generic-типов запускаем параллельно чтению конфигурации
     // (независимые источники) на выделенном executor'е — не на общем ForkJoinPool.
     var platformTypesWarmup = CompletableFuture.runAsync(() -> {
-      try (var ignored = WorkspaceContextHolder.forUri(workspaceUri)) {
+      try (var _ = WorkspaceContextHolder.forUri(workspaceUri)) {
         typeRegistry.ensureInitialized();
       }
     }, platformTypesWarmupExecutor).exceptionally((Throwable e) -> {
@@ -379,12 +381,27 @@ public class ConfigurationTypesProvider {
 
     registerObjectAndRefTypes(md, mdoType, name, fullName, commonAttributes);
     registerSpecializationsAndExpansions(md, ref, name, fullName);
+    if (md instanceof Constant constant) {
+      registerConstantGetter(ref, constant);
+    }
     registerCollectionAliases(ref, managerNames, groupRu, groupEn, name);
 
     collectionMembersByType
       .computeIfAbsent(mdoType, k -> new ArrayList<>())
       .add(MemberDescriptor.property(name, ref).withBilingualName(BilingualString.of(name, name)));
     return true;
+  }
+
+  private void registerConstantGetter(TypeRef manager, Constant constant) {
+    // Источник добавляется после специализаций: описание платформы имеет приоритет.
+    typeRegistry.registerMemberSource(manager, () -> {
+      var value = ValueTypes.resolve(typeRegistry, constant.getValueType());
+      var signature = new SignatureDescriptor(List.of(), value, BilingualString.EMPTY);
+      return List.of(MemberDescriptor.method("Получить", List.of(signature))
+        .withReturnTypes(value)
+        .withBilingualName(BilingualString.of("Получить", "Get"))
+        .withStandardLibrary(true));
+    }, FileType.BSL);
   }
 
   private record ManagerNames(String ru, @Nullable String en) {
@@ -749,7 +766,7 @@ public class ConfigurationTypesProvider {
       var parameters = typeRegistry.getTypeParameters(generic);
       if (parameters.size() == 1) {
         genericExpander.registerFamilySpecializations(familyCore,
-          Map.of(parameters.get(0), mdName));
+          Map.of(parameters.getFirst(), mdName));
       }
     }
   }
@@ -773,7 +790,7 @@ public class ConfigurationTypesProvider {
       if (parameters.size() != 1) {
         continue;
       }
-      var bindings = Map.of(parameters.get(0), mdName);
+      var bindings = Map.of(parameters.getFirst(), mdName);
       typeRegistry.resolve(TypeRef.specialize(generic, bindings).qualifiedName())
         .filter(specialized -> !specialized.equals(generic))
         .ifPresent(specialized -> typeRegistry.registerMemberSuppression(specialized, absent, FileType.BSL));
@@ -815,7 +832,7 @@ public class ConfigurationTypesProvider {
     if (valueNames.isEmpty()) {
       return;
     }
-    var typeBindings = Map.of(parameters.get(0), enumName);
+    var typeBindings = Map.of(parameters.getFirst(), enumName);
     var memberExpansions = Map.<String, List<String>>of(memberPlaceholderName(typeRegistry, generic), valueNames);
     typeRegistry.registerMemberExpansion(managerRef, generic, typeBindings, memberExpansions,
       FileType.BSL);

@@ -94,7 +94,7 @@ final class PlaceholderBinder {
       .map(Placeholder::name)
       .distinct()
       .toList();
-    return placeholders.size() == 1 ? placeholders.get(0) : null;
+    return placeholders.size() == 1 ? placeholders.getFirst() : null;
   }
 
   /** Все позиции члена, где стоят типы: возврат, возврат сигнатуры и её параметры. */

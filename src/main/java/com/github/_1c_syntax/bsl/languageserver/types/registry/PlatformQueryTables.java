@@ -77,29 +77,43 @@ class PlatformQueryTables {
    * Ищет таблицу по имени из конфигурации.
    * <p>
    * Одноимённых таблиц у платформы две только у регистра бухгалтерии — с
-   * поддержкой корреспонденции и без; какая из них нужна, по имени не понять,
-   * поэтому берётся первая. Наборы полей у них различаются несколькими полями
-   * с суффиксами {@code Дт}/{@code Кт}.
+   * поддержкой корреспонденции и без; вариант выбирается по признаку
+   * {@code correspondence}. Если варианта с таким признаком у таблицы нет,
+   * возвращается первое совпадение по имени.
    *
-   * @param tableName имя таблицы ({@code Catalog.Номенклатура}).
+   * @param tableName      имя таблицы ({@code Catalog.Номенклатура}).
+   * @param correspondence признак поддержки корреспонденции регистра бухгалтерии.
    * @return найденная таблица; {@code null}, если платформа не установлена либо
    *   таблицы с таким именем у неё нет.
    */
-  @Nullable Match find(String tableName) {
+  @Nullable Match find(String tableName, boolean correspondence) {
     if (tableName.isBlank()) {
       return null;
     }
     var segments = tableName.split("\\.", -1);
+    Match fallback = null;
     for (var table : tables.getOrCompute()) {
-      var bindings = match(table.name().getName(), segments);
+      var bindings = matchName(table, segments);
       if (bindings == null) {
-        bindings = match(table.name().getAlias(), segments);
+        continue;
       }
-      if (bindings != null) {
+      if (matchesCorrespondence(table, correspondence)) {
         return new Match(table, bindings);
       }
+      if (fallback == null) {
+        fallback = new Match(table, bindings);
+      }
     }
-    return null;
+    return fallback;
+  }
+
+  private static @Nullable Map<String, String> matchName(ContextQueryTable table, String[] segments) {
+    var bindings = match(table.name().getName(), segments);
+    return bindings != null ? bindings : match(table.name().getAlias(), segments);
+  }
+
+  private static boolean matchesCorrespondence(ContextQueryTable table, boolean correspondence) {
+    return table.correspondence().map(value -> value == correspondence).orElse(true);
   }
 
   /**
@@ -141,7 +155,7 @@ class PlatformQueryTables {
     if (placeholders.isEmpty()) {
       return segmentMatches(templateSegment, segment);
     }
-    var placeholder = placeholders.get(0);
+    var placeholder = placeholders.getFirst();
     if (placeholders.size() != 1 || placeholder.start() != 0
       || placeholder.end() != templateSegment.length() || segment.isBlank()) {
       // Сегмент с плейсхолдером внутри у имён таблиц не встречается; такой

@@ -22,7 +22,6 @@
 package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
 import com.github._1c_syntax.bsl.languageserver.cfg.CfgVertex;
-import com.github._1c_syntax.bsl.languageserver.cfg.ControlFlowGraph;
 import com.github._1c_syntax.bsl.languageserver.cfg.PreprocessorFlow;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
@@ -32,11 +31,9 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.BitSet;
-import com.google.common.base.Equivalence;
 import java.util.List;
 import java.util.Map;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Facts;
-import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.FlowInputs;
 import com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.Change;
 
 import static com.github._1c_syntax.bsl.languageserver.types.inferencer.VariableFlowAnalyzer.MAX_PASSES;
@@ -49,8 +46,8 @@ final class VariableFlowPass {
 
   private final VariableFlowAnalyzer analyzer;
   private final DocumentContext documentContext;
-  private final ControlFlowGraph graph;
   private final FlowLayout layout;
+  private final FlowLayout.VertexTraversal traversal;
   private final FlowInputs inputs;
   /** Переменные тела по их номерам в окружении. */
   private final FlowVariables bodyVariables;
@@ -72,23 +69,21 @@ final class VariableFlowPass {
   private FlowEnvironment entry;
 
   /**
-   * Окружение, с которым управление покидает тело: объединение значений перед каждым
-   * вызовом. Нужно переменным, видимым другим телам: вызванный метод застаёт их
-   * такими, какими они были в точке вызова.
+   * Значения перед каждым вызовом. Вместе с выходным окружением дают значения переменных
+   * по всей области видимости, в том числе локальных переменных в их объявлении.
    */
   private FlowEnvironment leaving = FlowEnvironment.EMPTY;
   private FlowEnvironment lastLeavingInput = FlowEnvironment.EMPTY;
   /** Изменившиеся после предыдущего вызова переменные; на входе в вершину учитываются все. */
-  private final @Nullable BitSet changedForLeaving;
+  private final BitSet changedForLeaving;
 
   /** Посчитанное окружение на выходе вершины и вход, для которого он посчитан. */
-  private final Map<CfgVertex, FlowEnvironment> outputsByVertex = new IdentityHashMap<>();
-  private final Map<CfgVertex, FlowEnvironment> outgoingInput = new IdentityHashMap<>();
+  private final FlowEnvironment[] outputsByVertex;
+  private final FlowEnvironment[] outgoingInput;
 
   VariableFlowPass(
     VariableFlowAnalyzer analyzer,
     DocumentContext documentContext,
-    ControlFlowGraph graph,
     FlowLayout layout,
     FlowInputs inputs,
     @Nullable PreprocessorFlow compiledFlow,
@@ -96,8 +91,8 @@ final class VariableFlowPass {
   ) {
     this.analyzer = analyzer;
     this.documentContext = documentContext;
-    this.graph = graph;
     this.layout = layout;
+    traversal = layout.traversal();
     this.inputs = inputs;
     this.compiledFlow = compiledFlow;
     this.bodyVariables = bodyVariables;
@@ -107,7 +102,9 @@ final class VariableFlowPass {
         shared.add(i);
       }
     }
-    changedForLeaving = shared.isEmpty() ? null : new BitSet(bodyVariables.variables().size());
+    changedForLeaving = new BitSet(bodyVariables.variables().size());
+    outputsByVertex = new FlowEnvironment[traversal.vertices().size()];
+    outgoingInput = new FlowEnvironment[traversal.vertices().size()];
   }
 
   /**
@@ -119,19 +116,25 @@ final class VariableFlowPass {
    */
   Facts computeFacts() {
     var byVertex = computeEntryFacts();
-    for (var vertex : layout.orderedVertices()) {
+    for (var i = 0; i < byVertex.length; i++) {
+      var vertex = traversal.vertices().get(i);
       if (compiledFlow != null && !compiledFlow.vertices().contains(vertex)) {
         continue;
       }
       // Через тот же кэш выхода: к концу поиска неподвижной точки он уже посчитан для
       // этих же входных окружений, и повторный проход по операторам не нужен — вместе с
       // ним не нужны и повторные вызовы колбэков мутаторов.
-      outgoingOf(vertex, byVertex.getOrDefault(vertex, FlowEnvironment.EMPTY));
+      var input = byVertex[i];
+      outgoingOf(i, input == null ? FlowEnvironment.EMPTY : input);
     }
     // Окружение на входе в вершину выхода — это и есть окружение на выходе из тела:
     // в неё сходятся все пути, включая Возврат из середины. Факта у неё может не быть
     // (тело пустое либо выход недостижим) — тогда с чем вошли, с тем и вышли.
-    var exit = byVertex.getOrDefault(graph.getExitPoint(), entryEnvironment());
+    var exitIndex = traversal.exit();
+    var exit = exitIndex < 0 ? null : byVertex[exitIndex];
+    if (exit == null) {
+      exit = entryEnvironment();
+    }
     return new Facts(bodyVariables.indexes(), beforeStatement, bodyVariables.changesByStatement(), exit.union(leaving));
   }
 
@@ -161,22 +164,24 @@ final class VariableFlowPass {
    * значения не перестанут меняться: так тип, приходящий по обратному ребру цикла,
    * доезжает до вершин, посещённых раньше него.
    */
-  private Map<CfgVertex, FlowEnvironment> computeEntryFacts() {
-    Map<CfgVertex, FlowEnvironment> facts = new IdentityHashMap<>();
-    facts.put(graph.getEntryPoint(), entryEnvironment());
+  private FlowEnvironment[] computeEntryFacts() {
+    var facts = new FlowEnvironment[traversal.vertices().size()];
+    var entryIndex = traversal.entry();
+    facts[entryIndex] = entryEnvironment();
 
     for (var pass = 0; pass < MAX_PASSES; pass++) {
       var changed = false;
-      for (var vertex : layout.orderedVertices()) {
+      for (var i = 0; i < facts.length; i++) {
+        var vertex = traversal.vertices().get(i);
         if (compiledFlow != null && !compiledFlow.vertices().contains(vertex)) {
           continue;
         }
-        var incoming = joinOfPredecessors(vertex, facts);
-        if (vertex == graph.getEntryPoint()) {
+        var incoming = joinOfPredecessors(i, facts);
+        if (i == entryIndex) {
           incoming = incoming.union(entryEnvironment());
         }
-        if (!incoming.equals(facts.get(vertex))) {
-          facts.put(vertex, incoming);
+        if (!incoming.equals(facts[i])) {
+          facts[i] = incoming;
           changed = true;
         }
       }
@@ -210,7 +215,7 @@ final class VariableFlowPass {
    */
   private TypeSet entryFactOf(VariableSymbol variable) {
     return inputs.sharedWithOtherBodies().test(variable)
-      ? analyzer.cellOf(documentContext, variable, inputs)
+      ? analyzer.cellOf(documentContext, variable, inputs, bodyVariables.readModuleVariables().contains(variable))
       : inputs.declaredFact().apply(variable);
   }
 
@@ -221,17 +226,20 @@ final class VariableFlowPass {
    * ({@code Если Х = Неопределено Тогда Возврат; КонецЕсли;}) — до кода за условием
    * доходит только ложная ветка.
    */
-  private FlowEnvironment joinOfPredecessors(CfgVertex vertex, Map<CfgVertex, FlowEnvironment> facts) {
+  private FlowEnvironment joinOfPredecessors(int vertex, FlowEnvironment[] facts) {
     var joined = FlowEnvironment.EMPTY;
-    for (var edge : graph.incomingEdgesOf(vertex)) {
+    var edges = traversal.incoming()[vertex];
+    var sources = traversal.predecessors()[vertex];
+    for (var i = 0; i < edges.length; i++) {
+      var edge = edges[i];
       if (compiledFlow != null && !compiledFlow.edges().contains(edge)) {
         continue;
       }
-      var predecessor = graph.getEdgeSource(edge);
-      var atPredecessor = facts.get(predecessor);
+      var predecessor = sources[i];
+      var atPredecessor = facts[predecessor];
       if (atPredecessor != null) {
         var outgoing = outgoingOf(predecessor, atPredecessor);
-        joined = joined.union(FlowConditionNarrowing.narrow(predecessor, edge.getType(), outgoing,
+        joined = joined.union(FlowConditionNarrowing.narrow(traversal.vertices().get(predecessor), edge.getType(), outgoing,
           inputs.narrowing(), bodyVariables.variables(), bodyVariables.indexes()));
       }
     }
@@ -247,17 +255,17 @@ final class VariableFlowPass {
    * типа значения. Сравнение входа идёт по ссылке: окружения неизменяемы, и при
    * изменении на месте старого создаётся новое.
    *
-   * @param vertex   вершина.
+   * @param vertex   номер вершины в порядке обхода.
    * @param incoming окружение на входе в неё.
    * @return окружение на выходе.
    */
-  private FlowEnvironment outgoingOf(CfgVertex vertex, FlowEnvironment incoming) {
-    if (Equivalence.identity().equivalent(outgoingInput.get(vertex), incoming)) {
-      return outputsByVertex.get(vertex);
+  private FlowEnvironment outgoingOf(int vertex, FlowEnvironment incoming) {
+    if (outgoingInput[vertex] == incoming) {
+      return outputsByVertex[vertex];
     }
-    var result = applyStatements(vertex, incoming);
-    outgoingInput.put(vertex, incoming);
-    outputsByVertex.put(vertex, result);
+    var result = applyStatements(traversal.vertices().get(vertex), incoming);
+    outgoingInput[vertex] = incoming;
+    outputsByVertex[vertex] = result;
     return result;
   }
 
@@ -266,9 +274,7 @@ final class VariableFlowPass {
    * перед каждым из них: пока идут проходы, отсюда отвечают вложенные запросы.
    */
   private FlowEnvironment applyStatements(CfgVertex vertex, FlowEnvironment incoming) {
-    if (changedForLeaving != null) {
-      changedForLeaving.set(0, bodyVariables.variables().size());
-    }
+    changedForLeaving.set(0, bodyVariables.variables().size());
     var current = incoming;
     for (var statement : layout.statementsOf(vertex)) {
       beforeStatement.put(statement, current);
@@ -288,11 +294,15 @@ final class VariableFlowPass {
     if (changes != null) {
       for (var change : changes) {
         var variable = change.variable();
-        var updated = change.definition()
+        var raw = change.definition()
           ? assignments.at(change, statement, beforeStatement, inputs.assigned())
           : inputs.mutations().apply(variable, change.position(), current.get(change.index()));
+        var updated = FlowDecorationCap.cap(raw);
+        if (updated != raw && inputs.session().cellsComputing()) {
+          inputs.session().markCellsIncomplete();
+        }
         var changed = current.with(change.index(), updated, bodyVariables.variables().size());
-        if (changedForLeaving != null && changed != current) {
+        if (changed != current) {
           changedForLeaving.set(change.index());
         }
         current = changed;
@@ -302,8 +312,8 @@ final class VariableFlowPass {
   }
 
   /**
-   * Вернуть к объединению по области видимости переменные, видимые другим телам,
-   * если оператор содержит вызов.
+   * Запомнить значения перед вызовом и вернуть к объединению по области видимости
+   * переменные, видимые другим телам, если оператор содержит вызов.
    * <p>
    * Вызванный метод мог присвоить такой переменной что угодно, поэтому дальше по коду
    * известно только объединение по области видимости — оно же входной факт. Присваивание в самом
@@ -321,15 +331,16 @@ final class VariableFlowPass {
     @Nullable List<Change> changes,
     FlowEnvironment current
   ) {
-    var changed = changedForLeaving;
-    if (changed == null || !layout.hasCall(statement)) {
+    if (!layout.hasCall(statement)) {
       return current;
     }
-    // То, что переменная содержит перед вызовом, вызванный метод видит — значит это
-    // часть её значения на входе в другие тела, наравне со значением на выходе.
+    // Значения перед вызовом входят в объединение по области видимости независимо
+    // от того, есть ли в этом теле общие переменные.
+    var changed = changedForLeaving;
     leaving = leaving.union(current, lastLeavingInput, changed);
     lastLeavingInput = current;
     changed.clear();
+
     var result = current;
     for (var index : shared) {
       if (assignedBy(changes, index)) {

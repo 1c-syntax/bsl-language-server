@@ -63,8 +63,8 @@ public class NewNameValidator {
     var tokens = new BSLTokenizer(newName).getTokens();
 
     return tokens.size() == IDENTIFIER_WITH_EOF_TOKEN_COUNT
-      && tokens.get(0).getType() == BSLLexer.IDENTIFIER
-      && newName.equals(tokens.get(0).getText());
+      && tokens.getFirst().getType() == BSLLexer.IDENTIFIER
+      && newName.equals(tokens.getFirst().getText());
   }
 
 }

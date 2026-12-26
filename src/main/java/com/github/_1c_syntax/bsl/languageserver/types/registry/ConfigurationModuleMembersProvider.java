@@ -21,37 +21,32 @@
  */
 package com.github._1c_syntax.bsl.languageserver.types.registry;
 
-import com.github._1c_syntax.bsl.context.api.ContextNames;
-import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextConfigurationBindingChangedEvent;
+import com.github._1c_syntax.bsl.languageserver.context.FileType;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextContentChangedEvent;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
+import com.github._1c_syntax.bsl.languageserver.context.events.DocumentContextSymbolTreeRebuiltEvent;
+import com.github._1c_syntax.bsl.languageserver.context.events.ServerContextDocumentRemovedEvent;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
-import com.github._1c_syntax.bsl.languageserver.types.CommentTypeResolver;
-import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
-import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
-import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
-import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.mdo.Form;
 import com.github._1c_syntax.bsl.mdo.MD;
-import com.github._1c_syntax.bsl.types.MDOType;
 import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Stream;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Расширяет платформенные типы менеджеров/объектов/наборов записей
@@ -79,14 +74,6 @@ public class ConfigurationModuleMembersProvider {
     ModuleType.ValueManagerModule, "МенеджерЗначения"
   );
 
-  /**
-   * Платформенный тип общего модуля синтакс-помощника — единственный,
-   * неспециализируемый по имени (в отличие от {@code СправочникОбъект.<Имя>}
-   * и т.п.): все общие модули структурно одинаковы, различаются только
-   * значением.
-   */
-  private static final String COMMON_MODULE_PLATFORM_TYPE_NAME = "ОбщийМодуль";
-
   private static final Map<ModuleType, String> MODULE_TYPE_TO_WRAPPER_EN = Map.of(
     ModuleType.ManagerModule, "Manager",
     ModuleType.ObjectModule, "Object",
@@ -96,11 +83,31 @@ public class ConfigurationModuleMembersProvider {
 
   private final TypeRegistry typeRegistry;
   private final GlobalScopeProvider globalScopeProvider;
-  private final CommentTypeResolver commentTypeResolver;
-  private final DescribedTypeResolver describedTypeResolver;
+  private final ModuleSymbolMemberExtractor moduleSymbolMemberExtractor;
 
-  /** Уже зарегистрированные источники (по URI документа), чтобы избежать дублей. */
-  private final Map<URI, TypeRef> registeredByUri = new ConcurrentHashMap<>();
+  @Qualifier("asyncEventListenerExecutor")
+  private final AsyncTaskExecutor coSourceRefreshExecutor;
+
+  /** Активная привязка документа (по URI) к конкретному экземпляру и типу, члены которого он даёт. */
+  private final Map<URI, SourceRegistration> registeredByUri = new ConcurrentHashMap<>();
+
+  /** Активные документы-источники членов по типу: обратный индекс к {@link #registeredByUri}. */
+  private final Map<TypeRef, Set<URI>> sourcesByType = new ConcurrentHashMap<>();
+
+  /** Пары (тип, URI), для которых источник членов уже подключён в {@link TypeRegistry}. */
+  private final Map<TypeRef, Set<URI>> wiredSourcesByType = new ConcurrentHashMap<>();
+
+  /** Типы общих модулей, для которых уже подключён источник платформенных членов. */
+  private final Set<TypeRef> wiredCommonModulePlatformTypes = ConcurrentHashMap.newKeySet();
+
+  /**
+   * Состояние фоновой перепроверки со-источников по целевому URI: {@code TRUE} — требуется проход,
+   * {@code FALSE} — проход выполняется без новых запросов. Ограничивает конкуренцию одной задачей на URI.
+   */
+  private final Map<URI, Boolean> pendingRefreshes = new ConcurrentHashMap<>();
+
+  private record SourceRegistration(DocumentContext documentContext, TypeRef ref) {
+  }
 
   // Раньше ReferenceIndexFiller (@Order 200): register() наполняет moduleTypeRefByUri,
   // от которого зависит self-member проход индексатора. Без явного порядка filler мог
@@ -112,15 +119,52 @@ public class ConfigurationModuleMembersProvider {
     if (!event.isContentChanged() && refreshCommonModule(documentContext)) {
       return;
     }
-    register(documentContext);
+    register(documentContext, event.isContentChanged());
   }
 
-  // Привязка к метаданным определяет, членами какого типа становятся методы модуля, и
-  // порядок тот же, что у правки: индексатор ссылок и индекс типов идут следом.
+  // Дерево символов построено заново по прежнему тексту. Если сменилась привязка к метаданным,
+  // сменился и тип, членами которого становятся методы модуля. Порядок тот же, что у правки:
+  // индексатор ссылок и индекс типов идут следом.
   @Order(100)
   @EventListener
-  public void handleEvent(DocumentContextConfigurationBindingChangedEvent event) {
-    register(event.getSource());
+  public void handleEvent(DocumentContextSymbolTreeRebuiltEvent event) {
+    register(event.getSource(), true);
+  }
+
+  /**
+   * Снимает удалённый документ с учёта источников членов его типа, сбрасывает кэш членов
+   * типа и запускает перепроверку оставшихся модулей того же типа.
+   * <p>
+   * Если по тому же URI к моменту обработки уже создан и зарегистрирован новый экземпляр
+   * документа, его регистрация сохраняется; если же новый экземпляр только заведён без
+   * разбора, устаревшая регистрация удалённого экземпляра очищается.
+   *
+   * @param event событие удаления документа из контекста сервера.
+   */
+  @EventListener
+  public void handleEvent(ServerContextDocumentRemovedEvent event) {
+    var serverContext = event.getSource();
+    var uri = event.getUri();
+    var removedType = new @Nullable TypeRef[1];
+    registeredByUri.computeIfPresent(uri, (URI key, SourceRegistration existing) -> {
+      if (ModuleSymbolMemberExtractor.sameDocument(serverContext.getDocumentNoLock(key), existing.documentContext())) {
+        return existing;
+      }
+      removeSourceFromType(key, existing.ref());
+      globalScopeProvider.removeModuleType(key);
+      removedType[0] = existing.ref();
+      return null;
+    });
+    var removedRef = removedType[0];
+    if (removedRef == null) {
+      return;
+    }
+    restoreRemainingSourceIfNeeded(serverContext, removedRef);
+    typeRegistry.invalidateMembers(removedRef);
+    if (wiredCommonModulePlatformTypes.contains(removedRef)) {
+      typeRegistry.invalidateMembers(TypeRegistry.GLOBAL_CONTEXT);
+    }
+    refreshOtherSources(serverContext, uri, removedRef);
   }
 
   /**
@@ -136,10 +180,12 @@ public class ConfigurationModuleMembersProvider {
     if (documentContext.getModuleType() != ModuleType.CommonModule) {
       return false;
     }
-    var ref = registeredByUri.get(documentContext.getUri());
-    if (ref == null) {
+    var registration = registeredByUri.get(documentContext.getUri());
+    if (registration == null
+      || !ModuleSymbolMemberExtractor.sameDocument(registration.documentContext(), documentContext)) {
       return false;
     }
+    var ref = registration.ref();
     typeRegistry.refreshGlobalPropertyDeclaration(ref, documentContext.getSymbolTree().getModule());
     typeRegistry.invalidateMembers(ref);
     return true;
@@ -212,57 +258,89 @@ public class ConfigurationModuleMembersProvider {
     return Optional.of(groupNameRu + wrapperSuffix + "." + name);
   }
 
-  private void register(DocumentContext documentContext) {
+  /**
+   * Регистрирует документ источником членов его типа.
+   *
+   * @param documentContext документ.
+   * @param membersMayHaveChanged могли ли измениться члены, которые даёт документ: при
+   *                              перечитывании того же текста с прежним деревом они те же.
+   */
+  private void register(DocumentContext documentContext, boolean membersMayHaveChanged) {
     var moduleType = documentContext.getModuleType();
     if (moduleType == ModuleType.CommonModule) {
       registerCommonModule(documentContext);
       return;
     }
     if (moduleType == ModuleType.FormModule) {
-      registerFormModule(documentContext);
+      registerFormModule(documentContext, membersMayHaveChanged);
       return;
     }
     if (!MODULE_TYPE_TO_WRAPPER_RU.containsKey(moduleType)) {
       return;
     }
-    var mdObjectOpt = documentContext.getMdObject();
-    if (mdObjectOpt.isEmpty()) {
-      return;
-    }
-    var mdObject = mdObjectOpt.get();
-    var mdoType = mdObject.getMdoType();
-    var fullName = mdoType.fullName();
-    if (fullName == null) {
-      return;
-    }
-    var groupNameRu = fullName.getRu(); // "Справочник", "Документ", ...
-    var groupNameEn = fullName.getEn(); // "Catalog", "Document", ...
+    documentContext.getMdObject()
+      .flatMap(mdObject -> registerWrapperType(moduleType, mdObject))
+      .ifPresent(ref -> bindModuleAsMemberSource(documentContext, ref, membersMayHaveChanged));
+  }
 
-    var wrapperRu = groupNameRu + MODULE_TYPE_TO_WRAPPER_RU.get(moduleType);
-    var wrapperEn = groupNameEn == null ? null : groupNameEn + MODULE_TYPE_TO_WRAPPER_EN.get(moduleType);
+  /**
+   * Регистрирует тип-обёртку объекта метаданных для модуля его вида
+   * ({@code СправочникОбъект.Контрагенты}) вместе с английским псевдонимом.
+   *
+   * @param moduleType вид модуля, у которого есть тип-обёртка.
+   * @param mdObject   объект метаданных модуля.
+   * @return тип-обёртка; {@link Optional#empty()}, если части имени не заполнены.
+   */
+  private Optional<TypeRef> registerWrapperType(ModuleType moduleType, MD mdObject) {
+    var groupNameRu = mdObject.getMdoType().fullName().getRu(); // "Справочник", "Документ", ...
     var name = mdObject.getName();
-    if (name == null || name.isBlank()) {
+    if (groupNameRu.isBlank() || name.isBlank()) {
+      return Optional.empty();
+    }
+    var wrapperRu = groupNameRu + MODULE_TYPE_TO_WRAPPER_RU.get(moduleType);
+    var ref = typeRegistry.registerConfigurationType(wrapperRu + "." + name);
+    var groupNameEn = mdObject.getMdoType().fullName().getEn(); // "Catalog", "Document", ...
+    if (!groupNameEn.isBlank()) {
+      var wrapperEn = groupNameEn + MODULE_TYPE_TO_WRAPPER_EN.get(moduleType);
+      if (!wrapperEn.equals(wrapperRu)) {
+        typeRegistry.registerConfigurationTypeAlias(wrapperEn + "." + name, ref);
+      }
+    }
+    return Optional.of(ref);
+  }
+
+  /**
+   * Связывает документ модуля с типом, членами которого становятся его экспортные методы
+   * и переменные.
+   *
+   * @param documentContext       документ модуля.
+   * @param ref                   тип-владелец членов.
+   * @param membersMayHaveChanged могли ли измениться члены, которые даёт документ.
+   */
+  private void bindModuleAsMemberSource(DocumentContext documentContext, TypeRef ref, boolean membersMayHaveChanged) {
+    var serverContext = documentContext.getServerContext();
+    if (!rememberSource(serverContext, documentContext, ref, false)) {
       return;
     }
-
-    var qualifiedRu = wrapperRu + "." + name;
-    var ref = typeRegistry.registerConfigurationType(qualifiedRu);
-    if (wrapperEn != null && !wrapperEn.equals(wrapperRu)) {
-      typeRegistry.registerConfigurationTypeAlias(wrapperEn + "." + name, ref);
-    }
-
-    var prev = registeredByUri.put(documentContext.getUri(), ref);
-    globalScopeProvider.indexModuleType(documentContext.getUri(), ref);
-    if (prev != null && prev.equals(ref)) {
-      // источник уже зарегистрирован, но содержимое изменилось (rebuild) — его member-source
-      // лениво читает символьное дерево, поэтому точечно сбрасываем memo членов только этого
-      // типа; кэши прочих типов остаются валидными (без сдвига глобальной эпохи).
+    var uri = documentContext.getUri();
+    if (wiredSourcesByType.computeIfAbsent(ref, key -> ConcurrentHashMap.newKeySet()).add(uri)) {
+      typeRegistry.registerOwnMemberSource(
+        ref,
+        () -> moduleSymbolMemberExtractor.extract(resolveRegisteredSource(serverContext, uri, ref)),
+        FileType.BSL
+      );
+      LOGGER.debug("Registered module-as-member-source for {} -> {}", uri, ref.qualifiedName());
+    } else {
+      // Источник для пары (тип, URI) уже подключён в реестре — точечно сбрасываем memo членов
+      // только этого типа; кэши прочих типов остаются валидными (без сдвига глобальной эпохи).
       typeRegistry.invalidateMembers(ref);
-      return;
     }
-
-    typeRegistry.registerOwnMemberSource(ref, () -> collectModuleMembers(documentContext), FileType.BSL);
-    LOGGER.debug("Registered module-as-member-source for {} -> {}", documentContext.getUri(), qualifiedRu);
+    if (membersMayHaveChanged) {
+      refreshOtherSources(serverContext, uri, ref);
+    }
+    if (hasOtherSources(uri, ref) && documentContext.isSymbolTreeStale()) {
+      scheduleRefresh(serverContext, uri);
+    }
   }
 
   /**
@@ -272,26 +350,178 @@ public class ConfigurationModuleMembersProvider {
    * даёт в модуле формы разыменование {@code ЭтотОбъект.} и резолв неквалифицированных
    * имён реквизитов и элементов.
    */
-  private void registerFormModule(DocumentContext documentContext) {
+  private void registerFormModule(DocumentContext documentContext, boolean membersMayHaveChanged) {
     var mdObjectOpt = documentContext.getMdObject();
     if (mdObjectOpt.isEmpty() || !(mdObjectOpt.get() instanceof Form form)) {
       return;
     }
     var ref = typeRegistry.registerConfigurationType(FormTypesProvider.moduleTypeQualifiedName(form));
+    bindModuleAsMemberSource(documentContext, ref, membersMayHaveChanged);
+  }
 
-    var prev = registeredByUri.put(documentContext.getUri(), ref);
-    globalScopeProvider.indexModuleType(documentContext.getUri(), ref);
-    if (prev != null && prev.equals(ref)) {
-      // Источник уже зарегистрирован, но содержимое изменилось (rebuild): он лениво
-      // читает символьное дерево, и без сброса memo в модуле формы остались бы
-      // экспортные методы и переменные предыдущей редакции — как и в общем пути выше.
-      typeRegistry.invalidateMembers(ref);
+  /**
+   * Запоминает действующий экземпляр документа источником членов типа; при смене типа снимает
+   * прежнюю привязку, сбрасывает кэш членов прежнего типа и перепроверяет его оставшиеся модули.
+   * Если документ уже снят с рабочей области или заменён другим по тому же URI, запись не меняется.
+   *
+   * @return {@code true}, если документ остаётся действующим для своего URI и зарегистрирован.
+   */
+  private boolean rememberSource(
+    ServerContext serverContext,
+    DocumentContext documentContext,
+    TypeRef ref,
+    boolean commonModule
+  ) {
+    var uri = documentContext.getUri();
+    var supersededType = new @Nullable TypeRef[1];
+    var accepted = new boolean[1];
+    registeredByUri.compute(uri, (URI key, @Nullable SourceRegistration existing) -> {
+      if (!ModuleSymbolMemberExtractor.sameDocument(serverContext.getDocumentNoLock(key), documentContext)) {
+        return existing;
+      }
+      accepted[0] = true;
+      if (existing != null && !existing.ref().equals(ref)) {
+        removeSourceFromType(key, existing.ref());
+        supersededType[0] = existing.ref();
+      }
+      sourcesByType.compute(ref, (TypeRef typeKey, @Nullable Set<URI> set) -> {
+        var target = set != null ? set : ConcurrentHashMap.<URI>newKeySet();
+        target.add(key);
+        return target;
+      });
+      globalScopeProvider.indexModuleType(key, ref);
+      if (commonModule) {
+        // Общий модуль — глобальное свойство (value-type = тип модуля, sourceSymbol = ModuleSymbol
+        // для навигации/раскраски): публикуется внутри критической секции регистрации, чтобы
+        // запоздавшая регистрация снятого экземпляра не перетёрла декларацию замены.
+        moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, documentContext);
+      }
+      return new SourceRegistration(documentContext, ref);
+    });
+    var previousRef = supersededType[0];
+    if (previousRef != null) {
+      restoreRemainingSourceIfNeeded(serverContext, previousRef);
+      typeRegistry.invalidateMembers(previousRef);
+      if (wiredCommonModulePlatformTypes.contains(previousRef)) {
+        typeRegistry.invalidateMembers(TypeRegistry.GLOBAL_CONTEXT);
+      }
+      refreshOtherSources(serverContext, uri, previousRef);
+    }
+    return accepted[0];
+  }
+
+  private void removeSourceFromType(URI uri, TypeRef ref) {
+    sourcesByType.computeIfPresent(ref, (TypeRef key, Set<URI> set) -> {
+      set.remove(uri);
+      return set.isEmpty() ? null : set;
+    });
+  }
+
+  private void restoreRemainingSourceIfNeeded(ServerContext serverContext, TypeRef ref) {
+    var remaining = sourcesByType.get(ref);
+    if (remaining == null) {
       return;
     }
+    var needModuleTypeUri = globalScopeProvider.uriByModuleTypeRef(ref).isEmpty();
+    var isCommonModule = wiredCommonModulePlatformTypes.contains(ref);
+    if (!needModuleTypeUri && !isCommonModule) {
+      return;
+    }
+    for (var candidate : remaining) {
+      if (tryRestoreFromCandidate(serverContext, candidate, ref, isCommonModule)) {
+        return;
+      }
+    }
+  }
 
-    typeRegistry.registerOwnMemberSource(ref, () -> collectModuleMembers(documentContext), FileType.BSL);
-    LOGGER.debug("Registered form module as member source for {} -> {}",
-      documentContext.getUri(), ref.qualifiedName());
+  private boolean tryRestoreFromCandidate(
+    ServerContext serverContext,
+    URI candidate,
+    TypeRef ref,
+    boolean isCommonModule
+  ) {
+    var restored = new boolean[1];
+    registeredByUri.computeIfPresent(candidate, (URI candidateUri, SourceRegistration registration) -> {
+      if (!ref.equals(registration.ref())
+        || !ModuleSymbolMemberExtractor.sameDocument(
+          serverContext.getDocumentNoLock(candidateUri), registration.documentContext())) {
+        return registration;
+      }
+      if (globalScopeProvider.uriByModuleTypeRef(ref).isEmpty()) {
+        globalScopeProvider.indexModuleType(candidateUri, ref);
+      }
+      if (isCommonModule) {
+        moduleSymbolMemberExtractor.registerGlobalProperty(typeRegistry, ref, registration.documentContext());
+      }
+      restored[0] = true;
+      return registration;
+    });
+    return restored[0];
+  }
+
+  /**
+   * Перепроверяет деревья символов других документов — источников членов того же типа.
+   * <p>
+   * У типа бывает несколько модулей: модуль заимствованного объекта есть и в основной
+   * конфигурации, и в расширении. Дерево каждого зависит от членов типа, а значит, и от
+   * экспортных переменных другого модуля: голое присваивание такой переменной — обращение к
+   * реквизиту, а не новая переменная. Дерево, построенное раньше, чем другой модуль объявил
+   * переменную, само не исправится: текст документа не менялся, и перечитывать его некому.
+   * <p>
+   * Перепроверка идёт отдельной задачей: ей нужны блокировки чужих документов, а поток события
+   * может держать блокировку своего — ожидание замкнулось бы на встречное. Цепочка
+   * перепроверок конечна: перестроенное дерево даёт те же экспортные члены, и перепроверка
+   * документа, начатая им, ничего не меняет.
+   *
+   * @param serverContext контекст сервера, в котором живут документы типа.
+   * @param changedUri    URI изменившегося или удалённого документа.
+   * @param ref           тип, члены которого могли измениться.
+   */
+  private void refreshOtherSources(ServerContext serverContext, URI changedUri, TypeRef ref) {
+    var sources = sourcesByType.get(ref);
+    if (sources == null) {
+      return;
+    }
+    for (var source : sources) {
+      if (!source.equals(changedUri)) {
+        scheduleRefresh(serverContext, source);
+      }
+    }
+  }
+
+  private boolean hasOtherSources(URI uri, TypeRef ref) {
+    var sources = sourcesByType.get(ref);
+    return sources != null && sources.stream().anyMatch(source -> !source.equals(uri));
+  }
+
+  private void scheduleRefresh(ServerContext serverContext, URI targetUri) {
+    var startWorker = new boolean[1];
+    pendingRefreshes.compute(targetUri, (URI key, @Nullable Boolean current) -> {
+      startWorker[0] = current == null;
+      return Boolean.TRUE;
+    });
+    if (!startWorker[0]) {
+      return;
+    }
+    try {
+      coSourceRefreshExecutor.execute(() -> drainRefresh(serverContext, targetUri));
+    } catch (RejectedExecutionException e) {
+      pendingRefreshes.remove(targetUri);
+      LOGGER.debug("Skipping co-source symbol tree refresh for {}: executor rejected task", targetUri, e);
+    }
+  }
+
+  private void drainRefresh(ServerContext serverContext, URI targetUri) {
+    while (pendingRefreshes.replace(targetUri, Boolean.TRUE, Boolean.FALSE)) {
+      try {
+        serverContext.refreshSymbolTree(targetUri);
+      } catch (RuntimeException e) {
+        LOGGER.error("Failed to refresh symbol tree of co-source {}", targetUri, e);
+      }
+      if (pendingRefreshes.remove(targetUri, Boolean.FALSE)) {
+        return;
+      }
+    }
   }
 
   private void registerCommonModule(DocumentContext documentContext) {
@@ -305,118 +535,55 @@ public class ConfigurationModuleMembersProvider {
     }
 
     var ref = typeRegistry.registerConfigurationType(name);
+    var serverContext = documentContext.getServerContext();
 
-    var prev = registeredByUri.put(documentContext.getUri(), ref);
-    globalScopeProvider.indexModuleType(documentContext.getUri(), ref);
-
-    // общий модуль — глобальное свойство (value-type = тип модуля,
-    // sourceSymbol = ModuleSymbol для навигации/раскраски). Помечаем на каждом
-    // изменении — символ освежается из актуального SymbolTree.
-    typeRegistry.registerGlobalPropertyType(ref, FileType.BSL,
-      documentContext.getSymbolTree().getModule());
-
-    if (prev != null && prev.equals(ref)) {
-      // содержимое изменилось (rebuild): точечно пересобрать memo членов самого модуля
-      // и члена GLOBAL_CONTEXT (в него вошёл обновлённый symbol-источник модуля) — без
-      // сдвига глобальной эпохи членов. Name-индекс глобальной области отдельно сбрасывать
-      // не нужно: он кэширован по набору-источнику и пересоберётся сам, увидев новый набор.
-      typeRegistry.invalidateMembers(ref);
-      typeRegistry.invalidateMembers(TypeRegistry.GLOBAL_CONTEXT);
+    if (!rememberSource(serverContext, documentContext, ref, true)) {
       return;
     }
 
-    typeRegistry.registerOwnMemberSource(ref, () -> collectModuleMembers(documentContext), FileType.BSL);
-    typeRegistry.registerOwnMemberSource(ref, () -> commonModulePlatformMembers(ref), FileType.BSL);
-    LOGGER.debug("Registered common module as global property {} -> {}", documentContext.getUri(), name);
+    var uri = documentContext.getUri();
+    if (wiredSourcesByType.computeIfAbsent(ref, key -> ConcurrentHashMap.newKeySet()).add(uri)) {
+      typeRegistry.registerOwnMemberSource(
+        ref,
+        () -> moduleSymbolMemberExtractor.extract(resolveRegisteredSource(serverContext, uri, ref)),
+        FileType.BSL
+      );
+      if (wiredCommonModulePlatformTypes.add(ref)) {
+        typeRegistry.registerOwnMemberSource(
+          ref,
+          () -> moduleSymbolMemberExtractor.extractCommonModulePlatformMembers(typeRegistry, ref),
+          FileType.BSL
+        );
+      }
+      LOGGER.debug("Registered common module as global property {} -> {}", uri, name);
+      return;
+    }
+
+    // содержимое изменилось (rebuild) или документ пересоздан по тому же URI: точечно
+    // пересобрать memo членов самого модуля и члена GLOBAL_CONTEXT (в него вошёл обновлённый
+    // symbol-источник модуля) — без сдвига глобальной эпохи членов. Name-индекс глобальной
+    // области отдельно сбрасывать не нужно: он кэширован по набору-источнику и пересоберётся сам.
+    typeRegistry.invalidateMembers(ref);
+    typeRegistry.invalidateMembers(TypeRegistry.GLOBAL_CONTEXT);
   }
 
   /**
-   * Платформенные члены общего модуля (сейчас — только {@code ЭтотОбъект}) из
-   * реального типа {@value #COMMON_MODULE_PLATFORM_TYPE_NAME} синтакс-помощника
-   * (HBK либо JSON-фолбек — обычный {@link TypeRegistry#getMembers}). Если тип
-   * не зарегистрирован ни там, ни там — возвращает пусто.
-   * <p>
-   * {@code ЭтотОбъект} специализируется на {@code selfRef} (тип конкретного
-   * общего модуля), а не остаётся с обобщённым возвращаемым типом
-   * {@code ОбщийМодуль}: иначе dot-completion после {@code ЭтотОбъект.} не
-   * показывал бы собственные экспортные методы этого модуля (их даёт
-   * {@link #collectModuleMembers}, зарегистрированный на тот же {@code selfRef}).
-   * <p>
-   * Generic-плейсхолдер {@code <Имя процедуры или функции>} отфильтровывается
-   * по тексту имени, а не по флагу {@code generic} — bsl-context его методам
-   * не проставляет (в отличие от свойств).
+   * Возвращает актуальный документ модуля по его URI, если он по-прежнему зарегистрирован
+   * источником членов {@code expectedRef} и остаётся действующим экземпляром в {@code serverContext}.
    */
-  private List<MemberDescriptor> commonModulePlatformMembers(TypeRef selfRef) {
-    var genericRefOpt = typeRegistry.resolve(COMMON_MODULE_PLATFORM_TYPE_NAME, FileType.BSL);
-    if (genericRefOpt.isEmpty()) {
-      return List.of();
+  private @Nullable DocumentContext resolveRegisteredSource(
+    ServerContext serverContext,
+    URI uri,
+    TypeRef expectedRef
+  ) {
+    var registration = registeredByUri.get(uri);
+    if (registration == null || !expectedRef.equals(registration.ref())) {
+      return null;
     }
-    var genericRef = genericRefOpt.get();
-    // Общий модуль, буквально названный "ОбщийМодуль", резолвится в сам платформенный
-    // generic-тип: selfRef == genericRef. Специализировать тип на самом себе нельзя, а
-    // getMembers(genericRef) здесь ушёл бы обратно в этот же источник → бесконечная
-    // рекурсия (StackOverflowError). Платформенные члены у него и так уже есть — выходим.
-    if (genericRef.equals(selfRef)) {
-      return List.of();
+    var documentContext = serverContext.getDocumentNoLock(uri);
+    if (!ModuleSymbolMemberExtractor.sameDocument(documentContext, registration.documentContext())) {
+      return null;
     }
-    var members = typeRegistry.getMembers(genericRef, FileType.BSL);
-    var result = new ArrayList<MemberDescriptor>(members.size());
-    for (var member : members) {
-      if (!ContextNames.placeholders(member.name()).isEmpty()) {
-        continue;
-      }
-      if (member.returnTypes().refs().contains(genericRef)) {
-        member = member.withReturnTypes(TypeSet.of(selfRef));
-      }
-      result.add(member);
-    }
-    return result;
-  }
-
-  /**
-   * Члены типа-обёртки из модуля: экспортные методы и экспортные переменные.
-   * Экспортные {@code Перем X Экспорт} модулей объекта/набора записей и т.п.
-   * становятся свойствами соответствующего типа ({@code СправочникОбъект.X}),
-   * тип свойства выводится из висячего комментария декларации через общий
-   * {@link CommentTypeResolver}.
-   */
-  private List<MemberDescriptor> collectModuleMembers(DocumentContext documentContext) {
-    var methodMembers = documentContext.getSymbolTree().getMethods().stream()
-      .filter(MethodSymbol::isExport)
-      .map(this::toMethodMember);
-    var variableMembers = documentContext.getSymbolTree().getVariables().stream()
-      .filter(VariableSymbol::isExport)
-      .map(this::toVariableMember);
-    return Stream.concat(methodMembers, variableMembers).toList();
-  }
-
-  private MemberDescriptor toVariableMember(VariableSymbol variable) {
-    var types = commentTypeResolver.resolve(variable, FileType.BSL);
-    var description = variable.getDescription()
-      .map(d -> d.getDescription() == null ? "" : d.getDescription().trim())
-      .orElse("");
-    return MemberDescriptor.property(variable.getName(), types, description)
-      .withSourceSymbol(variable);
-  }
-
-  private MemberDescriptor toMethodMember(MethodSymbol method) {
-    var params = method.getParameters().stream()
-      .map(p -> new ParameterDescriptor(
-        p.getName(),
-        describedTypeResolver.parameterTypes(p),
-        p.isOptional(),
-        ""
-      ))
-      .toList();
-    var description = method.getDescription()
-      .map(d -> d.getDescription() == null ? "" : d.getDescription().trim())
-      .orElse("");
-    var returnType = method.getDescription()
-      .map(d -> describedTypeResolver.returnType(d.getReturnedValue()))
-      .orElse(TypeRef.UNKNOWN);
-    var signature = new SignatureDescriptor(params, returnType, description);
-    return MemberDescriptor
-      .method(method.getName(), description, List.of(signature))
-      .withSourceSymbol(method);
+    return documentContext;
   }
 }

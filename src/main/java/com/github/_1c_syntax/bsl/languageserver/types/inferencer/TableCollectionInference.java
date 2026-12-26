@@ -290,7 +290,7 @@ class TableCollectionInference {
     if (names.size() != 1) {
       return null;
     }
-    var wanted = names.get(0).toLowerCase(Locale.ROOT);
+    var wanted = names.getFirst().toLowerCase(Locale.ROOT);
     var columnTypes = columns.entrySet().stream()
       .filter(column -> column.getKey().toLowerCase(Locale.ROOT).equals(wanted))
       .map(Map.Entry::getValue)

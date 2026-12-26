@@ -143,7 +143,7 @@ class VariableSymbolTest {
   @Test
   void testVariableKind() {
 
-    assertThat(variableSymbols.get(0).getKind()).isEqualTo(VariableKind.MODULE);
+    assertThat(variableSymbols.getFirst().getKind()).isEqualTo(VariableKind.MODULE);
     assertThat(variableSymbols.get(9).getKind()).isEqualTo(VariableKind.PARAMETER);
     assertThat(variableSymbols.get(14).getKind()).isEqualTo(VariableKind.LOCAL);
     assertThat(variableSymbols.get(18).getKind()).isEqualTo(VariableKind.DYNAMIC);

@@ -188,8 +188,8 @@ public class SemanticTokensSnapshotRenderer {
 
   private static List<String> splitLines(String text) {
     var lines = new ArrayList<>(List.of(text.split("\r\n|\r|\n", -1)));
-    if (lines.size() > 1 && lines.get(lines.size() - 1).isEmpty()) {
-      lines.remove(lines.size() - 1);
+    if (lines.size() > 1 && lines.getLast().isEmpty()) {
+      lines.removeLast();
     }
     return Collections.unmodifiableList(lines);
   }

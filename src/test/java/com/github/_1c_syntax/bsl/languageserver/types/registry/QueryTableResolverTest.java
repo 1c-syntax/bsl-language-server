@@ -23,9 +23,14 @@ package com.github._1c_syntax.bsl.languageserver.types.registry;
 
 import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
+import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
+import com.github._1c_syntax.bsl.mdclasses.Solution;
+import com.github._1c_syntax.bsl.mdo.AccountingRegister;
 import com.github._1c_syntax.bsl.mdo.storage.FormData;
 import com.github._1c_syntax.bsl.mdo.storage.ManagedFormData;
 import com.github._1c_syntax.bsl.mdo.storage.form.FormAttribute;
@@ -34,6 +39,8 @@ import com.github._1c_syntax.bsl.mdo.storage.form.FormDynamicListField;
 import com.github._1c_syntax.bsl.mdo.storage.form.FormField;
 import com.github._1c_syntax.bsl.mdo.support.DynamicListFieldKind;
 import com.github._1c_syntax.bsl.mdo.support.DynamicListKeyType;
+import com.github._1c_syntax.bsl.types.MDOType;
+import com.github._1c_syntax.bsl.types.MdoReference;
 import com.github._1c_syntax.utils.Absolute;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,9 +50,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 
 import static com.github._1c_syntax.bsl.languageserver.util.TestUtils.PATH_TO_METADATA;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Поля таблиц языка запросов складываются из двух половин: платформенную
@@ -61,6 +72,12 @@ class QueryTableResolverTest extends AbstractServerContextAwareTest {
 
   @Autowired
   private QueryTableResolver resolver;
+
+  @Autowired
+  private List<QueryTableFieldSource> fieldSources;
+
+  @Autowired
+  private PlatformQueryTables platformTables;
 
   @Autowired
   private TypeRegistry typeRegistry;
@@ -630,6 +647,64 @@ class QueryTableResolverTest extends AbstractServerContextAwareTest {
   @Test
   void unknownTableHasNoFields() {
     assertThat(resolver.fields("1:0d7c2c47-4b5e-4b0e-8d1a-000000000000")).isEmpty();
+  }
+
+  @Test
+  void accountingRegisterWithoutMetadataDefaultsToCorrespondenceFields() {
+    // when
+    var fields = resolver.fields("AccountingRegister.Хозрасчетный");
+
+    // then
+    assertThat(names(fields))
+      .as("без метаданных регистра сохраняется вариант с корреспонденцией и полями СчетДт/СчетКт")
+      .contains("СчетДт", "СчетКт", "Период", "Регистратор", "Активность");
+  }
+
+  @Test
+  void accountingRegisterSelectsTableVariantByCorrespondenceFlag() {
+    // given
+    var withCorrespondenceRef = MdoReference.create(MDOType.ACCOUNTING_REGISTER, "Хозрасчетный");
+    var withoutCorrespondenceRef = MdoReference.create(MDOType.ACCOUNTING_REGISTER, "БезКорреспонденции");
+    var withCorrespondence = AccountingRegister.builder()
+      .name("Хозрасчетный")
+      .mdoReference(withCorrespondenceRef)
+      .correspondence(true)
+      .build();
+    var withoutCorrespondence = AccountingRegister.builder()
+      .name("БезКорреспонденции")
+      .mdoReference(withoutCorrespondenceRef)
+      .correspondence(false)
+      .build();
+
+    var configuration = mock(Solution.class);
+    when(configuration.findChild(withCorrespondenceRef)).thenReturn(Optional.of(withCorrespondence));
+    when(configuration.findChild(withoutCorrespondenceRef)).thenReturn(Optional.of(withoutCorrespondence));
+
+    var serverContext = mock(ServerContext.class);
+    when(serverContext.getConfiguration()).thenReturn(configuration);
+
+    var contextProvider = mock(ServerContextProvider.class);
+    var workspaceUri = Objects.requireNonNull(WorkspaceContextHolder.get());
+    when(contextProvider.getAllContexts()).thenReturn(Map.of(workspaceUri, serverContext));
+
+    var customResolver = new QueryTableResolver(fieldSources, platformTables, contextProvider);
+
+    // when
+    var withCorrFields = customResolver.fields("AccountingRegister.Хозрасчетный");
+    var withoutCorrFields = customResolver.fields("AccountingRegister.БезКорреспонденции");
+    var drCrTurnoversFallback = customResolver.fields("AccountingRegister.БезКорреспонденции.DrCrTurnovers");
+
+    // then
+    assertThat(names(withCorrFields))
+      .as("регистр с корреспонденцией получает таблицу со СчетДт и СчетКт")
+      .contains("СчетДт", "СчетКт", "Период", "Регистратор");
+    assertThat(names(withoutCorrFields))
+      .as("регистр без корреспонденции получает таблицу со Счет без СчетДт и СчетКт")
+      .contains("Счет", "Период", "Регистратор")
+      .doesNotContain("СчетДт", "СчетКт");
+    assertThat(names(drCrTurnoversFallback))
+      .as("если таблица существует только в варианте с корреспонденцией, срабатывает fallback по имени")
+      .contains("СчетДт", "СчетКт");
   }
 
   @Test

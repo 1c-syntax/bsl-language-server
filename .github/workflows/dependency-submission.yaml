@@ -26,10 +26,10 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6.4.1
+        uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Submit Gradle dependencies
-        uses: gradle/actions/dependency-submission@v6.4.1
+        uses: gradle/actions/dependency-submission@v6.5.0

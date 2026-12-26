@@ -32,21 +32,19 @@ class HoverParameters {
 
   /**
    * Дописать в {@code sb} markdown-пункт параметра вида
-   * {@code - `Имя`: Тип} с пометкой необязательности «?».
-   * Знак приклеивается к типу ({@code `Имя`: Тип?}), а при отсутствии типа —
-   * к имени ({@code `Имя?`}).
+   * {@code - `Имя`: Тип} с пометкой необязательности «?» у имени
+   * ({@code - `Имя?`: Тип}, {@code - `Имя?`}).
    *
+   * @param sb          буфер-приёмник.
    * @param displayName имя параметра.
    * @param typesLabel  готовая markdown-метка типов (может быть пустой).
    * @param optional    необязательный ли параметр.
    */
   void appendNameAndType(StringBuilder sb, String displayName, String typesLabel, boolean optional) {
     var optionalMark = optional ? "?" : "";
-    sb.append("- `").append(displayName);
-    if (typesLabel.isEmpty()) {
-      sb.append(optionalMark).append('`');
-    } else {
-      sb.append("`: ").append(typesLabel).append(optionalMark);
+    sb.append("- `").append(displayName).append(optionalMark).append('`');
+    if (!typesLabel.isEmpty()) {
+      sb.append(": ").append(typesLabel);
     }
   }
 }

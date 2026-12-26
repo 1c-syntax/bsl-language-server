@@ -92,7 +92,7 @@ class DeclaredFieldWithUnresolvedTypeTest {
     index.handleEvent(new DocumentContextContentChangedEvent(documentContext));
 
     // then: поле объявлено, поэтому оно есть — пусть и без типа.
-    var declared = index.getDeclaredReturnTypes(documentContext.getSymbolTree().getMethods().get(0));
+    var declared = index.getDeclaredReturnTypes(documentContext.getSymbolTree().getMethods().getFirst());
     assertThat(declared.getAllFieldNames())
       .as("объявленное поле не должно пропадать из-за неразрешённой ссылки на его тип")
       .contains("Ключ");

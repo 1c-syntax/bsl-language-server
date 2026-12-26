@@ -80,7 +80,7 @@ class PreprocessorContextsTest {
         #КонецЕсли
       #КонецЕсли
       """);
-    assertThat(found.get(0)).containsExactly(ExecutionContext.THIN_CLIENT);
+    assertThat(found.getFirst()).containsExactly(ExecutionContext.THIN_CLIENT);
     assertThat(found.get(1)).containsExactly(ExecutionContext.WEB_CLIENT);
     assertThat(found.get(2)).containsExactlyInAnyOrder(ExecutionContext.MOBILE_CLIENT,
       ExecutionContext.THICK_CLIENT_MANAGED, ExecutionContext.THICK_CLIENT_ORDINARY,
@@ -117,7 +117,7 @@ class PreprocessorContextsTest {
     for (var symbol : List.of("Клиент", "Сервер", "ТолстыйКлиентУправляемоеПриложение",
       "ТолстыйКлиентОбычноеПриложение", "ВнешнееСоединение")) {
       var branches = contexts("#Если " + symbol + " Тогда\nМетка();\n#Иначе\nМетка();\n#КонецЕсли\n");
-      assertThat(branches.get(0).contains(context)).as("%s in %s", symbol, context).isEqualTo(expected.contains(symbol));
+      assertThat(branches.getFirst().contains(context)).as("%s in %s", symbol, context).isEqualTo(expected.contains(symbol));
       assertThat(branches.get(1).contains(context)).as("NOT %s in %s", symbol, context)
         .isEqualTo(!expected.contains(symbol));
     }

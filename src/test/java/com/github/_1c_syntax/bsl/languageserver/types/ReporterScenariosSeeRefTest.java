@@ -211,8 +211,7 @@ class ReporterScenariosSeeRefTest extends AbstractServerContextAwareTest {
   private TypeSet inferVar(DocumentContext dc, String varName) {
     VariableSymbol variable = dc.getSymbolTree().getMethods().stream()
       .map(method -> dc.getSymbolTree().getVariableSymbol(varName, method))
-      .filter(Optional::isPresent)
-      .map(Optional::get)
+      .flatMap(Optional::stream)
       .findFirst()
       .orElseThrow();
     return inferencer.inferVariableAt(TestTypeQueries.declarationOf(variable));

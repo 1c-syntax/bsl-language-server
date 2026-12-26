@@ -23,17 +23,60 @@ package com.github._1c_syntax.bsl.languageserver.types.inferencer;
 
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.MethodSymbol;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.VariableSymbol;
+import com.github._1c_syntax.bsl.languageserver.types.index.InferredExpressionTypeIndex.FlowBodyKey;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
-import com.github._1c_syntax.bsl.parser.BSLParser;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import java.net.URI;
+import java.util.List;
 import java.util.Set;
 
 class ContextualReturnCacheTest {
+  @Test
+  void cellPreparationAttemptsAreSharedWithRefinementsButSeparateByModeAndRequest() {
+    var cache = new ContextualReturnCache();
+    var first = mock(VariableSymbol.class);
+    var second = mock(VariableSymbol.class);
+
+    assertThat(cache.cellPreparations().reserve(ExecutionContext.SERVER, List.of(first))).containsExactly(first);
+
+    var refinement = cache.forRefinement();
+    assertThat(refinement.cellPreparations().reserve(ExecutionContext.SERVER, List.of(first, second)))
+      .containsExactly(second);
+    assertThat(cache.cellPreparations().reserve(ExecutionContext.SERVER, List.of(second))).isEmpty();
+    assertThat(refinement.forRefinement().cellPreparations().reserve(ExecutionContext.THIN_CLIENT, List.of(first)))
+      .containsExactly(first);
+    assertThat(new ContextualReturnCache().cellPreparations().reserve(ExecutionContext.SERVER, List.of(first)))
+      .containsExactly(first);
+  }
+
+  @Test
+  void approximationInputsDoNotCrossQueryRevisionOrRecursionGuards() {
+    var cache = new ContextualReturnCache();
+    var method = mock(MethodSymbol.class);
+    var caller = mock(MethodSymbol.class);
+    var key = new ContextualReturnKey(method, null);
+    var guard = new ContextualReturnCache.Guard(key, Set.of(method), Set.of(), 4);
+    var otherStack = new ContextualReturnCache.Guard(key, Set.of(method, caller), Set.of(), 4);
+    var otherDepth = new ContextualReturnCache.Guard(key, Set.of(method), Set.of(), 5);
+    var otherBody = new ContextualReturnCache.Guard(key, Set.of(method),
+      Set.of(new FlowBodyKey(URI.create("file:///other.bsl"), 1)), 4);
+    var inputs = cache.approximationInputs(guard);
+
+    assertThat(cache.approximationInputs(guard)).isSameAs(inputs);
+    assertThat(cache.approximationInputs(otherStack)).isNotSameAs(inputs);
+    assertThat(cache.approximationInputs(otherDepth)).isNotSameAs(inputs);
+    assertThat(cache.approximationInputs(otherBody)).isNotSameAs(inputs);
+    assertThat(new ContextualReturnCache().approximationInputs(guard)).isNotSameAs(inputs);
+    cache.invalidate();
+    assertThat(cache.approximationInputs(guard)).isNotSameAs(inputs);
+  }
+
   @Test
   void depthCutResultsDoNotCrossGuardOrDepthBoundaries() {
     var cache = new ContextualReturnCache();
@@ -54,6 +97,33 @@ class ContextualReturnCacheTest {
     assertThat(cache.get(key)).isNull();
     cache.invalidate();
     assertThat(cache.get(first)).isNull();
+  }
+
+  @Test
+  void anIndependentResultSurvivesACellRevisionButKeepsItsGuards() {
+    var cache = new ContextualReturnCache();
+    var method = mock(MethodSymbol.class);
+    var dependency = mock(MethodSymbol.class);
+    var caller = mock(MethodSymbol.class);
+    var server = new ContextualReturnKey(method, ExecutionContext.SERVER);
+    var client = new ContextualReturnKey(method, ExecutionContext.THIN_CLIENT);
+    var original = new ContextualReturnCache.Guard(server, Set.of(method, caller), Set.of(), Set.of(), Set.of(), 4, true);
+    var newCycle = new ContextualReturnCache.Guard(server, Set.of(method, dependency),
+      Set.of(), Set.of(), Set.of(), 4, true);
+    var outsideCells = new ContextualReturnCache.Guard(server, Set.of(method, caller), Set.of(), 4);
+    var anotherMode = new ContextualReturnCache.Guard(client, Set.of(method, caller),
+      Set.of(), Set.of(), Set.of(), 4, true);
+    var result = new ContextualReturnCache.Result(TypeSet.of(TypeRef.UNDEFINED), Set.of(dependency), Set.of(),
+      Set.of(), Set.of(), false, false, false);
+
+    cache.rememberWithoutCellInputs(original, result);
+    cache.invalidate();
+
+    assertThat(cache.get(original, true)).isSameAs(result);
+    assertThat(cache.get(original, false)).isNull();
+    assertThat(cache.get(newCycle, true)).isNull();
+    assertThat(cache.get(outsideCells, true)).isNull();
+    assertThat(cache.get(anotherMode, true)).isNull();
   }
 
   @Test
@@ -118,8 +188,8 @@ class ContextualReturnCacheTest {
     var left = mock(MethodSymbol.class);
     var right = mock(MethodSymbol.class);
     var dependency = mock(MethodSymbol.class);
-    var leftBody = mock(BSLParser.CodeBlockContext.class);
-    var rightBody = mock(BSLParser.CodeBlockContext.class);
+    var leftBody = new FlowBodyKey(URI.create("file:///doc.bsl"), 10);
+    var rightBody = new FlowBodyKey(URI.create("file:///doc.bsl"), 20);
     var key = new ContextualReturnKey(method, ExecutionContext.SERVER);
     var original = new ContextualReturnCache.Guard(key, Set.of(method, root), Set.of(leftBody),
       Set.of(left), Set.of(), 4, false);
@@ -140,7 +210,7 @@ class ContextualReturnCacheTest {
     var cache = new ContextualReturnCache();
     var method = mock(MethodSymbol.class);
     var root = mock(MethodSymbol.class);
-    var body = mock(BSLParser.CodeBlockContext.class);
+    var body = new FlowBodyKey(URI.create("file:///doc.bsl"), 30);
     var key = new ContextualReturnKey(method, ExecutionContext.SERVER);
     var active = new ContextualReturnCache.Guard(key, Set.of(method, root), Set.of(body),
       Set.of(root), Set.of(), 4, false);

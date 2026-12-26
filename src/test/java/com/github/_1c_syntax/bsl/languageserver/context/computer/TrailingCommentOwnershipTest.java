@@ -47,7 +47,7 @@ class TrailingCommentOwnershipTest {
 
     // then
     assertThat(variables).extracting(variable -> variable.getName()).containsExactly("СВисячим", "БезКомментария");
-    assertThat(variables.get(0).getDescription())
+    assertThat(variables.getFirst().getDescription())
       .as("свой висячий комментарий у переменной есть")
       .isPresent();
     assertThat(variables.get(1).getDescription())
@@ -71,7 +71,7 @@ class TrailingCommentOwnershipTest {
 
     // then
     assertThat(methods).extracting(method -> method.getName()).containsExactly("Первая", "Вторая");
-    assertThat(methods.get(0).getDescription())
+    assertThat(methods.getFirst().getDescription())
       .as("собственное описание метода сохраняется")
       .isPresent()
       .hasValueSatisfying(description ->

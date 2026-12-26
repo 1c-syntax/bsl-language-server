@@ -131,7 +131,7 @@ class McpToolSpecificationsBootstrapWrapperTest {
       wrapper.postProcessAfterInitialization(List.of(original), "toolSpecs");
 
     var exchange = mock(McpSyncServerExchange.class);
-    var result = wrapped.get(0).callHandler().apply(exchange, emptyRequest("alpha"));
+    var result = wrapped.getFirst().callHandler().apply(exchange, emptyRequest("alpha"));
 
     assertThat(marker.get()).isEqualTo(42);
     assertThat(result.content()).hasSize(1);
@@ -149,7 +149,7 @@ class McpToolSpecificationsBootstrapWrapperTest {
     @SuppressWarnings("unchecked")
     var wrapped = (List<SyncToolSpecification>)
       wrapper.postProcessAfterInitialization(List.of(original), "toolSpecs");
-    wrapped.get(0).callHandler().apply(mock(McpSyncServerExchange.class), emptyRequest("alpha"));
+    wrapped.getFirst().callHandler().apply(mock(McpSyncServerExchange.class), emptyRequest("alpha"));
 
     assertThat(marker.get()).isEqualTo(1);
   }
@@ -164,7 +164,7 @@ class McpToolSpecificationsBootstrapWrapperTest {
     @SuppressWarnings("unchecked")
     var wrapped = (List<SyncToolSpecification>)
       wrapper.postProcessAfterInitialization(List.of(original), "toolSpecs");
-    var result = wrapped.get(0).callHandler().apply(mock(McpSyncServerExchange.class), emptyRequest("hover"));
+    var result = wrapped.getFirst().callHandler().apply(mock(McpSyncServerExchange.class), emptyRequest("hover"));
 
     assertThat(result.isError()).isTrue();
     assertThat(result.content()).singleElement()
@@ -193,7 +193,7 @@ class McpToolSpecificationsBootstrapWrapperTest {
     var wrapped = (List<Object>) wrapper.postProcessAfterInitialization(source, "toolSpecs");
 
     assertThat(wrapped).hasSize(2);
-    assertThat(wrapped.get(0)).isSameAs(stranger);
+    assertThat(wrapped.getFirst()).isSameAs(stranger);
     assertThat(wrapped.get(1)).isInstanceOfSatisfying(SyncToolSpecification.class, w -> {
       assertThat(w.tool().name()).isEqualTo("alpha");
       assertThat(w.callHandler()).isNotSameAs(spec.callHandler());

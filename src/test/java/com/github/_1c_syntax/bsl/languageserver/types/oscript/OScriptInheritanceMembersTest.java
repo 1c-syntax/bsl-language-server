@@ -101,7 +101,7 @@ class OScriptInheritanceMembersTest extends AbstractServerContextAwareTest {
     // Дедупликация по имени: метод представлен один раз...
     assertThat(baseMethod).hasSize(1);
     // ...и это собственное переопределение потомка, а не унаследованная версия.
-    assertThat(baseMethod.get(0).description()).contains("Переопределение");
+    assertThat(baseMethod.getFirst().description()).contains("Переопределение");
   }
 
   @Test

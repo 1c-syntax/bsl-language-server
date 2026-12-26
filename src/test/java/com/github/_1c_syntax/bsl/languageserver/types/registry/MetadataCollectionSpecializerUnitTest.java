@@ -30,8 +30,10 @@ import com.github._1c_syntax.bsl.context.api.ContextType;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
+import com.github._1c_syntax.bsl.languageserver.types.model.AccessMode;
 import com.github._1c_syntax.bsl.languageserver.types.model.BilingualString;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
+import com.github._1c_syntax.bsl.languageserver.types.model.PlatformMetadata;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeKind;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
@@ -44,6 +46,7 @@ import com.github._1c_syntax.bsl.mdclasses.Configuration;
 import com.github._1c_syntax.bsl.mdclasses.Solution;
 import com.github._1c_syntax.bsl.mdo.Document;
 import com.github._1c_syntax.bsl.mdo.MD;
+import com.github._1c_syntax.bsl.support.CompatibilityMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,6 +56,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -355,14 +359,19 @@ class MetadataCollectionSpecializerUnitTest {
   }
 
   @Test
-  void specialize_sameNamedChildrenOfUnknownOwner_mergeTheirCollections() {
+  void specialize_sameNamedChildrenOfUnknownOwner_mergeTheirCollectionsAndIndexRestrictions() {
     // given: табличная часть «Товары» есть у двух документов, и колонки у них разные.
-    var registry = new TypeRegistry(List.of(), mock(MemberMetadataIndex.class), mock(DefinedTypesIndex.class));
+    var memberIndex = new MemberMetadataIndex();
+    var registry = new TypeRegistry(List.of(), memberIndex, mock(DefinedTypesIndex.class));
     var documentTypeRef = registry.registerConfigurationType("ОбъектМетаданных: Документ");
     registry.registerConfigurationType("ОбъектМетаданных: ТабличнаяЧасть");
     var baseCollectionRef = registry.registerConfigurationType("КоллекцияОбъектовМетаданных");
+    var restrictions = new PlatformMetadata("8.3.20", "", List.of(), Set.of(), AccessMode.READ,
+      BilingualString.EMPTY, BilingualString.EMPTY, List.of(), List.of());
     var slot = MemberDescriptor.genericProperty("<Имя объекта>", documentTypeRef, "")
-      .withBilingualName(BilingualString.of("<Имя объекта>", "<Object name>"));
+      .withBilingualName(BilingualString.of("<Имя объекта>", "<Object name>"))
+      .withMetadata(restrictions);
+    memberIndex.index(baseCollectionRef, slot);
     registry.registerMemberSource(baseCollectionRef, () -> List.of(slot), FileType.BSL);
     registry.registerMemberSource(documentTypeRef,
       () -> List.of(MemberDescriptor.property("ТабличныеЧасти", baseCollectionRef, "")), FileType.BSL);
@@ -390,8 +399,19 @@ class MetadataCollectionSpecializerUnitTest {
     // поэтому колонки есть у каждой. Выбрать одну значило бы отдать первую встреченную, а
     // порядок обхода метаданных меняется от запуска к запуску.
     var columnsRef = registry.intern(TypeKind.PLATFORM, "КоллекцияОбъектовМетаданных.Реквизиты.Товары");
-    assertThat(registry.getMembers(columnsRef, FileType.BSL)).extracting(MemberDescriptor::name)
-      .contains("Номенклатура", "Склад");
+    var target = new CompatibilityMode("8.3.19");
+    var unavailableBeforeLookup = registry.mayBeUnavailableMemberName("Номенклатура", target);
+    var readOnlyBeforeLookup = memberIndex.isReadOnlyName("Номенклатура");
+    var members = registry.getMembers(columnsRef, FileType.BSL);
+    assertThat(members).extracting(MemberDescriptor::name).contains("Номенклатура", "Склад");
+    assertThat(members).filteredOn(member -> member.name().equals("Номенклатура")).singleElement()
+      .satisfies(member -> {
+        assertThat(member.metadata().accessMode()).isEqualTo(AccessMode.READ);
+        assertThat(member.metadata().sinceVersion()).isEqualTo("8.3.20");
+      });
+    assertThat(registry.mayBeUnavailableMemberName("Номенклатура", target)).isTrue();
+    assertThat(unavailableBeforeLookup).isTrue();
+    assertThat(readOnlyBeforeLookup).isTrue();
   }
 
   @Test

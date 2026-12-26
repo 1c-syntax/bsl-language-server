@@ -95,9 +95,14 @@ class CompletionDeprecatedMemberTest extends AbstractServerContextAwareTest {
   void deprecatedLocalMethodIsMarkedInCompletion() {
     // given — #4006-follow-up: устаревший пользовательский метод (помечен
     // doc-комментарием) тоже должен получать тег deprecated в автокомплите
-    var content = "// Устарела. Используйте Актуальную.\n"
-      + "Процедура Старая() Экспорт\nКонецПроцедуры\n\n"
-      + "Процедура Актуальная() Экспорт\n\tСтар\nКонецПроцедуры";
+    var content = """
+      // Устарела. Используйте Актуальную.
+      Процедура Старая() Экспорт
+      КонецПроцедуры
+      
+      Процедура Актуальная() Экспорт
+      \tСтар
+      КонецПроцедуры""";
 
     // when
     var items = itemsAt(content, content.indexOf("\tСтар") + 5);

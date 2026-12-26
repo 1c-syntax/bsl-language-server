@@ -116,11 +116,12 @@ class UseRelativePathLibraryTest extends AbstractServerContextAwareTest {
     // есть незавершённое обращение к члену `Клас.Контейнер.` (parse error).
     initWorkspace();
 
-    var content = ""
-      + "#Использовать \"lib\"\n"
-      + "\n"
-      + "Клас = Новый МойКласс();\n"
-      + "Клас.Контейнер.\n";
+    var content = """
+      #Использовать "lib"
+      
+      Клас = Новый МойКласс();
+      Клас.Контейнер.
+      """;
     var dc = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content, context);
 
     var params = new HoverParams();
@@ -144,10 +145,11 @@ class UseRelativePathLibraryTest extends AbstractServerContextAwareTest {
 
     var fileUri = Path.of("src/test/resources/oscript-libraries/use-relative-path-test/test.os")
       .toAbsolutePath().toUri();
-    var content = ""
-      + "#Использовать \"lib\"\n"
-      + "\n"
-      + "Клас = Новый МойКласс();\n";
+    var content = """
+      #Использовать "lib"
+      
+      Клас = Новый МойКласс();
+      """;
     var dc = TestUtils.getDocumentContext(fileUri, content, context);
 
     var params = new HoverParams();

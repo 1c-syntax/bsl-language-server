@@ -215,6 +215,33 @@ class SignatureSelectionTest {
   }
 
   @Test
+  void pickIndexByTypesMatchesReferenceTypesAgainstAnyRef() {
+    // given
+    var sigs = List.of(
+      signature(List.of(param("a", false, TypeSet.of(STRING)))),
+      signature(List.of(param("a", false, TypeSet.of(TypeRef.ANY_REF))))
+    );
+    var catalogRef = new TypeRef(TypeKind.CONFIGURATION, "СправочникСсылка.Контрагенты");
+    var genericDocumentRef = new TypeRef(TypeKind.PLATFORM, "ДокументСсылка.<Имя документа>");
+    var englishCatalogRef = new TypeRef(TypeKind.CONFIGURATION, "CatalogRef.Items");
+    var enumRef = new TypeRef(TypeKind.CONFIGURATION, "ПеречислениеСсылка.Статусы");
+    var taskRef = new TypeRef(TypeKind.CONFIGURATION, "ЗадачаСсылка.Задача1");
+    var wsRef = new TypeRef(TypeKind.CONFIGURATION, "WSСсылка.Сервис");
+    var userCatalogRef = new TypeRef(TypeKind.USER, "CatalogRef");
+
+    // when / then
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(catalogRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(genericDocumentRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(englishCatalogRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(enumRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(taskRef)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(TypeRef.ANY_REF)))).isEqualTo(1);
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(STRING)))).isZero();
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(wsRef)))).isZero();
+    assertThat(SignatureSelection.pickIndexByTypes(sigs, List.of(TypeSet.of(userCatalogRef)))).isZero();
+  }
+
+  @Test
   void pickIndexByActiveParameterEmptySignaturesReturnsZero() {
     // when / then
     assertThat(SignatureSelection.pickIndexByActiveParameter(List.of(), 0)).isZero();

@@ -51,8 +51,8 @@ class MemberDescriptorEventTest {
     // У события нет returnType — handler без возврата.
     assertThat(event.returnTypes()).isEqualTo(TypeSet.EMPTY);
     assertThat(event.signatures()).hasSize(1);
-    assertThat(event.signatures().get(0).parameters()).hasSize(1);
-    assertThat(event.signatures().get(0).parameters().get(0).name()).isEqualTo("Отказ");
+    assertThat(event.signatures().getFirst().parameters()).hasSize(1);
+    assertThat(event.signatures().getFirst().parameters().getFirst().name()).isEqualTo("Отказ");
     // Не generic, не async — событие специальный kind, отдельные флаги default'ные.
     assertThat(event.generic()).isFalse();
     assertThat(event.async()).isFalse();

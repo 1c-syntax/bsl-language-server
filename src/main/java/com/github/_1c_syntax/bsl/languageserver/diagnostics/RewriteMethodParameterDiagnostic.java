@@ -126,11 +126,11 @@ public class RewriteMethodParameterDiagnostic extends AbstractDiagnostic {
   }
 
   private Optional<Reference> isOverwrited(List<Reference> references) {
-    if (references.isEmpty() || references.get(0).occurrenceType() != OccurrenceType.DEFINITION) {
+    if (references.isEmpty() || references.getFirst().occurrenceType() != OccurrenceType.DEFINITION) {
       return Optional.empty();
     }
 
-    final var firstDefIntoAssign = references.get(0);
+    final var firstDefIntoAssign = references.getFirst();
     if (references.size() > 1) {
       var refContextInsideDefAssign = getRefContextInsideDefAssign(firstDefIntoAssign, references.get(1));
       if (refContextInsideDefAssign.isPresent()) {

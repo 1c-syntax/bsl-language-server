@@ -113,7 +113,7 @@ class DefinitionProviderTest extends AbstractServerContextAwareTest {
     assertThat(definitions.isRight()).isTrue();
     assertThat(definitions.getRight()).hasSize(1);
 
-    var definition = definitions.getRight().get(0);
+    var definition = definitions.getRight().getFirst();
 
     assertThat(definition.getTargetUri()).isEqualTo(documentContext.getUri().toString());
     assertThat(definition.getTargetSelectionRange()).isEqualTo(methodSymbol.getSelectionRange());
@@ -137,7 +137,7 @@ class DefinitionProviderTest extends AbstractServerContextAwareTest {
     assertThat(definitions.isRight()).isTrue();
     assertThat(definitions.getRight()).hasSize(1);
 
-    var definition = definitions.getRight().get(0);
+    var definition = definitions.getRight().getFirst();
 
     assertThat(definition.getTargetUri()).isEqualTo(managerModule.getUri().toString());
     assertThat(definition.getTargetSelectionRange()).isEqualTo(methodSymbol.getSelectionRange());
@@ -164,7 +164,7 @@ class DefinitionProviderTest extends AbstractServerContextAwareTest {
     assertThat(definitions.isRight()).isTrue();
     assertThat(definitions.getRight()).hasSize(1);
 
-    var definition = definitions.getRight().get(0);
+    var definition = definitions.getRight().getFirst();
 
     assertThat(definition.getTargetUri()).isEqualTo(commonModule.getUri().toString());
     assertThat(definition.getTargetSelectionRange()).isEqualTo(moduleSymbol.getSelectionRange());
@@ -190,7 +190,7 @@ class DefinitionProviderTest extends AbstractServerContextAwareTest {
     assertThat(definitions.isRight()).isTrue();
     assertThat(definitions.getRight()).hasSize(1);
 
-    var locationLink = definitions.getRight().get(0);
+    var locationLink = definitions.getRight().getFirst();
     assertThat(locationLink).isInstanceOf(LocationLink.class);
     assertThat(locationLink.getTargetUri()).isEqualTo(documentContext.getUri().toString());
     assertThat(locationLink.getTargetSelectionRange()).isEqualTo(methodSymbol.getSelectionRange());
@@ -214,7 +214,7 @@ class DefinitionProviderTest extends AbstractServerContextAwareTest {
     // then - результат понижается до Location[] с targetUri и targetSelectionRange
     assertThat(definitions.isLeft()).isTrue();
     assertThat(definitions.getLeft()).hasSize(1);
-    assertThat(definitions.getLeft().get(0))
+    assertThat(definitions.getLeft().getFirst())
       .isEqualTo(new Location(documentContext.getUri().toString(), methodSymbol.getSelectionRange()));
   }
 }

@@ -125,7 +125,7 @@ class CompletionProviderOScriptClassSelfTest extends AbstractServerContextAwareT
     assertThat(help.getSignatures())
       .as("параметр-хинты для голого self-вызова ВызватьСобытие должны резолвиться")
       .isNotEmpty();
-    assertThat(help.getSignatures().get(0).getLabel()).contains("ВызватьСобытие");
+    assertThat(help.getSignatures().getFirst().getLabel()).contains("ВызватьСобытие");
   }
 
   @Test

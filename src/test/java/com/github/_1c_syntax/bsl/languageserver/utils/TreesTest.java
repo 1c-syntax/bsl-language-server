@@ -97,7 +97,7 @@ class TreesTest {
 
     // then
     assertThat(tokens).hasSize(8);
-    assertThat(tokens.get(0).getType()).isEqualTo(BSLLexer.IF_KEYWORD);
+    assertThat(tokens.getFirst().getType()).isEqualTo(BSLLexer.IF_KEYWORD);
     assertThat(tokens.get(1).getType()).isEqualTo(BSLLexer.TRUE);
     assertThat(tokens.get(2).getType()).isEqualTo(BSLLexer.THEN_KEYWORD);
   }

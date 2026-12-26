@@ -43,7 +43,7 @@ class IfElseDuplicatedCodeBlockDiagnosticTest extends AbstractDiagnosticTest<IfE
     assertThat(diagnostics).hasSize(5);
 
     checkDiagnosticContent(
-      diagnostics.get(0),
+      diagnostics.getFirst(),
       Ranges.create(9, 1, 10, 9),
       Ranges.create(12, 1, 13, 9)
     );

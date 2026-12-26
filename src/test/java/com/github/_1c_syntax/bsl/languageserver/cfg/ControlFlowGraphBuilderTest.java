@@ -107,10 +107,10 @@ class ControlFlowGraphBuilderTest {
 
     var vertices = traverseToOrderedList(graph);
     assertThat(vertices).hasSize(2);
-    assertThat(vertices.get(0)).isInstanceOf(BasicBlockVertex.class);
+    assertThat(vertices.getFirst()).isInstanceOf(BasicBlockVertex.class);
     assertThat(vertices.get(1)).isInstanceOf(ExitVertex.class);
 
-    var outgoing = graph.outgoingEdgesOf(vertices.get(0));
+    var outgoing = graph.outgoingEdgesOf(vertices.getFirst());
     assertThat(outgoing).hasSize(1);
     var exitVertex = graph.getEdgeTarget((CfgEdge) (outgoing.toArray()[0]));
     assertThat(exitVertex).isEqualTo(vertices.get(1));

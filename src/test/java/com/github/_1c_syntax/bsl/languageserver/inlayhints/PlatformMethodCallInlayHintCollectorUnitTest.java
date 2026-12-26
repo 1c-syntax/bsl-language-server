@@ -29,6 +29,7 @@ import com.github._1c_syntax.bsl.languageserver.types.TypeService;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.ParameterDescriptor;
 import com.github._1c_syntax.bsl.languageserver.types.model.SignatureDescriptor;
+import com.github._1c_syntax.bsl.languageserver.types.model.TypeRef;
 import com.github._1c_syntax.bsl.languageserver.types.model.TypeSet;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.languageserver.configuration.Resources;
@@ -74,7 +75,9 @@ class PlatformMethodCallInlayHintCollectorUnitTest {
 
   @BeforeEach
   void setUp() {
-    var renderer = new PlatformMethodCallHintRenderer(configuration, resources);
+    when(typeService.displayName(any(TypeRef.class), any(Language.class)))
+      .thenAnswer(inv -> ((TypeRef) inv.getArgument(0)).qualifiedName());
+    var renderer = new PlatformMethodCallHintRenderer(configuration, resources, typeService);
     supplier = new PlatformMethodCallInlayHintCollector(typeService, renderer);
   }
 

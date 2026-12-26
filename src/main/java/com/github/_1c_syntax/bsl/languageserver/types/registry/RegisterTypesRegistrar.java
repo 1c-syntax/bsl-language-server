@@ -144,7 +144,7 @@ public class RegisterTypesRegistrar {
     if (parameters.size() != 1) {
       return;
     }
-    var typeBindings = Map.of(parameters.get(0), regName);
+    var typeBindings = Map.of(parameters.getFirst(), regName);
     var specializedName = TypeRef.specialize(generic, typeBindings).qualifiedName();
     var specialized = typeRegistry.resolve(specializedName).orElse(null);
     if (specialized == null) {
@@ -276,7 +276,7 @@ public class RegisterTypesRegistrar {
     if (parameters.size() != 1) {
       return;
     }
-    var bindings = Map.of(parameters.get(0), mdName);
+    var bindings = Map.of(parameters.getFirst(), mdName);
     var specialized = typeRegistry.resolve(TypeRef.specialize(generic, bindings).qualifiedName())
       .orElse(null);
     if (specialized == null || specialized.equals(generic)) {
@@ -326,7 +326,7 @@ public class RegisterTypesRegistrar {
 
   /** Специализация generic'а по имени MD-объекта; {@code null} — не зарегистрирована. */
   private @Nullable TypeRef specializedByName(TypeRef generic, String mdName) {
-    var bindings = Map.of(typeRegistry.getTypeParameters(generic).get(0), mdName);
+    var bindings = Map.of(typeRegistry.getTypeParameters(generic).getFirst(), mdName);
     return typeRegistry.resolve(TypeRef.specialize(generic, bindings).qualifiedName()).orElse(null);
   }
 }

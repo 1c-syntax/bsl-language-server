@@ -604,7 +604,7 @@ public class GuardConditionNarrowing extends AbstractDocumentLifecycleClearableI
     if (!name.equals(nameRu) && !name.equals(nameEn)) {
       return null;
     }
-    return call.arguments().get(0);
+    return call.arguments().getFirst();
   }
 
   /** Переменная, на которую ссылается узел-идентификатор; резолв по индексу, не по имени. */

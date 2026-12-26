@@ -195,7 +195,7 @@ class QuerySelectionFieldSource implements QueryTableFieldSource {
                                        QuerySources sources) {
     if (column.mdoName == null) {
       var tables = sources.allTables();
-      return tables.size() == 1 ? new ColumnSource(tables.get(0), 0) : ColumnSource.NONE;
+      return tables.size() == 1 ? new ColumnSource(tables.getFirst(), 0) : ColumnSource.NONE;
     }
     var name = new StringBuilder(column.mdoName.getText());
     var byAlias = sources.tableOf(name.toString());

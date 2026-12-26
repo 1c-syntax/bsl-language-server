@@ -105,10 +105,12 @@ class SignatureHelpProviderTest {
   @Test
   void testGlobalMethodCallOfLocalMethod() {
     var content =
-      "Процедура МояПроцедура(А, Б = 5, В) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "МояПроцедура(1, 2, 3);\n";
+      """
+      Процедура МояПроцедура(А, Б = 5, В) Экспорт
+      КонецПроцедуры
+      
+      МояПроцедура(1, 2, 3);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
 
     var params = new SignatureHelpParams();
@@ -120,7 +122,7 @@ class SignatureHelpProviderTest {
 
     assertThat(help).isNotNull();
     assertThat(help.getSignatures()).hasSize(1);
-    var sig = help.getSignatures().get(0);
+    var sig = help.getSignatures().getFirst();
     assertThat(sig.getParameters()).hasSize(3);
     assertThat(sig.getLabel()).contains("МояПроцедура(");
     // Необязательный параметр «Б = 5» (без аннотации типа) помечается «?» после имени: Б?
@@ -132,8 +134,10 @@ class SignatureHelpProviderTest {
   void testAccessMethodCallSignatureViaVariable() {
     // Массив = Новый Массив; Массив.Добавить(1);  — на позиции после '(' должна быть сигнатура Добавить
     var content =
-      "Массив = Новый Массив;\n"
-        + "Массив.Добавить(1);\n";
+      """
+      Массив = Новый Массив;
+      Массив.Добавить(1);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
 
     var params = new SignatureHelpParams();
@@ -147,7 +151,7 @@ class SignatureHelpProviderTest {
 
     assertThat(help).isNotNull();
     assertThat(help.getSignatures()).isNotEmpty();
-    assertThat(help.getSignatures().get(0).getLabel()).startsWith("Добавить(");
+    assertThat(help.getSignatures().getFirst().getLabel()).startsWith("Добавить(");
   }
 
   @Test
@@ -165,7 +169,7 @@ class SignatureHelpProviderTest {
     var help = signatureHelpProvider.getSignatureHelp(documentContext, params);
 
     assertThat(help.getSignatures()).isNotEmpty();
-    assertThat(help.getSignatures().get(0).getLabel())
+    assertThat(help.getSignatures().getFirst().getLabel())
       .contains("КоличествоЭлементов1", "КоличествоЭлементов2", "КоличествоЭлементов3")
       .doesNotContain("КоличествоЭлементов,");
   }
@@ -222,7 +226,7 @@ class SignatureHelpProviderTest {
     try {
       var help = signatureHelpProvider.getSignatureHelp(documentContext, params);
       assertThat(help.getSignatures()).isNotEmpty();
-      var label = help.getSignatures().get(0).getLabel();
+      var label = help.getSignatures().getFirst().getLabel();
       assertThat(label)
         .as("имя метода и параметр signature help — на языке конфига (EN)")
         .startsWith("Add(")
@@ -248,7 +252,7 @@ class SignatureHelpProviderTest {
 
     assertThat(help).isNotNull();
     assertThat(help.getSignatures()).hasSize(1);
-    var sig = help.getSignatures().get(0);
+    var sig = help.getSignatures().getFirst();
     assertThat(sig.getLabel()).startsWith("Сообщить(");
     assertThat(sig.getParameters()).hasSizeGreaterThanOrEqualTo(1);
   }
@@ -258,8 +262,10 @@ class SignatureHelpProviderTest {
     // ЧтениеДанных.Разделить имеет 2 варианта: [separator] и [separator, encoding].
     // Курсор на 2-м параметре (после первой запятой) — должна стать активной 2-я сигнатура.
     var content =
-      "ЧД = Новый ЧтениеДанных(\"path\");\n"
-        + "ЧД.Разделить(\"|\", \"UTF-8\");\n";
+      """
+      ЧД = Новый ЧтениеДанных("path");
+      ЧД.Разделить("|", "UTF-8");
+      """;
     var documentContext = TestUtils.getDocumentContext(TestUtils.FAKE_OSCRIPT_DOCUMENT_URI, content);
 
     var params = new SignatureHelpParams();
@@ -282,13 +288,15 @@ class SignatureHelpProviderTest {
   void signatureHelpFindsInnermostNestedCall() {
     // given — вложенные вызовы, курсор внутри внутреннего.
     var content =
-      "Процедура М(А) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "Процедура Внутр(Б, В) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "М(Внутр(1, 2));\n";
+      """
+      Процедура М(А) Экспорт
+      КонецПроцедуры
+      
+      Процедура Внутр(Б, В) Экспорт
+      КонецПроцедуры
+      
+      М(Внутр(1, 2));
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -302,7 +310,7 @@ class SignatureHelpProviderTest {
 
     // then — supplier выбирает внутренний (innermost) doCall = Внутр(...).
     assertThat(help.getSignatures()).hasSize(1);
-    assertThat(help.getSignatures().get(0).getLabel()).startsWith("Внутр(");
+    assertThat(help.getSignatures().getFirst().getLabel()).startsWith("Внутр(");
     assertThat(help.getActiveParameter()).isEqualTo(1);
   }
 
@@ -310,10 +318,12 @@ class SignatureHelpProviderTest {
   void signatureHelpWithBlankInRangeReturnsCorrectActiveParameter() {
     // given
     var content =
-      "Процедура М(А, Б, В) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "М(, , );\n";
+      """
+      Процедура М(А, Б, В) Экспорт
+      КонецПроцедуры
+      
+      М(, , );
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -364,10 +374,12 @@ class SignatureHelpProviderTest {
   void emptyCallReturnsSignatureWithZeroActiveParameter() {
     // given
     var content =
-      "Процедура М(А) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "М();\n";
+      """
+      Процедура М(А) Экспорт
+      КонецПроцедуры
+      
+      М();
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -385,8 +397,10 @@ class SignatureHelpProviderTest {
   void accessCallOnUntypedVariableReturnsNoSignature() {
     // given — переменная без типа, точный метод не определить
     var content =
-      "Перем X;\n"
-        + "X.СомнительныйМетод(1);\n";
+      """
+      Перем X;
+      X.СомнительныйМетод(1);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -403,10 +417,12 @@ class SignatureHelpProviderTest {
   void signatureHelpFallbackToActiveParameterWhenTypesNoMatch() {
     // given — локальный метод с двумя параметрами + аргументы без типов.
     var content =
-      "Процедура М(А, Б, В) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "М(, , );\n";
+      """
+      Процедура М(А, Б, В) Экспорт
+      КонецПроцедуры
+      
+      М(, , );
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -459,10 +475,12 @@ class SignatureHelpProviderTest {
   void signatureHelpForMethodWithOptionalParameter() {
     // given — М(А, Б = "default") — supplier строит сигнатуру с optional Б.
     var content =
-      "Процедура М(А, Б = \"default\") Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "М(1, \"X\");\n";
+      """
+      Процедура М(А, Б = "default") Экспорт
+      КонецПроцедуры
+      
+      М(1, "X");
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -473,7 +491,34 @@ class SignatureHelpProviderTest {
 
     // then — label содержит Б (optional не убран из label).
     assertThat(help.getSignatures()).isNotEmpty();
-    assertThat(help.getSignatures().get(0).getLabel()).contains("Б");
+    assertThat(help.getSignatures().getFirst().getLabel()).contains("Б");
+  }
+
+  @Test
+  void localMethodWithTypedOptionalUnionParameterPlacesQuestionMarkAfterName() {
+    initSignatureHelpCapabilities(true, false);
+    var content =
+      """
+      // Параметры:
+      //  Парам - Неопределено, Строка
+      Процедура МояПроцедура(Парам = Неопределено) Экспорт
+      КонецПроцедуры
+
+      МояПроцедура("x");
+      """;
+    var documentContext = TestUtils.getDocumentContext(content);
+    var params = new SignatureHelpParams();
+    params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
+    params.setPosition(new Position(5, "МояПроцедура(".length()));
+
+    var help = signatureHelpProvider.getSignatureHelp(documentContext, params);
+
+    assertThat(help.getSignatures()).hasSize(1);
+    var sig = help.getSignatures().getFirst();
+    assertThat(sig.getLabel()).isEqualTo("МояПроцедура(Парам?: Неопределено, Строка)");
+    var offsets = sig.getParameters().getFirst().getLabel().getRight();
+    assertThat(sig.getLabel().substring(offsets.getFirst(), offsets.getSecond()))
+      .isEqualTo("Парам?: Неопределено, Строка");
   }
 
   @Test
@@ -530,10 +575,12 @@ class SignatureHelpProviderTest {
   void localMethodCallFindsSignatureCaseInsensitive() {
     // given — вызов локального метода в другом регистре
     var content =
-      "Процедура МояПроцедура(А) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "мОяПрОцЕдУрА(1);\n";
+      """
+      Процедура МояПроцедура(А) Экспорт
+      КонецПроцедуры
+      
+      мОяПрОцЕдУрА(1);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -544,7 +591,7 @@ class SignatureHelpProviderTest {
 
     // then
     assertThat(help.getSignatures()).hasSize(1);
-    assertThat(help.getSignatures().get(0).getLabel()).startsWith("МояПроцедура(");
+    assertThat(help.getSignatures().getFirst().getLabel()).startsWith("МояПроцедура(");
   }
 
   @Test
@@ -552,20 +599,22 @@ class SignatureHelpProviderTest {
     // Объявленные типы параметров и возвращаемого значения из JsDoc должны
     // попадать в label сигнатуры локального метода.
     var content =
-      "// Описание.\n"
-        + "//\n"
-        + "// Параметры:\n"
-        + "//  Док - ДокументСсылка.Заказ - первичный документ\n"
-        + "//  Имя - Строка\n"
-        + "//\n"
-        + "// Возвращаемое значение:\n"
-        + "//  Массив\n"
-        + "//\n"
-        + "Функция МояФункция(Док, Имя) Экспорт\n"
-        + "  Возврат Новый Массив;\n"
-        + "КонецФункции\n"
-        + "\n"
-        + "Рез = МояФункция(А, Б);\n";
+      """
+      // Описание.
+      //
+      // Параметры:
+      //  Док - ДокументСсылка.Заказ - первичный документ
+      //  Имя - Строка
+      //
+      // Возвращаемое значение:
+      //  Массив
+      //
+      Функция МояФункция(Док, Имя) Экспорт
+        Возврат Новый Массив;
+      КонецФункции
+      
+      Рез = МояФункция(А, Б);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
 
     var params = new SignatureHelpParams();
@@ -588,7 +637,7 @@ class SignatureHelpProviderTest {
 
     assertThat(help).isNotNull();
     assertThat(help.getSignatures()).hasSize(1);
-    var sig = help.getSignatures().get(0);
+    var sig = help.getSignatures().getFirst();
     assertThat(sig.getLabel())
       .startsWith("МояФункция(")
       .contains("Док: ДокументСсылка.Заказ")
@@ -596,7 +645,7 @@ class SignatureHelpProviderTest {
       .endsWith("): Массив");
     assertThat(sig.getParameters()).hasSize(2);
     // описание первого параметра доходит как трейлинг-описание типа из JsDoc
-    var paramDoc = sig.getParameters().get(0).getDocumentation();
+    var paramDoc = sig.getParameters().getFirst().getDocumentation();
     assertThat(paramDoc).isNotNull();
     assertThat(paramDoc.getLeft()).contains("первичный документ");
   }
@@ -916,10 +965,12 @@ class SignatureHelpProviderTest {
     // given — клиент заявил labelOffsetSupport.
     initSignatureHelpCapabilities(true, false);
     var content =
-      "Процедура МояПроцедура(А, Б) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "МояПроцедура(1, 2);\n";
+      """
+      Процедура МояПроцедура(А, Б) Экспорт
+      КонецПроцедуры
+      
+      МояПроцедура(1, 2);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -931,8 +982,8 @@ class SignatureHelpProviderTest {
     // then — ParameterInformation.label задан офсетами [start, end), которые
     // указывают на подстроку параметра внутри label сигнатуры.
     assertThat(help.getSignatures()).hasSize(1);
-    var sig = help.getSignatures().get(0);
-    var paramLabel = sig.getParameters().get(0).getLabel();
+    var sig = help.getSignatures().getFirst();
+    var paramLabel = sig.getParameters().getFirst().getLabel();
     assertThat(paramLabel.isRight()).isTrue();
     var offsets = paramLabel.getRight();
     assertThat(sig.getLabel().substring(offsets.getFirst(), offsets.getSecond())).isEqualTo("А");
@@ -943,10 +994,12 @@ class SignatureHelpProviderTest {
     // given — клиент НЕ заявил labelOffsetSupport.
     initSignatureHelpCapabilities(false, false);
     var content =
-      "Процедура МояПроцедура(А, Б) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "МояПроцедура(1, 2);\n";
+      """
+      Процедура МояПроцедура(А, Б) Экспорт
+      КонецПроцедуры
+      
+      МояПроцедура(1, 2);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -957,8 +1010,8 @@ class SignatureHelpProviderTest {
 
     // then — ParameterInformation.label задан строкой-подстрокой параметра.
     assertThat(help.getSignatures()).hasSize(1);
-    var sig = help.getSignatures().get(0);
-    var paramLabel = sig.getParameters().get(0).getLabel();
+    var sig = help.getSignatures().getFirst();
+    var paramLabel = sig.getParameters().getFirst().getLabel();
     assertThat(paramLabel.isLeft()).isTrue();
     assertThat(paramLabel.getLeft()).isEqualTo("А");
   }
@@ -968,11 +1021,13 @@ class SignatureHelpProviderTest {
     // given — клиент поддерживает markdown в documentation сигнатуры.
     initSignatureHelpCapabilities(true, true);
     var content =
-      "// Описание метода.\n"
-        + "Процедура МояПроцедура(А) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "МояПроцедура(1);\n";
+      """
+      // Описание метода.
+      Процедура МояПроцедура(А) Экспорт
+      КонецПроцедуры
+      
+      МояПроцедура(1);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -983,7 +1038,7 @@ class SignatureHelpProviderTest {
 
     // then — documentation сигнатуры — MarkupContent(MARKDOWN).
     assertThat(help.getSignatures()).hasSize(1);
-    var documentation = help.getSignatures().get(0).getDocumentation();
+    var documentation = help.getSignatures().getFirst().getDocumentation();
     assertThat(documentation).isNotNull();
     assertThat(documentation.isRight()).isTrue();
     assertThat(documentation.getRight().getKind()).isEqualTo(MarkupKind.MARKDOWN);
@@ -995,11 +1050,13 @@ class SignatureHelpProviderTest {
     // given — клиент не поддерживает markdown в documentation сигнатуры.
     initSignatureHelpCapabilities(true, false);
     var content =
-      "// Описание метода.\n"
-        + "Процедура МояПроцедура(А) Экспорт\n"
-        + "КонецПроцедуры\n"
-        + "\n"
-        + "МояПроцедура(1);\n";
+      """
+      // Описание метода.
+      Процедура МояПроцедура(А) Экспорт
+      КонецПроцедуры
+      
+      МояПроцедура(1);
+      """;
     var documentContext = TestUtils.getDocumentContext(content);
     var params = new SignatureHelpParams();
     params.setTextDocument(new TextDocumentIdentifier(documentContext.getUri().toString()));
@@ -1010,7 +1067,7 @@ class SignatureHelpProviderTest {
 
     // then — documentation сигнатуры — обычная строка (plaintext).
     assertThat(help.getSignatures()).hasSize(1);
-    var documentation = help.getSignatures().get(0).getDocumentation();
+    var documentation = help.getSignatures().getFirst().getDocumentation();
     assertThat(documentation).isNotNull();
     assertThat(documentation.isLeft()).isTrue();
     assertThat(documentation.getLeft()).contains("Описание метода");

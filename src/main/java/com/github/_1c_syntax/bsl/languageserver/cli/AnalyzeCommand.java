@@ -23,6 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.cli;
 
 import com.github._1c_syntax.bsl.languageserver.configuration.GlobalLanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
 import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
@@ -48,10 +49,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static picocli.CommandLine.Option;
 
@@ -250,23 +256,98 @@ public class AnalyzeCommand implements Callable<Integer> {
     ReportSession session,
     @Nullable ProgressBar progressBar
   ) throws ExecutionException, InterruptedException {
-    cliExecutor.submit(() ->
-      files.parallelStream()
-        .map((File file) -> {
-          if (progressBar != null) {
-            progressBar.step();
-          }
-          return getFileInfoFromFile(workspaceDir, file, metricCalculationRequired);
-        })
-        .forEach(session::accept)
-    ).get();
+    if (files.isEmpty()) {
+      return;
+    }
+
+    var ordered = orderFilesBySizeDescending(files);
+    var workerCount = Math.clamp(ForkJoinPool.getCommonPoolParallelism(), 1, ordered.size());
+    var cursor = new AtomicInteger();
+    var remaining = new AtomicInteger(workerCount);
+    var outcome = new CompletableFuture<Void>();
+    Runnable worker = () -> {
+      try {
+        drainOrderedFiles(ordered, workspaceDir, metricCalculationRequired, session, progressBar, cursor, outcome);
+      } catch (Throwable e) {
+        if (e instanceof InterruptedException) {
+          Thread.currentThread().interrupt();
+        }
+        outcome.completeExceptionally(e);
+      } finally {
+        if (remaining.decrementAndGet() == 0) {
+          outcome.complete(null);
+        }
+      }
+    };
+
+    var futures = new ArrayList<Future<?>>(workerCount);
+    try {
+      for (var i = 0; i < workerCount; i++) {
+        futures.add(cliExecutor.submit(worker));
+      }
+      outcome.get();
+    } catch (ExecutionException | InterruptedException | RuntimeException e) {
+      outcome.cancel(false);
+      futures.forEach(future -> future.cancel(true));
+      throw e;
+    }
+  }
+
+  private void drainOrderedFiles(
+    List<File> ordered,
+    Path workspaceDir,
+    boolean metricCalculationRequired,
+    ReportSession session,
+    @Nullable ProgressBar progressBar,
+    AtomicInteger cursor,
+    CompletableFuture<Void> outcome
+  ) {
+    for (var index = cursor.getAndIncrement(); index < ordered.size(); index = cursor.getAndIncrement()) {
+      if (Thread.currentThread().isInterrupted() || outcome.isDone()) {
+        break;
+      }
+      var fileInfo = getFileInfoFromFile(workspaceDir, ordered.get(index), metricCalculationRequired);
+      session.accept(fileInfo);
+      if (progressBar != null) {
+        progressBar.step();
+      }
+    }
+  }
+
+  private static List<File> orderFilesBySizeDescending(List<File> files) {
+    var sized = new ArrayList<SizedFile>(files.size());
+    for (var file : files) {
+      sized.add(new SizedFile(file, file.length(), file.getPath()));
+    }
+    sized.sort(Comparator.comparingLong(SizedFile::length).reversed().thenComparing(SizedFile::path));
+    var result = new ArrayList<File>(sized.size());
+    for (var entry : sized) {
+      result.add(entry.file());
+    }
+    return result;
+  }
+
+  private record SizedFile(File file, long length, String path) {
   }
 
   private FileInfo getFileInfoFromFile(Path srcDir, File file, boolean metricCalculationRequired) {
     var documentContext = serverContext.addDocument(Absolute.uri(file));
+    // Работа с документом — под его блокировкой на запись, как у остальных писателей: кто
+    // сам разбирает документ и освобождает его после работы, иначе отнял бы у анализа текст
+    // посреди расчёта.
+    var lock = serverContext.getDocumentLock(documentContext.getUri()).writeLock();
+    lock.lock();
+    try {
+      return analyzeDocument(srcDir, documentContext, metricCalculationRequired);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private FileInfo analyzeDocument(Path srcDir, DocumentContext documentContext, boolean metricCalculationRequired) {
     serverContext.rebuildDocument(documentContext);
 
-    var filePath = srcDir.relativize(Absolute.path(file));
+    var filePath = srcDir.relativize(Absolute.path(documentContext.getUri()));
     var diagnostics = documentContext.getDiagnostics();
     var metrics = metricCalculationRequired ? documentContext.getMetrics() : null;
     var mdoRef = documentContext.getMdoRef();

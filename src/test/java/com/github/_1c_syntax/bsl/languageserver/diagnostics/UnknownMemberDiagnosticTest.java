@@ -88,4 +88,42 @@ class UnknownMemberDiagnosticTest extends AbstractDiagnosticTest<UnknownMemberDi
     assertThat(messages)
       .containsExactly("У типа \"Массив, Структура\" нет метода или свойства \"НетТакогоЧлена\"");
   }
+
+  @Test
+  void anyRefReceiverDoesNotReportUnknownMember() {
+    var documentContext = TestUtils.getDocumentContext("""
+      // Параметры:
+      //  Ссылка - ЛюбаяСсылка
+      Процедура Тест(Ссылка)
+        МетаданныеОбъекта = Ссылка.Метаданные();
+        Значение = Ссылка.ПроизвольныйРеквизит;
+      КонецПроцедуры
+      """);
+
+    assertThat(getDiagnostics(documentContext)).isEmpty();
+  }
+
+  @Test
+  void anyRefInUnionDoesNotHideUnknownMemberOnConcreteAlternative() {
+    var documentContext = TestUtils.getDocumentContext("""
+      // Параметры:
+      //  Условие - Булево
+      //  Ссылка - ЛюбаяСсылка
+      Процедура Тест(Условие, Ссылка)
+        Если Условие Тогда
+          Значение = Новый Массив;
+        Иначе
+          Значение = Ссылка;
+        КонецЕсли;
+        Значение.НетТакогоЧлена();
+      КонецПроцедуры
+      """);
+
+    var messages = getDiagnostics(documentContext).stream()
+      .map(d -> DiagnosticMessage.getStringValue(d.getMessage()))
+      .toList();
+
+    assertThat(messages)
+      .containsExactly("У типа \"Массив\" нет метода или свойства \"НетТакогоЧлена\"");
+  }
 }

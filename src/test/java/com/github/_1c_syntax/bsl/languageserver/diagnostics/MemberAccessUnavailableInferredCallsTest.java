@@ -163,6 +163,41 @@ class MemberAccessUnavailableInferredCallsTest extends AbstractDiagnosticTest<Me
   }
 
   @Test
+  void anyRefReceiverIsSkipped() {
+    var document = document("""
+      // Параметры:
+      //  Ссылка - ЛюбаяСсылка
+      Процедура Вызов(Ссылка)
+        Ссылка.Цель();
+      КонецПроцедуры
+      """, ModuleType.ExternalConnectionModule);
+    assertThat(typeService.receiverTypesAt(document, new Position(3, 9)).refs()).containsExactly(TypeRef.ANY_REF);
+
+    assertThat(getDiagnostics(document)).isEmpty();
+  }
+
+  @Test
+  void anyRefAlternativeDoesNotHideUnavailableKnownModule() {
+    var document = document("""
+      // Параметры:
+      //  Условие - Булево
+      //  Ссылка - ЛюбаяСсылка
+      Процедура Вызов(Условие, Ссылка)
+        Если Условие Тогда
+          Модуль = ОбщегоНазначения.ОбщийМодуль("СерверныйМодуль");
+        Иначе
+          Модуль = Ссылка;
+        КонецЕсли;
+        Модуль.Цель();
+      КонецПроцедуры
+      """, ModuleType.ExternalConnectionModule);
+    assertThat(typeService.receiverTypesAt(document, new Position(9, 9)).refs())
+      .contains(TypeRef.ANY_REF).extracting(TypeRef::qualifiedName).contains("СерверныйМодуль");
+
+    assertThat(getDiagnostics(document)).hasSize(1);
+  }
+
+  @Test
   void missingDeclarationForOneAlternativeDoesNotHideUnavailableMethod() {
     var document = document("""
       &НаКлиенте

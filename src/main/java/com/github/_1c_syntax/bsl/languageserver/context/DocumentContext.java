@@ -157,6 +157,10 @@ public class DocumentContext implements Comparable<DocumentContext> {
   @Getter
   private boolean isComputedDataFrozen;
 
+  private volatile DocumentState state = DocumentState.WITHOUT_CONTENT;
+
+  private volatile boolean opened;
+
   private final ReentrantLock computeLock = new ReentrantLock();
   private final ReentrantLock diagnosticsLock = new ReentrantLock();
 
@@ -393,6 +397,22 @@ public class DocumentContext implements Comparable<DocumentContext> {
     isComputedDataFrozen = false;
   }
 
+  DocumentState getState() {
+    return state;
+  }
+
+  void setState(DocumentState state) {
+    this.state = state;
+  }
+
+  boolean isOpened() {
+    return opened;
+  }
+
+  void setOpened(boolean opened) {
+    this.opened = opened;
+  }
+
   protected void rebuild(String content, int version) {
     acquireLocks();
 
@@ -428,10 +448,11 @@ public class DocumentContext implements Comparable<DocumentContext> {
       }
       this.version = version;
       // Перечитывание того же текста — документ освобождали, а теперь он снова нужен проходу
-      // доразрешения или пакетному анализу — дерева не меняет, пока оно годно: строить его
-      // заново значило бы повторить заметную долю всего разбора ради того же результата.
-      if (contentChanged || !isSymbolTreeUpToDate()) {
-        symbolTree.set(computeSymbolTree());
+      // доразрешения или пакетному анализу — дерева не меняет: строить его заново значило бы
+      // повторить заметную долю всего разбора ради того же результата. Устаревшее дерево
+      // по прежнему тексту перестраивается отдельно (isSymbolTreeStale, rebuildSymbolTree).
+      if (contentChanged) {
+        replaceSymbolTree();
       }
 
       // Отпечаток запоминается последним, когда содержимое уже применено и дерево построено:
@@ -560,6 +581,50 @@ public class DocumentContext implements Comparable<DocumentContext> {
     } finally {
       releaseLocks();
     }
+  }
+
+  /**
+   * Построить дерево символов заново по уже разобранному тексту, не меняя самого текста.
+   * Вместе с деревом забываются диагностики и сложность, посчитанные по прежним символам.
+   * <p>
+   * Документ должен быть разобран: без текста строить дерево не по чему.
+   */
+  protected void rebuildSymbolTree() {
+    acquireLocks();
+
+    try {
+      replaceSymbolTree();
+    } finally {
+      releaseLocks();
+    }
+  }
+
+  /**
+   * Устарело ли построенное дерево символов: классификаторы отвечают о методах и голых
+   * присваиваниях документа иначе, чем при его построении, — их ответы держатся на членах
+   * чужих модулей, — и построение заново по тому же тексту дало бы другое дерево. Дерево,
+   * которое ещё не строилось, устаревшим не считается.
+   *
+   * @return {@code true}, если дерево построено и устарело.
+   */
+  @Locked("computeLock")
+  public boolean isSymbolTreeStale() {
+    return symbolTree.get().getBasis() != SymbolTree.Basis.NONE && !isSymbolTreeUpToDate();
+  }
+
+  /**
+   * Строит дерево символов заново и забывает посчитанное по символам прежнего: диагностики и
+   * сложность методов. Сложность хранится по символам, а вид символа входит в его равенство,
+   * поэтому у метода, ставшего обработчиком события, посчитанная сложность не нашлась бы.
+   * Замороженный документ, перечитанный с тем же текстом, иначе этого не сбрасывает.
+   * <p>
+   * Убедитесь, что локи установлены корректно перед вызовом метода.
+   */
+  private void replaceSymbolTree() {
+    symbolTree.set(computeSymbolTree());
+    clearDependantData();
+    cognitiveComplexityData.clear();
+    cyclomaticComplexityData.clear();
   }
 
   /**

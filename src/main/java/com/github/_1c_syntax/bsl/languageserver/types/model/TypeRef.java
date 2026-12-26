@@ -46,23 +46,40 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public record TypeRef(TypeKind kind, String qualifiedName) implements Comparable<TypeRef> {
 
+  private static final String ANY_NAME = "Any";
+  private static final String ANY_REF_NAME = "ЛюбаяСсылка";
+
   public static final TypeRef UNKNOWN = new TypeRef(TypeKind.UNKNOWN, "Unknown");
-  public static final TypeRef ANY = new TypeRef(TypeKind.ANY, "Any");
+  public static final TypeRef ANY = new TypeRef(TypeKind.ANY, ANY_NAME);
+  /** {@code ЛюбаяСсылка} — открытый ссылочный надтип объектов информационной базы. */
+  public static final TypeRef ANY_REF = new TypeRef(TypeKind.PRIMITIVE, ANY_REF_NAME);
   /** {@code Неопределено} — «значения нет»; в наборе типов встречается чаще прочих примитивов. */
   public static final TypeRef UNDEFINED = new TypeRef(TypeKind.PRIMITIVE, "Неопределено");
 
   /**
-   * Канонизация на самом нижнем уровне: универсальный тип-вершина решётки,
-   * приходящий из платформенных метаданных под именем {@code Произвольный}/
-   * {@code Arbitrary} (синтакс-помощник, JSON-пакеты, JsDoc-fallback), всегда
-   * сводится к {@link #ANY}. Благодаря этому весь движок распознаёт «any»
-   * сравнением с {@link #ANY}, без проверки имени где-либо выше.
+   * Канонизация встроенных открытых типов: не-пользовательские ссылки с именем
+   * {@code Произвольный}/{@code Arbitrary} сводятся к {@link #ANY}, а с именем
+   * {@code ЛюбаяСсылка}/{@code AnyRef} — к {@link #ANY_REF}. Пользовательские
+   * типы ({@link TypeKind#USER}) сохраняют исходный вид и имя.
    */
   public TypeRef {
-    if ("Произвольный".equalsIgnoreCase(qualifiedName) || "Arbitrary".equalsIgnoreCase(qualifiedName)) {
+    if (kind != TypeKind.USER && isAnyName(qualifiedName)) {
       kind = TypeKind.ANY;
-      qualifiedName = "Any";
+      qualifiedName = ANY_NAME;
+    } else if (kind != TypeKind.USER && isAnyRefName(qualifiedName)) {
+      kind = TypeKind.PRIMITIVE;
+      qualifiedName = ANY_REF_NAME;
+    } else {
+      // Обычный или пользовательский тип сохраняет переданные kind и qualifiedName.
     }
+  }
+
+  private static boolean isAnyName(String name) {
+    return "Произвольный".equalsIgnoreCase(name) || "Arbitrary".equalsIgnoreCase(name);
+  }
+
+  private static boolean isAnyRefName(String name) {
+    return ANY_REF_NAME.equalsIgnoreCase(name) || "AnyRef".equalsIgnoreCase(name);
   }
 
   /**
@@ -74,6 +91,16 @@ public record TypeRef(TypeKind kind, String qualifiedName) implements Comparable
    * (для платформы 1С — сотни). Не освобождается — пожизненно на JVM.
    */
   private static final Map<String, List<Placeholder>> PLACEHOLDER_CACHE = new ConcurrentHashMap<>();
+
+  /**
+   * Открытый тип без закрытого перечня собственных членов
+   * ({@link #UNKNOWN}, {@link #ANY}, {@link #ANY_REF}).
+   *
+   * @return {@code true}, если тип не задаёт исчерпывающего набора членов.
+   */
+  public boolean isOpenType() {
+    return equals(UNKNOWN) || equals(ANY) || equals(ANY_REF);
+  }
 
   /**
    * Каноническое (регистронезависимое) представление имени, используемое для

@@ -37,7 +37,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -77,11 +76,11 @@ class WorkspaceSymbolIndexWorkspaceRemovalTest {
     Files.writeString(folderA.resolve("ModuleA.bsl"), """
       Процедура СимволИзПапкиА() Экспорт
       КонецПроцедуры
-      """, StandardCharsets.UTF_8);
+      """);
     Files.writeString(folderB.resolve("ModuleB.bsl"), """
       Процедура СимволИзПапкиБ() Экспорт
       КонецПроцедуры
-      """, StandardCharsets.UTF_8);
+      """);
 
     uriA = Absolute.uri(folderA.toUri());
     uriB = Absolute.uri(folderB.toUri());

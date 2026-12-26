@@ -263,7 +263,7 @@ public class FormExpressionInference {
     if (arguments.isEmpty()) {
       return null;
     }
-    var data = inferrer.apply(arguments.get(0));
+    var data = inferrer.apply(arguments.getFirst());
     return tableCollectionInference.withColumns(
       explicitType, tableCollectionInference.columnsOf(data, documentContext.getFileType()));
   }
@@ -306,7 +306,7 @@ public class FormExpressionInference {
     if (!TYPE_FUNCTION_RU.equals(typeFunction) && !TYPE_FUNCTION_EN.equals(typeFunction)) {
       return null;
     }
-    var typeName = OpenDataObjectInference.stringLiteralOf(typeCall.arguments().get(0));
+    var typeName = OpenDataObjectInference.stringLiteralOf(typeCall.arguments().getFirst());
     if (typeName == null || typeName.isBlank()) {
       return null;
     }
@@ -449,7 +449,7 @@ public class FormExpressionInference {
   /** Первый аргумент вызова, если это строковый литерал; иначе {@code null}. */
   private static @Nullable String firstStringLiteral(MethodCallNode call) {
     var arguments = call.arguments();
-    return arguments.isEmpty() ? null : OpenDataObjectInference.stringLiteralOf(arguments.get(0));
+    return arguments.isEmpty() ? null : OpenDataObjectInference.stringLiteralOf(arguments.getFirst());
   }
 
   /** AST документа; {@code null}, если разбор недоступен. */

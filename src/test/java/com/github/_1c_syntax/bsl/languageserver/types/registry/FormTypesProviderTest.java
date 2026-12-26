@@ -493,7 +493,7 @@ class FormTypesProviderTest extends AbstractServerContextAwareTest {
 
     assertThat(handler).isNotNull();
     assertThat(handler.signatures()).isNotEmpty();
-    assertThat(handler.signatures().get(0).parameters())
+    assertThat(handler.signatures().getFirst().parameters())
       .extracting(p -> p.bilingualName().ru())
       .containsExactly("Отказ", "ТекущийОбъект", "ПараметрыЗаписи");
   }
@@ -514,7 +514,7 @@ class FormTypesProviderTest extends AbstractServerContextAwareTest {
     var handler = member(CATALOG_ITEM_FORM, MemberKind.EVENT, "ПриСозданииНаСервере");
 
     assertThat(handler).isNotNull();
-    assertThat(handler.signatures().get(0).parameters())
+    assertThat(handler.signatures().getFirst().parameters())
       .extracting(p -> p.bilingualName().ru())
       .containsExactly("Отказ", "СтандартнаяОбработка");
   }

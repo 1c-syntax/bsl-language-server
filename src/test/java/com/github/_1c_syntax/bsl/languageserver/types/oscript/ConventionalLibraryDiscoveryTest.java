@@ -121,7 +121,7 @@ class ConventionalLibraryDiscoveryTest extends AbstractServerContextAwareTest {
 
     var ctor = typeRegistry.getConstructors(classRef.get(), FileType.OS);
     assertThat(ctor).hasSize(1);
-    assertThat(ctor.get(0).parameters()).extracting(p -> p.name()).containsExactly("Имя");
+    assertThat(ctor.getFirst().parameters()).extracting(p -> p.name()).containsExactly("Имя");
   }
 
   @Test

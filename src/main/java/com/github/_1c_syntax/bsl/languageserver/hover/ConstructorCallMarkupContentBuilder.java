@@ -54,7 +54,7 @@ public class ConstructorCallMarkupContentBuilder implements MarkupContentBuilder
     boolean disclaim = false;
     SignatureDescriptor chosen;
     if (chosenIndex < 0) {
-      chosen = ctors.get(0);
+      chosen = ctors.getFirst();
       disclaim = true;
     } else {
       chosen = ctors.get(chosenIndex);

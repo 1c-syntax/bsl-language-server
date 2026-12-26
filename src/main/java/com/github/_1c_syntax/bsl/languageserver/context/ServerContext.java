@@ -55,8 +55,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -64,9 +66,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 
 /**
  * Контекст сервера - центральное хранилище информации о рабочей области.
@@ -82,6 +88,8 @@ public class ServerContext {
   private static final MDCReadSettings SOLUTION_READ_SETTINGS = MDCReadSettings.builder()
     .skipDataCompositionSchema(true)
     .build();
+
+  private static final long LARGE_POPULATION_FILE_BYTES = 1_000_000L;
 
   private final ObjectProvider<DocumentContext> documentContextProvider;
   private final WorkDoneProgressHelper workDoneProgressHelper;
@@ -126,7 +134,6 @@ public class ServerContext {
     = new ConcurrentHashMap<>();
   private final Map<URI, ReadWriteLock> documentLocks = new ConcurrentHashMap<>();
 
-  private final Map<DocumentContext, DocumentState> states = new ConcurrentHashMap<>();
   private final Set<DocumentContext> openedDocuments = ConcurrentHashMap.newKeySet();
   private volatile boolean clearing;
 
@@ -216,15 +223,11 @@ public class ServerContext {
     // подготовки её не знает.
     WorkspaceContextHolder.run(workspaceUri, () -> {
       for (var documentContext : List.copyOf(createdWhilePreparing)) {
-        var lock = getDocumentLock(documentContext.getUri());
-        lock.writeLock().lock();
-        try {
+        runUnderDocumentWriteLock(documentContext.getUri(), () -> {
           if (createdWhilePreparing.remove(documentContext)) {
             rebindDocument(documentContext);
           }
-        } finally {
-          lock.writeLock().unlock();
-        }
+        });
       }
     });
   }
@@ -274,37 +277,139 @@ public class ServerContext {
     // которых ждут эту же конфигурацию, — и ожидание замыкается.
     getConfiguration();
 
-    try {
-      populateContextExecutor.submit(() ->
-        files.parallelStream().forEach((File file) -> {
-          workDoneProgressReporter.tick();
+    if (!files.isEmpty()) {
+      populateOrderedFiles(orderFilesForPopulation(files), workDoneProgressReporter::tick);
+    }
 
-          var uri = Absolute.uri(file.toURI());
-          var lock = getDocumentLock(uri);
-          lock.writeLock().lock();
-          try {
-            var documentContext = documents.get(uri);
-            if (documentContext == null) {
-              documentContext = createDocumentContext(uri);
-              rebuildDocument(documentContext);
-              documentContext.freezeComputedData();
-              tryClearDocument(documentContext);
-            }
-          } finally {
-            lock.writeLock().unlock();
-          }
-        })
-      ).get();
+    workDoneProgressReporter.endProgress(getMessage("populateContextPopulated"));
+    LOGGER.info("Context of {} populated with {} files in {} ms",
+      configurationRoot, files.size(), millisSince(startedAt));
+  }
+
+  private void populateOrderedFiles(List<File> ordered, Runnable onFileTick) {
+    var workerCount = Math.clamp(ForkJoinPool.getCommonPoolParallelism(), 1, ordered.size());
+    var cursor = new AtomicInteger();
+    var remaining = new AtomicInteger(workerCount);
+    var outcome = new CompletableFuture<Void>();
+    Runnable drain = () -> drainPopulationQueue(ordered, cursor, remaining, outcome, onFileTick);
+
+    try {
+      populateContextExecutor.submit(() -> runPopulationWorkers(workerCount, drain, outcome)).get();
     } catch (ExecutionException e) {
       throw new IllegalStateException("Error populating context", e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while populating context", e);
     }
+  }
 
-    workDoneProgressReporter.endProgress(getMessage("populateContextPopulated"));
-    LOGGER.info("Context of {} populated with {} files in {} ms",
-      configurationRoot, files.size(), millisSince(startedAt));
+  private void drainPopulationQueue(
+    List<File> ordered,
+    AtomicInteger cursor,
+    AtomicInteger remaining,
+    CompletableFuture<Void> outcome,
+    Runnable onFileTick
+  ) {
+    try {
+      for (var index = cursor.getAndIncrement(); index < ordered.size(); index = cursor.getAndIncrement()) {
+        if (Thread.currentThread().isInterrupted() || outcome.isDone()) {
+          break;
+        }
+        populateSingleFile(ordered.get(index), onFileTick);
+      }
+    } catch (RuntimeException e) {
+      outcome.completeExceptionally(e);
+    } finally {
+      if (remaining.decrementAndGet() == 0) {
+        outcome.complete(null);
+      }
+    }
+  }
+
+  private void populateSingleFile(File file, Runnable onFileTick) {
+    onFileTick.run();
+    var uri = Absolute.uri(file.toURI());
+    runUnderDocumentWriteLock(uri, () -> {
+      if (!documents.containsKey(uri)) {
+        var documentContext = createDocumentContext(uri);
+        rebuildDocument(documentContext);
+        documentContext.freezeComputedData();
+        tryClearDocument(documentContext);
+      }
+    });
+  }
+
+  private static void runPopulationWorkers(int workerCount, Runnable drain, CompletableFuture<Void> outcome) {
+    var tasks = new ArrayList<ForkJoinTask<?>>(workerCount);
+    for (var i = 0; i < workerCount; i++) {
+      tasks.add(ForkJoinTask.adapt(drain).fork());
+    }
+    try {
+      awaitPopulationOutcome(outcome);
+      outcome.join();
+    } catch (InterruptedException e) {
+      tasks.forEach(task -> task.cancel(true));
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while populating context", e);
+    } catch (RuntimeException e) {
+      tasks.forEach(task -> task.cancel(true));
+      throw e;
+    }
+  }
+
+  private static void awaitPopulationOutcome(CompletableFuture<Void> outcome) throws InterruptedException {
+    ForkJoinPool.managedBlock(new ForkJoinPool.ManagedBlocker() {
+      @Override
+      public boolean block() throws InterruptedException {
+        try {
+          outcome.get();
+        } catch (ExecutionException e) {
+          LOGGER.debug("Context population worker failed; rethrowing via outcome.join()", e);
+        }
+        return true;
+      }
+
+      @Override
+      public boolean isReleasable() {
+        return outcome.isDone();
+      }
+    });
+  }
+
+  /**
+   * Упорядочить файлы для наполнения контекста: сначала крупные модули
+   * (от 1 МБ), общие модули и модули менеджеров, внутри группы — по убыванию размера и по пути.
+   *
+   * @param files исходный набор файлов.
+   * @return список файлов в приоритетном порядке обработки.
+   */
+  public static List<File> orderFilesForPopulation(Collection<File> files) {
+    var ordered = new ArrayList<PopulationFile>(files.size());
+    for (var file : files) {
+      var path = file.getPath();
+      var length = file.length();
+      var tier = (length >= LARGE_POPULATION_FILE_BYTES || isSharedCallableModulePath(file, path)) ? 0 : 1;
+      ordered.add(new PopulationFile(file, tier, length, path));
+    }
+    ordered.sort(Comparator.comparingInt(PopulationFile::tier)
+      .thenComparing(Comparator.comparingLong(PopulationFile::length).reversed())
+      .thenComparing(PopulationFile::path));
+    var result = new ArrayList<File>(ordered.size());
+    for (var entry : ordered) {
+      result.add(entry.file());
+    }
+    return result;
+  }
+
+  private static boolean isSharedCallableModulePath(File file, String path) {
+    if ("ManagerModule.bsl".equalsIgnoreCase(file.getName())) {
+      return true;
+    }
+    var lower = path.toLowerCase(Locale.ROOT);
+    return lower.contains("/commonmodules/") || lower.contains("\\commonmodules\\");
+  }
+
+  private record PopulationFile(File file, int tier, long length, String path) {
   }
 
   public Map<URI, DocumentContext> getDocuments() {
@@ -402,36 +507,64 @@ public class ServerContext {
    * @return Контекст документа
    */
   public DocumentContext addDocument(URI uri) {
-    var lock = getDocumentLock(uri);
-    lock.writeLock().lock();
-    try {
+    return underDocumentWriteLock(uri, () -> {
       var documentContext = documents.get(uri);
-      if (documentContext == null) {
-        documentContext = createDocumentContext(uri);
-      }
-      return documentContext;
-    } finally {
-      lock.writeLock().unlock();
-    }
+      return documentContext != null ? documentContext : createDocumentContext(uri);
+    });
   }
 
   /**
    * Удалить документ из контекста.
    * <p>
    * URI должен быть уже нормализован.
+   * <p>
+   * Удаление идёт под блокировкой документа на запись: писатель, который уже работает с
+   * документом под ней, доработает с действующим экземпляром, а не запишет состояние в
+   * экземпляр, заведённый по тому же URI после удаления. Сама блокировка снимается с URI,
+   * пока удаление её держит, поэтому вызывающий поток не должен держать её на чтение.
    *
    * @param uri нормализованный URI документа
    */
   public void removeDocument(URI uri) {
-    var documentContext = documents.get(uri);
-    if (openedDocuments.contains(documentContext)) {
-      throw new IllegalStateException("Document %s is opened".formatted(uri));
-    }
+    runUnderDocumentWriteLock(uri, () -> {
+      var documentContext = documents.get(uri);
+      if (documentContext == null) {
+        return;
+      }
+      if (!clearing && documentContext.isOpened()) {
+        throw new IllegalStateException("Document %s is opened".formatted(uri));
+      }
 
-    removeDocumentMdoRefByUri(uri);
-    states.remove(documentContext);
-    documents.remove(uri);
-    documentLocks.remove(uri);
+      removeDocumentMdoRefByUri(uri);
+      openedDocuments.remove(documentContext);
+      documentContext.setOpened(false);
+      documentContext.setState(DocumentState.WITHOUT_CONTENT);
+      documents.remove(uri);
+      documentLocks.remove(uri);
+    });
+  }
+
+  /**
+   * Удалить документ по URI из контекста, если он зарегистрирован и не открыт в редакторе.
+   * <p>
+   * Проверка и удаление выполняются под действующей блокировкой документа на запись
+   * (как в {@link #removeDocument(URI)}). Если документа по URI уже нет или он открыт,
+   * контекст не меняется.
+   *
+   * @param uri нормализованный URI документа
+   */
+  public void removeDocumentIfNotOpened(URI uri) {
+    var current = documents.get(uri);
+    if (current == null || current.isOpened()) {
+      return;
+    }
+    runUnderDocumentWriteLock(uri, () -> {
+      var documentContext = documents.get(uri);
+      if (documentContext == null || documentContext.isOpened()) {
+        return;
+      }
+      removeDocument(uri);
+    });
   }
 
   /**
@@ -443,8 +576,8 @@ public class ServerContext {
    * {@link com.github._1c_syntax.bsl.languageserver.types.oscript.OScriptLibraryIndex}
    * и прочие singleton'ы со state, индексирующим документы).
    * <p>
-   * Open-документы сначала «закрываются» сбросом {@code openedDocuments}, чтобы
-   * {@link #removeDocument(URI)} не падал на guard'е «document is opened».
+   * При {@link #isClearing()} {@link #removeDocument(URI)} сбрасывает флаг открытости
+   * документа под его блокировкой записи, не падая на guard'е «document is opened».
    * После — финальная очистка карт, не привязанных к конкретному URI
    * ({@code configurationMetadata}).
    * <p>
@@ -453,14 +586,16 @@ public class ServerContext {
   public void clear() {
     clearing = true;
     try {
-      openedDocuments.clear();
       for (var uri : new ArrayList<>(documents.keySet())) {
         removeDocument(uri);
       }
       // safety net: если какие-то карты не очистились через removeDocument'ы
-      // (например, документ был оторван от mdoRef'а), убираем что осталось.
+      // (например, документ был оторван от mdoRef'а или добавлен после снимка), убираем что осталось.
+      while (!documents.isEmpty()) {
+        new ArrayList<>(documents.keySet()).forEach(this::resetRemainingDocument);
+      }
       documents.clear();
-      states.clear();
+      openedDocuments.clear();
       documentsByMDORef.clear();
       mdoRefs.clear();
       documentLocks.clear();
@@ -498,6 +633,47 @@ public class ServerContext {
   }
 
   /**
+   * Выполнить действие под блокировкой документа на запись — той, что действует для URI.
+   * <p>
+   * Удаление документа снимает его блокировку с URI. Поток, который дождался её уже после
+   * этого, держал бы блокировку, которую остальные писатели не видят: они берут новую, заведённую
+   * для URI заново. Такой поток отпускает снятую блокировку и берёт действующую.
+   *
+   * @param uri    URI документа.
+   * @param action действие.
+   * @param <T>    тип результата действия.
+   * @return результат действия.
+   */
+  private <T> T underDocumentWriteLock(URI uri, Supplier<T> action) {
+    while (true) {
+      var documentLock = getDocumentLock(uri);
+      var writeLock = documentLock.writeLock();
+      writeLock.lock();
+      try {
+        if (documentLocks.get(uri) == documentLock) {
+          return action.get();
+        }
+      } finally {
+        writeLock.unlock();
+      }
+    }
+  }
+
+  /**
+   * Выполнить действие под блокировкой документа на запись — той, что действует для URI
+   * (см. {@link #underDocumentWriteLock(URI, Supplier)}).
+   *
+   * @param uri    URI документа.
+   * @param action действие.
+   */
+  private void runUnderDocumentWriteLock(URI uri, Runnable action) {
+    underDocumentWriteLock(uri, () -> {
+      action.run();
+      return null;
+    });
+  }
+
+  /**
    * Помечает документ как открытый и перестраивает его содержимое
    * <p>
    * Документы, помеченные как открытые, не будут удаляться из контекста сервера при вызове {@link #removeDocument(URI)},
@@ -511,6 +687,7 @@ public class ServerContext {
    * @param version         версия документа.
    */
   public void openDocument(DocumentContext documentContext, String content, Integer version) {
+    documentContext.setOpened(true);
     openedDocuments.add(documentContext);
     documentContext.unfreezeComputedData();
     rebuildDocument(documentContext, content, version);
@@ -530,7 +707,7 @@ public class ServerContext {
    * @return {@code true}, если документ открыт в редакторе, {@code false} в противном случае
    */
   public boolean isDocumentOpened(DocumentContext documentContext) {
-    return openedDocuments.contains(documentContext);
+    return documentContext.isOpened();
   }
 
   /**
@@ -554,7 +731,7 @@ public class ServerContext {
    *     контексту ещё ничего не известно.
    */
   public DocumentState getDocumentState(DocumentContext documentContext) {
-    return states.getOrDefault(documentContext, DocumentState.WITHOUT_CONTENT);
+    return documentContext.getState();
   }
 
   /**
@@ -567,17 +744,22 @@ public class ServerContext {
    * @param documentContext документ, который необходимо перестроить.
    */
   public void rebuildDocument(DocumentContext documentContext) {
-    if (states.get(documentContext) == DocumentState.WITH_CONTENT) {
+    if (documentContext.getState() == DocumentState.WITH_CONTENT) {
       return;
     }
 
     if (documentContext.rebuildFromFileSystem()) {
-      states.put(documentContext, DocumentState.WITH_CONTENT);
+      // Состояние выставляется после перестройки дерева: если она упадёт, следующее
+      // перечитывание не сочтёт документ готовым и попробует снова.
+      rebuildSymbolTreeIfStale(documentContext);
+      documentContext.setState(DocumentState.WITH_CONTENT);
     }
   }
 
   /**
    * Перестроить документ, используя новое содержимое.
+   * <p>
+   * Если текст прежний, а дерево символов устарело, оно строится заново по тому же тексту.
    *
    * @param documentContext документ, который необходимо перестроить.
    * @param content         новое содержимое документа.
@@ -585,36 +767,61 @@ public class ServerContext {
    */
   public void rebuildDocument(DocumentContext documentContext, String content, Integer version) {
     documentContext.rebuild(content, version);
-    states.put(documentContext, DocumentState.WITH_CONTENT);
+    documentContext.setState(DocumentState.WITH_CONTENT);
+    rebuildSymbolTreeIfStale(documentContext);
+  }
+
+  private static void rebuildSymbolTreeIfStale(DocumentContext documentContext) {
+    // После правки текста дерево построено разбором заново и устареть не успело.
+    if (!documentContext.isContentChangedOnLastRebuild() && documentContext.isSymbolTreeStale()) {
+      documentContext.rebuildSymbolTree();
+    }
   }
 
   /**
    * Попытаться очистить документ, если он не открыт.
+   * <p>
+   * Закрытый документ освобождается под блокировкой записи: активные читатели
+   * сохраняют AST и токены до завершения расчёта. Для открытого документа очистка
+   * пропускается без ожидания этой блокировки.
    *
    * @param documentContext документ, который необходимо попытаться закрыть.
    * @return {@code true}, если вторичные данные документа были реально освобождены;
    *         {@code false}, если документ открыт в редакторе и очистка пропущена.
    */
   public boolean tryClearDocument(DocumentContext documentContext) {
-    if (openedDocuments.contains(documentContext)) {
+    var uri = documentContext.getUri();
+    if (!documents.containsKey(uri) || documentContext.isOpened()) {
       return false;
     }
 
-    states.put(documentContext, DocumentState.WITHOUT_CONTENT);
-    documentContext.clearSecondaryData();
-    return true;
+    return underDocumentWriteLock(uri, () -> {
+      // Документ могли снять или открыть, пока очистка дожидалась активных читателей.
+      if (!documents.containsKey(uri) || documentContext.isOpened()) {
+        return false;
+      }
+
+      documentContext.setState(DocumentState.WITHOUT_CONTENT);
+      documentContext.clearSecondaryData();
+      return true;
+    });
   }
 
 
   /**
    * Закрыть документ и очистить его содержимое.
+   * <p>
+   * Закрытие дожидается активных читателей под блокировкой записи документа.
    *
    * @param documentContext документ, который необходимо закрыть.
    */
   public void closeDocument(DocumentContext documentContext) {
-    openedDocuments.remove(documentContext);
-    states.put(documentContext, DocumentState.WITHOUT_CONTENT);
-    documentContext.clearSecondaryData();
+    runUnderDocumentWriteLock(documentContext.getUri(), () -> {
+      documentContext.setOpened(false);
+      openedDocuments.remove(documentContext);
+      documentContext.setState(DocumentState.WITHOUT_CONTENT);
+      documentContext.clearSecondaryData();
+    });
   }
 
   /**
@@ -745,19 +952,60 @@ public class ServerContext {
    */
   public boolean rebindDocument(DocumentContext documentContext) {
     var uri = documentContext.getUri();
-    var lock = getDocumentLock(uri);
-    lock.writeLock().lock();
-    try {
-      if (documents.get(uri) != documentContext) {
+    if (!documents.containsKey(uri)) {
+      return false;
+    }
+    return underDocumentWriteLock(uri, () -> {
+      if (!documents.containsKey(uri)) {
         return false;
       }
       removeDocumentMdoRefByUri(uri);
       var rebuilt = documentContext.rebindToConfiguration();
       addMdoRefByUri(uri, documentContext);
       return rebuilt;
-    } finally {
-      lock.writeLock().unlock();
+    });
+  }
+
+  /**
+   * Построить дерево символов документа заново, если оно устарело без правки его текста:
+   * классификаторы отвечают о методах и голых присваиваниях документа иначе, чем при
+   * построении дерева ({@link DocumentContext#isSymbolTreeStale()}).
+   * <p>
+   * У документа с текстом дерево строится по уже разобранному тексту. Документ, текст
+   * которого освобождён, перечитывается из файла — разбор сам построит устаревшее дерево
+   * заново — и освобождается снова. Дерево, которое ещё не строилось, не трогается.
+   * <p>
+   * Берёт блокировку документа на запись, поэтому вызывающий поток не должен держать
+   * блокировку какого-либо документа. События о перестроенном дереве публикуются, пока она
+   * держится: их слушатели читают дерево разбора, а освободить документ другой писатель
+   * может только под этой же блокировкой.
+   *
+   * @param uri нормализованный URI документа.
+   * @return {@code true}, если дерево построено заново по уже разобранному тексту;
+   *     {@code false}, если документа нет в рабочей области, дерево годно или документ
+   *     перечитан из файла — о перечитанном оповещает сам разбор.
+   */
+  public boolean refreshSymbolTree(URI uri) {
+    if (!documents.containsKey(uri)) {
+      return false;
     }
+    return underDocumentWriteLock(uri, () -> {
+      var documentContext = documents.get(uri);
+      if (documentContext == null || !documentContext.isSymbolTreeStale()) {
+        return false;
+      }
+      if (documentContext.getState() == DocumentState.WITH_CONTENT) {
+        documentContext.rebuildSymbolTree();
+        return true;
+      }
+      try {
+        rebuildDocument(documentContext);
+      } finally {
+        // Текст перечитан только ради перепроверки и освобождается, даже если она упала.
+        tryClearDocument(documentContext);
+      }
+      return false;
+    });
   }
 
   private boolean isPreparing() {
@@ -812,6 +1060,17 @@ public class ServerContext {
       mdoRef,
       k -> Collections.synchronizedMap(new EnumMap<>(ModuleType.class))
     ).put(documentContext.getModuleType(), documentContext);
+  }
+
+  private void resetRemainingDocument(URI uri) {
+    runUnderDocumentWriteLock(uri, () -> {
+      var documentContext = documents.remove(uri);
+      if (documentContext != null) {
+        openedDocuments.remove(documentContext);
+        documentContext.setOpened(false);
+        documentContext.setState(DocumentState.WITHOUT_CONTENT);
+      }
+    });
   }
 
   private void removeDocumentMdoRefByUri(URI uri) {

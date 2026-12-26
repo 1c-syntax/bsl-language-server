@@ -259,12 +259,10 @@ public class DiagnosticStorage {
   }
 
   public void addDiagnostic(ParseTree tree) {
-    if (tree instanceof ParserRuleContext parserRuleContext) {
-      addDiagnostic(parserRuleContext);
-    } else if (tree instanceof TerminalNode terminalNode) {
-      addDiagnostic(terminalNode);
-    } else {
-      throw new IllegalArgumentException("Unsupported parameter type " + tree);
+    switch (tree) {
+      case ParserRuleContext parserRuleContext -> addDiagnostic(parserRuleContext);
+      case TerminalNode terminalNode -> addDiagnostic(terminalNode);
+      case null, default -> throw new IllegalArgumentException("Unsupported parameter type " + tree);
     }
   }
 
