@@ -236,6 +236,33 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
       .extracting(info -> coordinates(info.getLocation().getRange())).containsExactly("5/6/13");
   }
 
+  @Test
+  void conditionRetainsItsEvaluatedOperands() {
+    var source = getText("MissingQueryParameter/ConditionRetainsItsEvaluatedOperands");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+  }
+
+  @Test
+  void sharedGuardInHelper() {
+    var source = getText("MissingQueryParameter/SharedGuardInHelper");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+  }
+
+  @Test
+  void caughtFailureContinuesAfterHandler() {
+    var source = getText("MissingQueryParameter/CaughtFailureContinuesAfterHandler");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(1, 30, 32).hasRange(2, 31, 33).hasSize(2);
+  }
+
+  @Test
+  void failedTernaryArmDoesNotTerminateOtherArm() {
+    var source = getText("MissingQueryParameter/FailedTernaryArmDoesNotTerminateOtherArm");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(1, 26, 28).hasRange(2, 30, 32).hasSize(2);
+  }
+
   private static String coordinates(org.eclipse.lsp4j.Range range) {
     return range.getStart().getLine() + "/" + range.getStart().getCharacter() + "/" + range.getEnd().getCharacter();
   }

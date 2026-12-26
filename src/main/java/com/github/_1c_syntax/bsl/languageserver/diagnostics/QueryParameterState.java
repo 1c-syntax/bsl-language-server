@@ -99,6 +99,9 @@ final class QueryParameterState {
 
   /** На границе лимита сохраняются только совместимые значения и гарантированные установки. */
   QueryParameterState merge(QueryParameterState other) {
+    if (normal != other.normal) {
+      return normal ? copy() : other.copy();
+    }
     var merged = copy();
     merged.variables.entrySet().removeIf(e -> !e.getValue().equals(other.variables.get(e.getKey())));
     merged.guards.entrySet().removeIf(e -> !e.getValue().equals(other.guards.get(e.getKey())));

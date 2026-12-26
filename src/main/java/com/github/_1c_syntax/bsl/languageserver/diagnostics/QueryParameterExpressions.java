@@ -25,6 +25,7 @@ import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionCon
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Parameters;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Query;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Ref;
+import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Truth;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Value;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
@@ -90,6 +91,9 @@ final class QueryParameterExpressions {
   private void assign(BSLParser.AssignmentContext assignment, QueryParameterState state) {
     var target = assignment.lValue();
     var value = Trees.nodeContainsErrors(assignment) ? VALUE : expression(assignment.expression(), state);
+    if (!state.normal) {
+      return;
+    }
     if (target == null || target.IDENTIFIER() == null) {
       state.escape(value);
       return;
@@ -117,34 +121,58 @@ final class QueryParameterExpressions {
   }
 
   Value expression(BSLParser.ExpressionContext expr, QueryParameterState state) {
-    if (expr == null || expr.member().isEmpty() || expr.member().size() != expr.operation().size() + 1) {
+    if (!state.normal || expr == null || expr.member().isEmpty() || expr.member().size() != expr.operation().size() + 1) {
       return VALUE;
     }
     var comparison = compareStrings(expr, state);
     if (comparison != null) {
-      return comparison ? QueryParameterState.Truth.TRUE : QueryParameterState.Truth.FALSE;
+      return comparison ? Truth.TRUE : Truth.FALSE;
     }
-    Value result = member(expr.member(0), state);
-    for (int i = 1; i < expr.member().size(); i++) {
-      var op = expr.operation(i - 1);
-      // Правый операнд И/ИЛИ может не вычисляться. Без доказательства достижимости
-      // не используем его возможные побочные эффекты как обязательные.
-      if (op != null && op.boolOperation() != null) {
-        var condition = truthMember(expr.member(0), state);
-        boolean and = op.getText().equalsIgnoreCase("И") || op.getText().equalsIgnoreCase("And");
-        if (i == 1 && condition != null && condition != and) {
-          return VALUE;
-        }
-        if (condition == null || i != 1) {
-          var optional = state.copy();
-          member(expr.member(i), optional);
-          state.adopt(state.merge(optional));
-          result = VALUE;
+    if (expr.member().size() == 1) {
+      return member(expr.member(0), state);
+    }
+    return logical(expr, state, 0, expr.member().size(), false);
+  }
+
+  // Сначала разделяем по ИЛИ, затем по И. Значение слева уже вычислено, даже если
+  // вызов справа изменит ту же переменную по ссылке.
+  private Value logical(BSLParser.ExpressionContext expr, QueryParameterState state, int start, int end, boolean and) {
+    var neutral = and ? Truth.TRUE : Truth.FALSE;
+    var decisive = and ? Truth.FALSE : Truth.TRUE;
+    Value result = neutral;
+    int first = start;
+    for (int i = start; i < end && state.normal; i++) {
+      if (i + 1 < end) {
+        var op = expr.operation(i);
+        if (op.boolOperation() == null || and != (op.getText().equalsIgnoreCase("И")
+          || op.getText().equalsIgnoreCase("And"))) {
           continue;
         }
       }
+      var target = result == VALUE ? state.copy() : state;
+      var operand = and ? sequence(expr, target, start, i + 1) : logical(expr, target, start, i + 1, true);
+      if (target != state) {
+        state.adopt(state.merge(target));
+      }
+      if (start == first && i + 1 == end) {
+        return operand;
+      }
+      if (operand == decisive) {
+        return operand;
+      }
+      if (!(operand instanceof Truth)) {
+        result = VALUE;
+      }
+      start = i + 1;
+    }
+    return result;
+  }
+
+  private Value sequence(BSLParser.ExpressionContext expr, QueryParameterState state, int start, int end) {
+    Value result = member(expr.member(start), state);
+    for (int i = start + 1; i < end && state.normal; i++) {
       var next = member(expr.member(i), state);
-      result = op != null && op.PLUS() != null && result instanceof QueryText left && next instanceof QueryText right
+      result = expr.operation(i - 1).PLUS() != null && result instanceof QueryText left && next instanceof QueryText right
         ? known(left.plus(right, QueryText.range(expr, flow.lines))) : VALUE;
     }
     return result;
@@ -155,9 +183,9 @@ final class QueryParameterExpressions {
       return known(flow.literals.computeIfAbsent(constant.string(), literal -> QueryText.literal(literal, flow.lines)));
     }
     if (constant.TRUE() != null) {
-      return QueryParameterState.Truth.TRUE;
+      return Truth.TRUE;
     }
-    return constant.FALSE() != null ? QueryParameterState.Truth.FALSE : VALUE;
+    return constant.FALSE() != null ? Truth.FALSE : VALUE;
   }
 
   private Value member(BSLParser.MemberContext node, QueryParameterState state) {
@@ -186,6 +214,16 @@ final class QueryParameterExpressions {
       value = lookup(node.IDENTIFIER(), state);
     }
     value = modifiers(value, node.modifier(), state);
+    if (node.unaryModifier() != null && value instanceof Truth
+      && Set.of("не", "not").contains(key(node.unaryModifier().getText()))) {
+      return value == Truth.TRUE ? Truth.FALSE : Truth.TRUE;
+    }
+    if (value == VALUE) {
+      var known = truthMember(node, state);
+      if (known != null) {
+        return known ? Truth.TRUE : Truth.FALSE;
+      }
+    }
     return node.unaryModifier() == null ? value : VALUE;
   }
 
@@ -193,16 +231,17 @@ final class QueryParameterExpressions {
     if (ternary.expression().size() != 3) {
       return VALUE;
     }
-    expression(ternary.expression(0), state);
-    var condition = truth(ternary.expression(0), state);
+    var condition = condition(ternary.expression(0), state);
     if (condition != null) {
       return expression(ternary.expression(condition ? 1 : 2), state);
     }
     var other = state.copy();
     var left = expression(ternary.expression(1), state);
     var right = expression(ternary.expression(2), other);
+    var value = state.normal != other.normal ? (state.normal ? left : right)
+      : left.equals(right) ? left : VALUE;
     state.adopt(state.merge(other));
-    return left.equals(right) ? left : VALUE;
+    return value;
   }
 
   private static Value lookup(TerminalNode identifier, QueryParameterState state) {
@@ -212,7 +251,7 @@ final class QueryParameterExpressions {
     var name = key(identifier.getText());
     var guard = state.guards.get(name);
     if (guard != null) {
-      return guard ? QueryParameterState.Truth.TRUE : QueryParameterState.Truth.FALSE;
+      return guard ? Truth.TRUE : Truth.FALSE;
     }
     return state.variables.getOrDefault(name, VALUE);
   }
@@ -233,40 +272,8 @@ final class QueryParameterExpressions {
     return identifier == null ? null : key(identifier.getText());
   }
 
-  static Boolean truth(BSLParser.ExpressionContext expr, QueryParameterState state) {
-    if (expr == null || expr.member().isEmpty()) {
-      return null;
-    }
-    if (expr.member().size() == 1) {
-      return truthMember(expr.member(0), state);
-    }
-    var comparison = compareStrings(expr, state);
-    if (comparison != null) {
-      return comparison;
-    }
-    // Для однородной цепочки достаточно одного определяющего операнда.
-    Boolean conjunction = null;
-    boolean decisive = false;
-    int start = 0;
-    for (int i = 0; i <= expr.operation().size(); i++) {
-      if (i < expr.operation().size()) {
-        var op = expr.operation(i);
-        if (op.boolOperation() == null) {
-          continue;
-        }
-        boolean and = op.getText().equalsIgnoreCase("И") || op.getText().equalsIgnoreCase("And");
-        if (conjunction != null && conjunction != and) {
-          return null;
-        }
-        conjunction = and;
-      }
-      if (start == i && conjunction != null && i < expr.member().size()) {
-        var known = truthMember(expr.member(i), state);
-        decisive |= known != null && !known.equals(conjunction);
-      }
-      start = i + 1;
-    }
-    return decisive ? !conjunction : null;
+  Boolean condition(BSLParser.ExpressionContext expr, QueryParameterState state) {
+    return expression(expr, state) instanceof Truth value ? value == Truth.TRUE : null;
   }
 
   // Выбор режима по строковому аргументу, в том числе «Режим = "А" Или Режим = "Б"».
@@ -325,14 +332,6 @@ final class QueryParameterExpressions {
   }
 
   private static Boolean truthMember(BSLParser.MemberContext node, QueryParameterState state) {
-    if (node.unaryModifier() == null && node.constValue() != null) {
-      if (node.constValue().TRUE() != null) {
-        return true;
-      }
-      if (node.constValue().FALSE() != null) {
-        return false;
-      }
-    }
     var guard = guard(node);
     if (guard == null) {
       return null;
@@ -340,9 +339,6 @@ final class QueryParameterExpressions {
     Boolean value = state.guards.get(guard.name);
     if (guard.name.startsWith("filled:") && state.variables.get(guard.name.substring(7)) instanceof QueryText text) {
       value = !text.value().isBlank();
-    }
-    if (state.variables.get(guard.name) instanceof QueryParameterState.Truth constant) {
-      value = constant == QueryParameterState.Truth.TRUE;
     }
     return value == null ? null : value != guard.negated;
   }
@@ -405,6 +401,9 @@ final class QueryParameterExpressions {
       return VALUE;
     }
     var args = arguments(method.doCall(), state);
+    if (!state.normal) {
+      return VALUE;
+    }
     var name = key(method.methodName().getText());
     // Получение значения по ключу не меняет переменную, переданную в качестве ключа.
     if (receiver == QueryParameterState.BuiltIn.MAP && args.size() == 1
@@ -430,6 +429,9 @@ final class QueryParameterExpressions {
       return VALUE;
     }
     var args = arguments(call.doCall(), state);
+    if (!state.normal) {
+      return VALUE;
+    }
     var name = key(call.methodName().getText());
     var body = flow.method(name);
     if (body != null && args.size() <= body.params().size() && flow.canEnter(body)) {
@@ -459,6 +461,7 @@ final class QueryParameterExpressions {
     for (var name : shared) {
       if (flow.moduleNames(current).contains(name)) {
         frame.importValue(name, state.variables.getOrDefault(name, VALUE), state);
+        frame.copyGuard(name, state, name);
       }
     }
     for (int i = 0; i < body.params().size(); i++) {
@@ -485,6 +488,7 @@ final class QueryParameterExpressions {
     for (var name : shared) {
       if (flow.moduleNames(current).contains(name)) {
         state.importValue(name, exit.variables.getOrDefault(name, VALUE), exit);
+        state.copyGuard(name, exit, name);
       }
     }
     state.importQuery(exit.returned, exit);
