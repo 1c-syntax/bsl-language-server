@@ -96,6 +96,23 @@ class QueryNestedFieldsByDotDiagnosticTest extends AbstractDiagnosticTest<QueryN
   }
 
   @Test
+  void checksCommonAttributesForEachReferenceTarget() {
+    var diagnostics = withMetadata("""
+      Запрос.Текст = "ВЫБРАТЬ
+      | Цены.Объект.регион,
+      | Цены.ВладелецЦены.Регион,
+      | Остатки.Номенклатура.Регион
+      |ИЗ РегистрСведений.ЦеныОбъектов КАК Цены
+      | ЛЕВОЕ СОЕДИНЕНИЕ РегистрНакопления.ТоварыНаСкладах.Остатки() КАК Остатки
+      | ПО Цены.Объект = Остатки.Номенклатура";
+      """);
+
+    // Регион исключён только у справочника Склады. У Объекта остаётся одна цель, у ВладельцаЦены — четыре.
+    assertThat(diagnostics, true).hasSize(1)
+      .hasMessageOnRange(COMPOSITE, 2, 2, 26);
+  }
+
+  @Test
   void resolvesEnglishNamesWithoutATypeFilter() {
     var diagnostics = withMetadata("""
       Query.Text = "SELECT

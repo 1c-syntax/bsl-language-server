@@ -6,7 +6,8 @@
 Reading a reference field with dot notation can cause implicit joins.
 For a path such as `Source.Field.Attribute`, the diagnostic looks up the source in the current query's
 `FROM` clause. If metadata identifies all possible reference types of the field, it checks each type
-for the requested attribute.
+for the requested attribute. For a common attribute, the diagnostic checks its automatic use setting
+and any explicit override for each object.
 
 * If several types have the attribute, the diagnostic warns about possible additional joins.
   The exact number of joins depends on the query.

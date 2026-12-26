@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"
+                xmlns:v8="http://v8.1c.ru/8.1/data/core"
+                xmlns:xs="http://www.w3.org/2001/XMLSchema" version="2.11">
+  <CommonAttribute uuid="1acb3f30-522a-4dfd-857e-75c85935e8a6">
+    <Properties>
+      <Name>Регион</Name>
+      <Type>
+        <v8:Type>xs:string</v8:Type>
+      </Type>
+      <AutoUse>Use</AutoUse>
+      <DataSeparation>DontUse</DataSeparation>
+      <Content>
+        <Item>
+          <Metadata>Catalog.Склады</Metadata>
+          <Use>DontUse</Use>
+        </Item>
+      </Content>
+    </Properties>
+  </CommonAttribute>
+</MetaDataObject>

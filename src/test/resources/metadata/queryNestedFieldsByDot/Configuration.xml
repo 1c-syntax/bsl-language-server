@@ -8,6 +8,7 @@
       <CompatibilityMode>Version8_3_24</CompatibilityMode>
     </Properties>
     <ChildObjects>
+      <CommonAttribute>Регион</CommonAttribute>
       <Catalog>Номенклатура</Catalog>
       <Catalog>Склады</Catalog>
       <Catalog>Качество</Catalog>

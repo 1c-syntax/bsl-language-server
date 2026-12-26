@@ -32,6 +32,7 @@ import com.github._1c_syntax.bsl.mdo.CommonAttribute;
 import com.github._1c_syntax.bsl.mdo.MD;
 import com.github._1c_syntax.bsl.mdo.children.StandardAttribute;
 import com.github._1c_syntax.bsl.mdo.support.UseMode;
+import com.github._1c_syntax.bsl.types.MdoReference;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -192,14 +193,16 @@ class MdoMemberFactory {
     var mdoRef = md.getMdoReference();
     var result = new ArrayList<CommonAttribute>();
     for (var commonAttribute : all) {
-      var effective = commonAttribute.contains(mdoRef)
-        ? commonAttribute.useMode(mdoRef)
-        : commonAttribute.getAutoUse();
-      if (effective == UseMode.USE || effective == UseMode.USE_WITH_WARNINGS) {
+      if (appliesTo(commonAttribute, mdoRef)) {
         result.add(commonAttribute);
       }
     }
     return result;
+  }
+
+  static boolean appliesTo(CommonAttribute attribute, MdoReference target) {
+    var effective = attribute.contains(target) ? attribute.useMode(target) : attribute.getAutoUse();
+    return effective == UseMode.USE || effective == UseMode.USE_WITH_WARNINGS;
   }
 
   /**

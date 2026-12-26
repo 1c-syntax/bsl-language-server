@@ -26,8 +26,10 @@ import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceScope;
 import com.github._1c_syntax.bsl.languageserver.types.model.MemberDescriptor;
 import com.github._1c_syntax.bsl.mdo.Attribute;
 import com.github._1c_syntax.bsl.mdo.AttributeOwner;
+import com.github._1c_syntax.bsl.mdo.CommonAttribute;
 import com.github._1c_syntax.bsl.mdo.MD;
 import com.github._1c_syntax.bsl.mdo.children.StandardAttribute;
+import com.github._1c_syntax.bsl.types.MDOType;
 import com.github._1c_syntax.bsl.types.MdoReference;
 import com.github._1c_syntax.bsl.types.ValueType;
 import com.github._1c_syntax.bsl.types.value.CustomValueType;
@@ -101,13 +103,15 @@ class MetadataFieldSource implements QueryTableFieldSource {
       .map(attribute -> attribute.getValueType().getTypes())
       .findFirst()
       .orElse(List.of());
+    var common = configuration.findChild(MdoReference.create(MDOType.COMMON_ATTRIBUTE, nested)).orElse(null);
     var targets = new HashSet<MdoReference>();
     for (var type : types) {
       var target = referenceTarget(type);
       if (target.isEmpty() || !(configuration.findChild(target).orElse(null) instanceof AttributeOwner owner)) {
         return 0;
       }
-      if (hasAttribute(owner, nested)) {
+      if (hasAttribute(owner, nested)
+        || (common instanceof CommonAttribute attribute && MdoMemberFactory.appliesTo(attribute, target))) {
         targets.add(target);
       }
     }
