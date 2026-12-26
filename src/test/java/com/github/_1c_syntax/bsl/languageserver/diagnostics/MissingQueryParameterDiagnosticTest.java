@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -24,8 +24,16 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import org.eclipse.lsp4j.Diagnostic;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static com.github._1c_syntax.bsl.languageserver.util.Assertions.assertThat;
 
@@ -35,214 +43,200 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   }
 
   @Test
-  void test() {
-
-    List<Diagnostic> diagnostics = getDiagnostics();
-
-    assertThat(diagnostics, true)
-//      .hasMessageOnRange("Добавьте установку параметра запроса \"Параметр1\"", 7, 34, 44)
-//      .hasMessageOnRange("Добавьте установку параметра запроса \"Параметр3\"", 35, 34, 44)
-//      .hasMessageOnRange("Добавьте установку параметра запроса \"Параметр5\"", 63, 34, 44)
-      .hasSize(3)
-    ;
-
+  void historicalFixture() {
+    assertThat(getDiagnostics()).isEmpty();
+    var executing = getText("MissingQueryParameterDiagnostic").replace("//РезультатЗапроса", "РезультатЗапроса");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(executing, context)), true)
+      .hasRange(7, 34, 44)
+      .hasRange(35, 34, 44)
+      .hasRange(63, 34, 44)
+      .hasSize(3);
   }
 
   @Test
-  void testNewQuery() {
-    var sample =
-      "  Запрос1 = Новый Запрос(\n" +
-        "    \"ВЫБРАТЬ\n" +
-        "    |  Справочник1.Ссылка КАК Ссылка\n" +
-        "    |ИЗ\n" +
-        "    |  Справочник.Справочник1 КАК Справочник1\n" +
-        "    |ГДЕ\n" +
-        "    |  Справочник1.Ссылка = &Параметр\");\n" +
-        "\n" +
-        "  РезультатЗапроса = Запрос1.Выполнить();\n";
-
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
-
-    assertThat(diagnostics).hasSize(1);
+  void repeatedLiteralKeepsEachUtf16Range() {
+    var source = getText("MissingQueryParameter/RepeatedLiteralKeepsEachUtf16Range");
+    var document = TestUtils.getDocumentContext(source, context);
+    org.assertj.core.api.Assertions.assertThat(document.getQueries()).hasSize(2);
+    assertThat(getDiagnostics(document), true).hasRange(1, 45, 49).hasRange(5, 30, 34).hasSize(2);
   }
 
   @Test
-  void testNewQueryNoError() {
-    var sample =
-      "  Запрос2 = Новый Запрос(\n" +
-        "    \"ВЫБРАТЬ\n" +
-        "    |  Справочник2.Ссылка КАК Ссылка\n" +
-        "    |ИЗ\n" +
-        "    |  Справочник.Справочник2 КАК Справочник2\n" +
-        "    |ГДЕ\n" +
-        "    |  Справочник2.Ссылка = &Параметр2\");\n" +
-        "Запрос2.УстановитьПараметр(\"Параметр2\", Ссылка);\n" +
-        "  РезультатЗапроса = Запрос2.Выполнить();\n";
-
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
-
-    assertThat(diagnostics).isEmpty();
+  void reachableExecutions() {
+    var source = getText("MissingQueryParameterPaths");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(3, 52, 60).hasRange(82, 30, 36).hasSize(2);
+    org.assertj.core.api.Assertions.assertThat(diagnostics)
+      .extracting(diagnostic -> diagnostic.getMessage().getLeft())
+      .containsExactlyInAnyOrder(diagnosticInstance.getInfo().getResourceString("possible", "Условие"),
+        diagnosticInstance.getInfo().getResourceString("possible", "Номер"));
+    org.assertj.core.api.Assertions.assertThat(diagnostics)
+      .flatExtracting(Diagnostic::getRelatedInformation)
+      .extracting(info -> coordinates(info.getLocation().getRange()))
+      .containsExactlyInAnyOrder("13/25/34", "84/6/15");
   }
 
   @Test
-  void testQueryTextNoError() {
-    var sample =
-      "Процедура Четвертая_НетОшибки_ЗапросТекст()\n" +
-        "\n" +
-        "    Запрос4 = Новый Запрос;\n" +
-        "    Запрос4.Текст = \"ВЫБРАТЬ\n" +
-        "        |    Справочник4.Ссылка КАК Ссылка\n" +
-        "        |ИЗ\n" +
-        "        |    Справочник.Справочник4 КАК Справочник4\n" +
-        "        |ГДЕ\n" +
-        "        |    Справочник4.Ссылка = &Параметр4\"; // нет ошибки\n" +
-        "\n" +
-        "    Запрос4.УстановитьПараметр(\"Параметр4\", Ссылка);\n" +
-        "\n" +
-        "    РезультатЗапроса = Запрос4.Выполнить();\n" +
-        "КонецПроцедуры\n";
-
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
-
-    assertThat(diagnostics).isEmpty();
+  void missingBindingOnOneVersionThroughAlias() {
+    var source = getText("MissingQueryParameterPaths").replace("З.УстановитьПараметр(\"Код\", Код);", "");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(32, 27, 31).hasSize(3);
+    org.assertj.core.api.Assertions.assertThat(diagnostics)
+      .filteredOn(diagnostic -> diagnostic.getRange().getStart().getLine() == 32)
+      .singleElement().satisfies(diagnostic -> {
+        org.assertj.core.api.Assertions.assertThat(diagnostic.getMessage().getLeft())
+          .isEqualTo(diagnosticInstance.getInfo().getResourceString("possible", "Код"));
+        org.assertj.core.api.Assertions.assertThat(diagnostic.getRelatedInformation())
+          .extracting(info -> coordinates(info.getLocation().getRange())).containsExactly("38/14/23");
+      });
   }
 
   @Test
-  void testQueryTextWithoutNewQuery() {
-    var sample =
-      "Процедура Шестой_ТекстБезСозданияЗапроса()\n" +
-        "    НеиспользуемыйТекст6 = \"ВЫБРАТЬ\n" +
-        "        |    Справочник6.Ссылка КАК Ссылка\n" +
-        "        |ИЗ\n" +
-        "        |    Справочник.Справочник6 КАК Справочник6\n" +
-        "        |ГДЕ\n" +
-        "        |    Справочник6.Ссылка = &Параметр6\"; // не ошибка\n" +
-//        "\n" +
-//        "    Запрос6 = Новый Запрос(Текст);\n" +
-//        "    РезультатЗапроса = Запрос6.Выполнить();\n" +
-//        "\n" +
-        "КонецПроцедуры\n";
+  void missingBindingForAnotherMode() {
+    var source = getText("MissingQueryParameterPaths").replace("ПоРежиму(\"Все\")", "ПоРежиму(\"Другие\")");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(107, 13, 19).hasSize(3);
+  }
 
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+      "NewQuery, 1",
+      "NewQueryNoError, 0",
+      "QueryTextNoError, 0",
+      "QueryTextWithoutNewQuery, 0",
+      "QueryTextWithNewQueryForOtherText, 0",
+      "QueryTextThenNewQuery, 1",
+      "SetParamBeforeQueryText, 0",
+      "SetParamBeforeQueryTextWithFewParams, 0",
+      "StrReplaceForQueryText, 0"
+  })
+  void queryConstruction(String example, int expectedCount) {
+    var sample = getText("MissingQueryParameter/" + example);
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(sample, context))).hasSize(expectedCount);
+  }
 
-    assertThat(diagnostics).isEmpty();
+  static Stream<Arguments> scenarios() {
+    return Stream.of(
+      Arguments.of("Q01", 1, 4, "1/30/32", "missing", ""),
+      Arguments.of("Q02", 6, 11, "6/30/37", "missing", "7/10/19"),
+      Arguments.of("Q03", 13, 18, "", "clear", ""),
+      Arguments.of("Q04", 20, 26, "21/30/35", "missing", ""),
+      Arguments.of("Q05", 28, 35, "31/30/40", "missing", ""),
+      Arguments.of("Q06", 37, 41, "38/23/31", "missing", ""),
+      Arguments.of("Q07", 43, 47, "43/43/48,43/56/62", "missing", ""),
+      Arguments.of("Q08", 49, 52, "49/52/58", "missing", ""),
+      Arguments.of("Q09", 54, 58, "54/35/43", "missing", ""),
+      Arguments.of("Q10", 60, 63, "60/68/75", "missing", ""),
+      Arguments.of("Q11", 65, 71, "65/30/35", "possible", ""),
+      Arguments.of("Q12", 73, 81, "", "clear", ""),
+      Arguments.of("Q13", 83, 89, "83/30/35", "possible", ""),
+      Arguments.of("Q14", 91, 102, "", "clear", ""),
+      Arguments.of("Q15", 104, 114, "", "clear", ""),
+      Arguments.of("Q16", 116, 121, "116/30/32", "missing", ""),
+      Arguments.of("Q17", 123, 126, "", "unknown", ""),
+      Arguments.of("Q18", 128, 132, "", "unknown", ""),
+      Arguments.of("Q19", 134, 138, "", "unknown", ""),
+      Arguments.of("Q20", 140, 143, "", "clear", ""),
+      Arguments.of("Q21", 145, 148, "", "unknown", ""),
+      Arguments.of("Q22", 150, 157, "151/30/32", "missing", ""),
+      Arguments.of("Q23", 159, 163, "", "clear", ""),
+      Arguments.of("Q24", 165, 168, "242/21/31", "missing", ""),
+      Arguments.of("Q25", 170, 175, "171/15/22", "missing", ""),
+      Arguments.of("Q26", 177, 182, "178/35/40", "missing", ""),
+      Arguments.of("Q27", 184, 188, "", "unknown", ""),
+      Arguments.of("Q28", 190, 196, "190/30/35", "possible", ""),
+      Arguments.of("Q29", 198, 205, "198/30/35", "missing", "200/14/23,202/14/28"),
+      Arguments.of("Q30", 207, 212, "", "clear", ""),
+      Arguments.of("Q31", 214, 223, "214/30/35", "possible", ""),
+      Arguments.of("Q32", 225, 236, "225/30/35", "possible", "")
+    );
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("scenarios")
+  void scenario(String id, int first, int last, String primary, String outcome, String related) {
+    var lines = getText("MissingQueryParameterScenarios").lines().toList();
+    var source = new StringBuilder();
+    for (int i = 0; i < lines.size(); i++) {
+      if (i + 1 >= first && i + 1 <= last || i + 1 >= 238) {
+        source.append(lines.get(i));
+      }
+      source.append('\n');
+    }
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source.toString(), context));
+    org.assertj.core.api.Assertions.assertThat(diagnostics).as(id)
+      .extracting(diagnostic -> coordinates(diagnostic.getRange()))
+      .containsExactlyInAnyOrderElementsOf(split(primary));
+    for (Diagnostic diagnostic : diagnostics) {
+      var name = source.toString().lines().toList().get(diagnostic.getRange().getStart().getLine())
+        .substring(diagnostic.getRange().getStart().getCharacter() + 1, diagnostic.getRange().getEnd().getCharacter());
+      var messageKey = outcome.equals("possible") ? "possible" : "diagnosticMessage";
+      org.assertj.core.api.Assertions.assertThat(diagnostic.getMessage().getLeft())
+        .isEqualTo(diagnosticInstance.getInfo().getResourceString(messageKey, name));
+      if (!related.isEmpty()) {
+        org.assertj.core.api.Assertions.assertThat(diagnostic.getRelatedInformation())
+          .extracting(info -> coordinates(info.getLocation().getRange()))
+          .containsExactlyInAnyOrderElementsOf(split(related));
+      }
+    }
   }
 
   @Test
-  void testQueryTextWithNewQueryForOtherText() {
-    var sample =
-      "Процедура Седьмой_СначалаТекстПотомЗапросСДругимТекстом(Текст)\n" +
-        "    НеиспользуемыйТекст7 = \"ВЫБРАТЬ\n" +
-        "        |    Справочник7.Ссылка КАК Ссылка\n" +
-        "        |ИЗ\n" +
-        "        |    Справочник.Справочник7 КАК Справочник7\n" +
-        "        |ГДЕ\n" +
-        "        |    Справочник7.Ссылка = &Параметр7\"; // не ошибка\n" +
-        "    Запрос7 = Новый Запрос(Текст);\n" +
-//        "    //РезультатЗапроса = Запрос7.Выполнить();\n" +
-        "КонецПроцедуры\n";
+  void querySnapshotAndMutation() throws Exception {
+    var original = Files.readString(Path.of("src/test/resources/semantictokens/snapshots/query.bsl"));
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(original, context))).isEmpty();
+    var mutant = original.replaceFirst("(?m)^.*УстановитьПараметр\\(\"Дата\", Дата\\);\\R", "");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(mutant, context));
+    assertThat(diagnostics, true).hasRange(13, 45, 50).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getRelatedInformation())
+      .extracting(info -> coordinates(info.getLocation().getRange())).containsExactly("22/16/25");
+  }
 
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
-
-    assertThat(diagnostics).isEmpty();
+  private static List<String> split(String ranges) {
+    return ranges.isEmpty() ? List.of() : Arrays.asList(ranges.split(","));
   }
 
   @Test
-  void testQueryTextThenNewQuery() {
-    var sample =
-      "Процедура ПятаяОшибка_СначалаТекстПотомНовыйЗапрос()\n" +
-        "\n" +
-        "    Текст5 = \"ВЫБРАТЬ\n" +
-        "        |    Справочник1.Ссылка КАК Ссылка\n" +
-        "        |ИЗ\n" +
-        "        |    Справочник.Справочник1 КАК Справочник1\n" +
-        "        |ГДЕ\n" +
-        "        |    Справочник1.Ссылка = &Параметр5\"; // ошибка\n" +
-        "    Запрос5 = Новый Запрос(Текст5);\n" +
-//        "    РезультатЗапроса = Запрос5.Выполнить();\n" +
-        "КонецПроцедуры\n";
-
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
-
-    assertThat(diagnostics).hasSize(1);
+  void queryTextPassedByReference() {
+    var source = getText("MissingQueryParameter/QueryTextPassedByReference");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(6, 42, 49).hasSize(1);
+    var external = source.replace("Prepare(Q.Text);", "Service.Prepare(Q.Text);");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(external, context))).isEmpty();
   }
 
   @Test
-  void testSetParamBeforeQueryText() {
-    var sample =
-      "Процедура Восьмой_СначалаНовыйЗапросДалееУстановкаПараметраЗатемТекстЗапросаСПовторениемПараметра(Ссылка)\n" +
-        "    Запрос = Новый Запрос;\n" +
-        "    Запрос.УстановитьПараметр(\"Параметр\", Ссылка);\n" +
-        "    Запрос.Текст = \"ВЫБРАТЬ\n" +
-        "        |    Справочник1.Ссылка КАК Ссылка\n" +
-        "        |ИЗ\n" +
-        "        |    Справочник.Справочник1 КАК Справочник1\n" +
-        "        |ГДЕ\n" +
-        "        |    Справочник1.Ссылка = &Параметр\n" +
-        "         |\"; // нет ошибки\n" +
-//        "    //РезультатЗапроса = Запрос7.Выполнить();\n" +
-        "КонецПроцедуры\n";
-
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
-
-    assertThat(diagnostics).isEmpty();
+  void byValueRebindingDoesNotReplaceTheCallersObject() {
+    var source = getText("MissingQueryParameter/ByValueRebindingDoesNotReplaceTheCallersObject");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context)), true).hasRange(1, 26, 35).hasSize(1);
   }
 
   @Test
-  void testSetParamBeforeQueryTextWithFewParams() {
-    var sample =
-      "Процедура Девятый_СначалаНовыйЗапросДалееУстановкаПараметраЗатемТекстЗапросаСПовторениемПараметра(Ссылка)\n" +
-        "\n" +
-        "    Запрос = Новый Запрос;\n" +
-        "    Запрос.УстановитьПараметр(\"Параметр\", Ссылка);\n" +
-        "    Запрос.Текст = \"ВЫБРАТЬ\n" +
-        "        |    Справочник1.Ссылка КАК Ссылка\n" +
-        "        |ИЗ\n" +
-        "        |    Справочник.Справочник1 КАК Справочник1\n" +
-        "        |ГДЕ\n" +
-        "        |    Справочник1.Ссылка = &Параметр\n" +
-        "        |\n" +
-        "        |ОБЪЕДИНИТЬ ВСЕ\n" +
-        "        |\n" +
-        "        |ВЫБРАТЬ\n" +
-        "         |    Справочник1.Ссылка КАК Ссылка\n" +
-        "         |ИЗ\n" +
-        "         |    Справочник.Справочник1 КАК Справочник1\n" +
-        "         |ГДЕ\n" +
-        "         |    Справочник1.Ссылка = &Параметр\n" +
-        "         |\"; // нет ошибки\n" +
-        "\n" +
-//        "    //РезультатЗапроса = Запрос7.Выполнить();\n" +
-        "\n" +
-        "КонецПроцедуры\n";
-
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
-
-    assertThat(diagnostics).isEmpty();
+  void splitParameterRetainsItsTwoSourceFragments() {
+    var source = getText("MissingQueryParameter/SplitParameterRetainsItsTwoSourceFragments");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(0, 14, 42).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getRelatedInformation())
+      .extracting(info -> coordinates(info.getLocation().getRange()))
+      .containsExactlyInAnyOrder("1/2/9", "0/22/23", "0/28/32");
   }
 
   @Test
-  void testStrReplaceForQueryText() {
-    var sample =
-      "Процедура Десятый_СначалаНовыйЗапросДалееУстановкаПараметраЗатемТекстЗапросаСПовторениемПараметра(Ссылка)\n" +
-        "\n" +
-        "    ТекстЗапроса = \"ВЫБРАТЬ * ИЗ &ИмяТаблицы ГДЕ ЛОЖЬ\"; // не ошибка\n" +
-        "    ТекстЗапроса = СтрЗаменить(ТекстЗапроса, \"&ИмяТаблицы\", ИсточникДанных);\n" +
-        "    Запрос = Новый Запрос(ТекстЗапроса);\n" +
-//        "    //РезультатЗапроса = Запрос7.Выполнить();\n" +
-        "КонецПроцедуры";
+  void negatedGuardEscapesTheUnpreparedQuery() {
+    var source = getText("MissingQueryParameter/NegatedGuardEscapesTheUnpreparedQuery");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+  }
 
-    var documentContext = TestUtils.getDocumentContext(sample);
-    var diagnostics = getDiagnostics(documentContext);
+  @Test
+  void helperCanCreateAQueryInAnOutputParameter() {
+    var source = getText("MissingQueryParameter/HelperCanCreateAQueryInAnOutputParameter");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getRelatedInformation())
+      .extracting(info -> coordinates(info.getLocation().getRange())).containsExactly("5/6/13");
+  }
 
-    assertThat(diagnostics).isEmpty();
+  private static String coordinates(org.eclipse.lsp4j.Range range) {
+    return range.getStart().getLine() + "/" + range.getStart().getCharacter() + "/" + range.getEnd().getCharacter();
   }
 }

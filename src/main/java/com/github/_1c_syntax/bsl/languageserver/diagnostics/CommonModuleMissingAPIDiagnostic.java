@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -30,14 +30,14 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticT
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
 import com.github._1c_syntax.bsl.languageserver.utils.Keywords;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
-import com.github._1c_syntax.mdclasses.mdo.support.ModuleType;
+import com.github._1c_syntax.bsl.types.ModuleType;
 
 import java.util.Set;
 import java.util.TreeSet;
 
 @DiagnosticMetadata(
   type = DiagnosticType.CODE_SMELL,
-  severity = DiagnosticSeverity.MAJOR,
+  severity = DiagnosticSeverity.MINOR,
   scope = DiagnosticScope.BSL,
   modules = {
     ModuleType.CommonModule
@@ -54,10 +54,10 @@ public class CommonModuleMissingAPIDiagnostic extends AbstractDiagnostic {
 
   private static Set<String> makeRegionsAPI() {
     Set<String> result = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    result.add(Keywords.PUBLIC_REGION_RU);
-    result.add(Keywords.PUBLIC_REGION_EN);
-    result.add(Keywords.INTERNAL_REGION_RU);
-    result.add(Keywords.INTERNAL_REGION_EN);
+    result.add(Keywords.PUBLIC_REGION.getRu());
+    result.add(Keywords.PUBLIC_REGION.getEn());
+    result.add(Keywords.INTERNAL_REGION.getRu());
+    result.add(Keywords.INTERNAL_REGION.getEn());
 
     return result;
   }

@@ -1,8 +1,4 @@
-# Incorrect use of the method (UsageWriteLogEvent)
-
-|     Type     |        Scope        | Severity |    Activated<br>by default    |    Minutes<br>to fix    |               Tags                |
-|:------------:|:-------------------:|:--------:|:-----------------------------:|:-----------------------:|:---------------------------------:|
-| `Code smell` |    `BSL`<br>`OS`    |  `Info`  |             `Yes`             |           `1`           |    `standard`<br>`badpractice`    |
+# Incorrect use of the method "WriteLogEvent" (UsageWriteLogEvent)
 
 <!-- Блоки выше заполняются автоматически, не трогать -->
 ## Description
@@ -59,7 +55,27 @@ Correct code
       Raise;
     EndTry;
 ```
+If an outer attempt makes a log entry, then there is no need to do it again in a nested attempt:
+```bsl
+Процедура ЗагрузитьДанные() Экспорт
+    Попытка
+        ВыполнитьЗаписьДанных();
+    Исключение
+        ЗаписьЖурналаРегистрации(); // <- исключение подавляется с записью в ЖР
+    КонецПопытки;
+КонецПроцедуры
 
+Процедура ВыполнитьЗаписьДанных()
+    НачатьТранзакцию();
+    Попытка
+        // ...
+        ЗафиксироватьТранзакцию();
+    Исключение
+        ОтменитьТранзакцию();
+        ВызватьИсключение; // <- вложенная попытка, запись в ЖР не требуется
+    КонецПопытки;
+КонецПроцедуры
+```
 ## Sources
 <!-- Необходимо указывать ссылки на все источники, из которых почерпнута информация для создания диагностики -->
 <!-- Примеры источников
@@ -70,19 +86,3 @@ Correct code
 
 * [Using the event log (RU)](https://its.1c.ru/db/v8std#content:498:hdoc)
 * [Catching Exceptions in Code (RU)](https://its.1c.ru/db/v8std#content:499:hdoc)
-
-## Snippets
-
-<!-- Блоки ниже заполняются автоматически, не трогать -->
-### Diagnostic ignorance in code
-
-```bsl
-// BSLLS:UsageWriteLogEvent-off
-// BSLLS:UsageWriteLogEvent-on
-```
-
-### Parameter for config
-
-```json
-"UsageWriteLogEvent": false
-```

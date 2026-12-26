@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -34,17 +34,19 @@ import java.util.stream.Collectors;
 public class MarkupContentBuilderConfiguration {
 
   /**
-   * Строит карту построителей контента для всплывающего окна и типов символов.
+   * Строит карту построителей контента для всплывающего окна, ключ — класс
+   * конкретного символа. Использование класса (а не {@link org.eclipse.lsp4j.SymbolKind})
+   * позволяет иметь несколько построителей для одного {@code SymbolKind},
+   * различающихся реализацией {@link Symbol}.
    *
    * @param builders Список зарегистрированных построителей контента для всплывающего окна.
-   * @param <T>      Тип символа ({@link Symbol}).
-   * @return Карта построителей контента для всплывающего окна и типов символов, для которых они предназначены.
+   * @return Карта построителей контента для всплывающего окна и классов символов, для которых они предназначены.
    */
   @Bean
-  public <T extends Symbol> Map<Class<T>, MarkupContentBuilder<T>> markupContentBuilders(
-    Collection<MarkupContentBuilder<T>> builders
+  public Map<Class<? extends Symbol>, MarkupContentBuilder> markupContentBuilders(
+    Collection<MarkupContentBuilder> builders
   ) {
-    return builders.stream().collect(Collectors.toMap(MarkupContentBuilder::getType, Function.identity()));
+    return builders.stream().collect(Collectors.toMap(MarkupContentBuilder::getSymbolClass, Function.identity()));
   }
 
 }

@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -27,14 +27,13 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticP
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
-import com.github._1c_syntax.bsl.languageserver.utils.DiagnosticHelper;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
-import com.github._1c_syntax.mdclasses.common.CompatibilityMode;
+import com.github._1c_syntax.bsl.support.CompatibilityMode;
 import com.github._1c_syntax.utils.CaseInsensitivePattern;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.jspecify.annotations.Nullable;
 
-import javax.annotation.CheckForNull;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -84,7 +83,7 @@ public class TimeoutsInExternalResourcesDiagnostic extends AbstractVisitorDiagno
     }
   }
 
-  private static String getVariableName(@CheckForNull BSLParser.StatementContext statement) {
+  private static String getVariableName(BSLParser.@Nullable StatementContext statement) {
     var variableName = "";
     if (statement != null && statement.assignment() != null) {
       var lValueContext = statement.assignment().lValue();
@@ -191,7 +190,7 @@ public class TimeoutsInExternalResourcesDiagnostic extends AbstractVisitorDiagno
         List<ParseTree> allRuleNodes = new ArrayList<>(Trees.findAllRuleNodes(acceptor, BSLParser.RULE_accessProperty));
         if (!allRuleNodes.isEmpty()) {
 
-          BSLParser.AccessPropertyContext accessProperty = (BSLParser.AccessPropertyContext) allRuleNodes.get(0);
+          BSLParser.AccessPropertyContext accessProperty = (BSLParser.AccessPropertyContext) allRuleNodes.getFirst();
           return PATTERN_TIMEOUT.matcher(accessProperty.getText()).find();
 
         }
@@ -236,8 +235,7 @@ public class TimeoutsInExternalResourcesDiagnostic extends AbstractVisitorDiagno
       .getConfiguration()
       .getCompatibilityMode();
 
-    if (diagnosticCompatibility != null
-      && CompatibilityMode.compareTo(diagnosticCompatibility,
+    if (CompatibilityMode.compareTo(diagnosticCompatibility,
       DiagnosticCompatibilityMode.UNDEFINED.getCompatibilityMode()) != 0) {
 
       if (CompatibilityMode.compareTo(diagnosticCompatibility,

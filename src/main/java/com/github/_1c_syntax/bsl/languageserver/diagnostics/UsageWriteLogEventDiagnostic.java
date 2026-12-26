@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -27,12 +27,13 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticT
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
-import com.github._1c_syntax.bsl.parser.BSLParserRuleContext;
 import com.github._1c_syntax.utils.CaseInsensitivePattern;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.jspecify.annotations.Nullable;
 
-import javax.annotation.Nullable;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -54,10 +55,13 @@ public class UsageWriteLogEventDiagnostic extends AbstractVisitorDiagnostic {
   private static final Pattern PATTERN_DETAIL_ERROR_DESCRIPTION = CaseInsensitivePattern.compile(
     "подробноепредставлениеошибки|detailerrordescription"
   );
+  private static final Pattern PATTERN_BRIEF_ERROR_DESCRIPTION = CaseInsensitivePattern.compile(
+    "краткоепредставлениеошибки|brieferrordescription"
+  );
   private static final Pattern PATTERN_ERROR_INFO = CaseInsensitivePattern.compile(
     "информацияобошибке|errorinfo"
   );
-  private static final Pattern PATTERN_BRIEF_ERROR_DESCRIPTION = CaseInsensitivePattern.compile(
+  private static final Pattern PATTERN_SIMPLE_ERROR_DESCRIPTION = CaseInsensitivePattern.compile(
     "описаниеошибки|errordescription"
   );
   private static final Pattern PATTERN_EVENT_LOG_LEVEL = CaseInsensitivePattern.compile(
@@ -66,53 +70,81 @@ public class UsageWriteLogEventDiagnostic extends AbstractVisitorDiagnostic {
   private static final Pattern PATTERN_ERROR = CaseInsensitivePattern.compile(
     "ошибка|error"
   );
+  private static final Pattern ERROR_PROCESSING_ERROR = CaseInsensitivePattern.compile(
+    "обработкаошибок|errorprocessing"
+  );
 
   private static final int WRITE_LOG_EVENT_METHOD_PARAMS_COUNT = 5;
+  public static final int COMMENTS_PARAM_INDEX = 4;
+  public static final String NO_ERROR_LOG_LEVEL_INSIDE_EXCEPT_BLOCK = "noErrorLogLevelInsideExceptBlock";
+  public static final String NO_DETAIL_ERROR_DESCRIPTION = "noDetailErrorDescription";
+  public static final String WRONG_NUMBER_MESSAGE = "wrongNumberMessage";
+  public static final String NO_SECOND_PARAMETER = "noSecondParameter";
+  public static final String NO_COMMENT = "noComment";
 
   @Override
-  public ParseTree visitGlobalMethodCall(BSLParser.GlobalMethodCallContext ctx) {
+  public ParseTree visitGlobalMethodCall(BSLParser.GlobalMethodCallContext context) {
 
-    if (!checkMethodName(ctx)) {
-      return super.visitGlobalMethodCall(ctx);
+    if (!checkMethodName(context)) {
+      return super.visitGlobalMethodCall(context);
     }
 
-    final var callParams = ctx.doCall().callParamList().callParam();
+    checkParams(context);
+
+    return super.defaultResult();
+  }
+
+  private void checkParams(BSLParser.GlobalMethodCallContext context) {
+    final var callParams = context.doCall().callParamList().callParam();
+    if (!checkFirstParams(context, callParams)) {
+      return;
+    }
+
+    if (isInsideExceptBlock(context)) {
+
+      final var logLevelCtx = callParams.get(1);
+      if (!hasErrorLogLevel(logLevelCtx)) {
+        fireIssue(context, NO_ERROR_LOG_LEVEL_INSIDE_EXCEPT_BLOCK);
+        return;
+      }
+
+      final var commentCtx = callParams.get(COMMENTS_PARAM_INDEX);
+      if (!isCommentCorrect(commentCtx)) {
+        fireIssue(context, NO_DETAIL_ERROR_DESCRIPTION);
+      }
+    }
+  }
+
+  private boolean checkFirstParams(
+    BSLParser.GlobalMethodCallContext context,
+    List<? extends BSLParser.CallParamContext> callParams
+  ) {
     if (callParams.size() < WRITE_LOG_EVENT_METHOD_PARAMS_COUNT) {
-      fireIssue(ctx, "wrongNumberMessage");
-      return super.visitGlobalMethodCall(ctx);
+      fireIssue(context, WRONG_NUMBER_MESSAGE);
+      return false;
     }
 
     final BSLParser.CallParamContext secondParamCtx = callParams.get(1);
     if (secondParamCtx.getChildCount() == 0) {
-      fireIssue(ctx, "noSecondParameter");
-      return super.visitGlobalMethodCall(ctx);
+      fireIssue(context, NO_SECOND_PARAMETER);
+      return false;
     }
 
-    final BSLParser.CallParamContext commentCtx = callParams.get(4);
+    final BSLParser.CallParamContext commentCtx = callParams.get(COMMENTS_PARAM_INDEX);
     if (commentCtx.getChildCount() == 0) {
-      fireIssue(ctx, "noComment");
-      return super.visitGlobalMethodCall(ctx);
+      fireIssue(context, NO_COMMENT);
+      return false;
     }
-
-    if (!hasErrorLogLevel(secondParamCtx) && isInsideExceptBlock(ctx)) {
-      fireIssue(ctx, "noErrorLogLevelInsideExceptBlock");
-      return super.visitGlobalMethodCall(ctx);
-    }
-
-    if (!isCommentCorrect(commentCtx)) {
-      fireIssue(ctx, "noDetailErrorDescription");
-    }
-
-    return super.visitGlobalMethodCall(ctx);
+    return true;
   }
 
-  private static boolean checkMethodName(BSLParser.GlobalMethodCallContext ctx) {
-    return WRITELOGEVENT.matcher(ctx.methodName().getText()).matches();
+  private static boolean checkMethodName(BSLParser.GlobalMethodCallContext context) {
+    return WRITELOGEVENT.matcher(context.methodName().getText()).matches();
   }
 
-  private void fireIssue(BSLParser.GlobalMethodCallContext ctx, String messageKey) {
+  private void fireIssue(BSLParser.GlobalMethodCallContext context, String messageKey) {
     var diagnosticMessage = info.getResourceString(messageKey);
-    diagnosticStorage.addDiagnostic(ctx, diagnosticMessage);
+    diagnosticStorage.addDiagnostic(context, diagnosticMessage);
   }
 
   private static boolean hasErrorLogLevel(BSLParser.CallParamContext callParamContext) {
@@ -120,7 +152,7 @@ public class UsageWriteLogEventDiagnostic extends AbstractVisitorDiagnostic {
       .map(BSLParser.CallParamContext::expression)
       .map(BSLParser.ExpressionContext::member)
       .filter(memberContexts -> memberContexts.size() == 1)
-      .map(memberContexts -> memberContexts.get(0))
+      .map(List::getFirst)
       .map(BSLParser.MemberContext::complexIdentifier)
       .filter(identifier -> identifier.IDENTIFIER() != null);
     if (complexIdentifier.isEmpty()) {
@@ -150,7 +182,7 @@ public class UsageWriteLogEventDiagnostic extends AbstractVisitorDiagnostic {
     if (hasRaiseStatement(codeBlockContext)) {
       return true;
     }
-    return isValidExpression(codeBlockContext, commentsCtx.expression(), true);
+    return isValidCommentExpression(codeBlockContext, commentsCtx.expression(), true);
   }
 
   private static boolean hasRaiseStatement(BSLParser.CodeBlockContext codeBlockContext) {
@@ -166,82 +198,104 @@ public class UsageWriteLogEventDiagnostic extends AbstractVisitorDiagnostic {
   // то проверим, что в присвоении есть ПодробноеПредставлениеОшибки(ИнформацияОбОшибке()
   // если есть какая-то переменная, определенная на уровень выше (например, параметр метода), то не анализируем ее
 
-  private static boolean isValidExpression(
+  private static boolean isValidCommentExpression(
     BSLParser.CodeBlockContext codeBlock,
-    @Nullable BSLParser.ExpressionContext expression,
+    BSLParser.@Nullable ExpressionContext expression,
     boolean checkPrevAssignment
   ) {
     if (expression == null) {
       return true;
     }
-    final var assignmentGlobalCalls = Trees.findAllRuleNodes(expression, BSLParser.RULE_globalMethodCall);
-    if (!assignmentGlobalCalls.isEmpty()) {
-      if (isErrorDescriptionCallCorrect(assignmentGlobalCalls)) {
+    final var methodCalls = Trees.findAllRuleNodes(expression, List.of(BSLParser.RULE_globalMethodCall, BSLParser.RULE_methodCall));
+    if (!methodCalls.isEmpty()) {
+      if (isErrorDescriptionCallCorrect(methodCalls)) {
         return true;
       }
-      if (hasBriefErrorDescription(assignmentGlobalCalls)) {
+      if (hasSimpleErrorDescription(methodCalls) || hasBriefErrorDescription(methodCalls)) {
         return false;
       }
     }
+
     return isValidExpression(expression, codeBlock, checkPrevAssignment);
   }
 
-  private static boolean isErrorDescriptionCallCorrect(Collection<ParseTree> globalCalls) {
-    return globalCalls.stream()
-      .filter(ctx -> ctx instanceof BSLParser.GlobalMethodCallContext)
-      .map(BSLParser.GlobalMethodCallContext.class::cast)
-      .filter(ctx -> isAppropriateName(ctx, PATTERN_DETAIL_ERROR_DESCRIPTION))
-      .anyMatch(UsageWriteLogEventDiagnostic::hasFirstDescendantGlobalCall);
+  private static boolean isErrorDescriptionCallCorrect(Collection<ParserRuleContext> calls) {
+    return calls.stream()
+      .filter(context -> isAppropriateMethodName(context, PATTERN_DETAIL_ERROR_DESCRIPTION))
+      .filter(context -> context instanceof BSLParser.GlobalMethodCallContext
+        || (context instanceof BSLParser.MethodCallContext methodCallContext && isErrorProcessingCall(methodCallContext)))
+      .anyMatch(UsageWriteLogEventDiagnostic::hasFirstDescendantGlobalCallWithPatternError);
   }
 
-  private static boolean isAppropriateName(
-    BSLParser.GlobalMethodCallContext ctx,
+  private static boolean isAppropriateMethodName(
+    ParserRuleContext context,
     Pattern patternDetailErrorDescription
   ) {
-    return patternDetailErrorDescription.matcher(ctx.methodName().getText()).matches();
+    BSLParser.MethodNameContext methodNameContext = context.getRuleContext(BSLParser.MethodNameContext.class, 0);
+    return patternDetailErrorDescription.matcher(methodNameContext.getText()).matches();
   }
 
-  private static boolean hasFirstDescendantGlobalCall(BSLParser.GlobalMethodCallContext globalCallCtx) {
+  private static boolean isErrorProcessingCall(BSLParser.MethodCallContext methodCallContext) {
+    return Optional.of(methodCallContext)
+      .map(ParserRuleContext::getParent)
+      .filter(context -> context instanceof BSLParser.AccessCallContext)
+      .map(ParserRuleContext::getParent)
+      .filter(context -> context instanceof BSLParser.ModifierContext)
+      .map(ParserRuleContext::getParent)
+      .filter(context -> context instanceof BSLParser.ComplexIdentifierContext)
+      .map(BSLParser.ComplexIdentifierContext.class::cast)
+      .map(BSLParser.ComplexIdentifierContext::IDENTIFIER)
+      .filter(terminalNode -> ERROR_PROCESSING_ERROR.matcher(terminalNode.getText()).matches())
+      .isPresent();
+  }
+
+  private static boolean hasFirstDescendantGlobalCallWithPatternError(ParserRuleContext globalCallCtx) {
     return Trees.findAllRuleNodes(globalCallCtx, BSLParser.RULE_globalMethodCall).stream()
       .map(BSLParser.GlobalMethodCallContext.class::cast)
-      .anyMatch(ctx -> isAppropriateName(ctx, PATTERN_ERROR_INFO));
+      .anyMatch(context -> isAppropriateMethodName(context, PATTERN_ERROR_INFO));
   }
 
-  private static boolean hasBriefErrorDescription(Collection<ParseTree> globalCalls) {
+  private static boolean hasSimpleErrorDescription(Collection<ParserRuleContext> globalCalls) {
     return globalCalls.stream()
-      .filter(ctx -> ctx instanceof BSLParser.GlobalMethodCallContext)
-      .anyMatch(ctx -> isAppropriateName((BSLParser.GlobalMethodCallContext) ctx, PATTERN_BRIEF_ERROR_DESCRIPTION));
+      .filter(context -> context instanceof BSLParser.GlobalMethodCallContext)
+      .anyMatch(context -> isAppropriateMethodName(context, PATTERN_SIMPLE_ERROR_DESCRIPTION));
   }
 
-  private static boolean isValidExpression(BSLParser.ExpressionContext ctx, BSLParser.CodeBlockContext codeBlock,
+  private static boolean hasBriefErrorDescription(Collection<ParserRuleContext> calls) {
+    return calls.stream()
+      .filter(context -> isAppropriateMethodName(context, PATTERN_BRIEF_ERROR_DESCRIPTION))
+      .anyMatch(context -> context instanceof BSLParser.GlobalMethodCallContext
+        || (context instanceof BSLParser.MethodCallContext methodCallContext && isErrorProcessingCall(methodCallContext)));
+  }
+
+  private static boolean isValidExpression(BSLParser.ExpressionContext context, BSLParser.CodeBlockContext codeBlock,
                                            boolean checkPrevAssignment) {
-    return ctx.member().stream()
+    return context.member().stream()
       .allMatch(memberContext -> isValidExpression(memberContext, codeBlock, checkPrevAssignment));
   }
 
-  private static boolean isValidExpression(BSLParser.MemberContext ctx, BSLParser.CodeBlockContext codeBlock,
+  private static boolean isValidExpression(BSLParser.MemberContext context, BSLParser.CodeBlockContext codeBlock,
                                            boolean checkPrevAssignment) {
-    if (!isInsideExceptBlock(codeBlock) && ctx.constValue() != null) {
-      return true;
-    } else {
-      if (checkPrevAssignment) {
-        final var complexIdentifier = ctx.complexIdentifier();
-        if (complexIdentifier != null) {
-          return isValidVarAssignment(complexIdentifier, codeBlock);
-        }
-      }
+    if (context.constValue() != null) {
       return false;
     }
+    if (checkPrevAssignment) {
+      final var complexIdentifier = context.complexIdentifier();
+      if (complexIdentifier != null) {
+        return isValidVarAssignment(complexIdentifier, codeBlock);
+      }
+    }
+    return false;
   }
 
   private static boolean isValidVarAssignment(
-    BSLParser.ComplexIdentifierContext var,
+    BSLParser.ComplexIdentifierContext identifierContext,
     BSLParser.CodeBlockContext codeBlock
   ) {
-    String varName = var.getText();
+    String varName = identifierContext.getText();
     return getAssignment(varName, codeBlock)
       .map(BSLParser.AssignmentContext::expression)
-      .map(expression -> isValidExpression(codeBlock, expression, false))
+      .map(expression -> isValidCommentExpression(codeBlock, expression, false))
       .orElse(true);
   }
 
@@ -257,8 +311,8 @@ public class UsageWriteLogEventDiagnostic extends AbstractVisitorDiagnostic {
       .filter(assignmentContext -> assignmentContext.lValue().getText().equalsIgnoreCase(varName));
   }
 
-  private static boolean isInsideExceptBlock(BSLParserRuleContext ctx) {
-    return Trees.getRootParent(ctx, BSLParser.RULE_exceptCodeBlock) != null;
+  private static boolean isInsideExceptBlock(ParserRuleContext context) {
+    return Trees.getRootParent(context, BSLParser.RULE_exceptCodeBlock) != null;
   }
 
 }

@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -28,13 +28,18 @@ import com.github._1c_syntax.bsl.parser.SDBLTokenizer;
 import com.github._1c_syntax.utils.CaseInsensitivePattern;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
-import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringJoiner;
 import java.util.regex.Pattern;
 
+/**
+ * Вычислитель запросов СДБЛ в коде.
+ * <p>
+ * Извлекает запросы на языке СДБЛ (язык запросов 1С) из строковых литералов
+ * и преобразует их в токенизированное представление.
+ */
 public class QueryComputer extends BSLParserBaseVisitor<ParseTree> implements Computer<List<SDBLTokenizer>> {
 
   /**
@@ -93,7 +98,7 @@ public class QueryComputer extends BSLParserBaseVisitor<ParseTree> implements Co
     var startLine = 0;
     var startEmptyLines = "";
     if (!ctx.getTokens().isEmpty()) {
-      startLine = ctx.getTokens().get(0).getLine();
+      startLine = ctx.getTokens().getFirst().getLine();
       startEmptyLines = "\n".repeat(startLine - 1);
     }
 
@@ -104,10 +109,11 @@ public class QueryComputer extends BSLParserBaseVisitor<ParseTree> implements Co
     var partString = "";
     var strings = new StringJoiner("\n");
     var stringsBuff = new StringJoiner("\n");
+    var lineStartLine = startLine;
     for (Token token : ctx.getTokens()) {
 
       // бывает несколько токенов строки в одной строе файла
-      // добавляем часть строки только в случае находления ее на другой строке файла
+      // добавляем часть строки только в случае нахождения ее на другой строке файла
       if (token.getLine() != prevTokenLine && prevTokenLine != -1) {
         strings.add(partString);
         partString = "";
@@ -115,9 +121,14 @@ public class QueryComputer extends BSLParserBaseVisitor<ParseTree> implements Co
 
       // если новый токен строки находится на той же строке файла, что и предыдущий, то добавляем его к ней
       if (token.getLine() == prevTokenLine && prevTokenLine != -1) {
-        var newString = getString(startLine, token);
-        partString = newString.substring(partString.length());
+        var newString = getString(lineStartLine, token);
+        if (newString.length() > partString.length()) {
+          partString = newString.substring(partString.length());
+        } else {
+          partString = "";
+        }
       } else {
+        lineStartLine = startLine;
         partString = getString(startLine, token);
       }
 
@@ -143,7 +154,6 @@ public class QueryComputer extends BSLParserBaseVisitor<ParseTree> implements Co
     return ctx;
   }
 
-  @NotNull
   private static String getString(int startLine, Token token) {
     var string = addEmptyLines(startLine, token) + " ".repeat(token.getCharPositionInLine());
     if (token.getText().startsWith("|")) {
@@ -156,7 +166,7 @@ public class QueryComputer extends BSLParserBaseVisitor<ParseTree> implements Co
 
   private static String trimLastQuote(String text) {
     var quoteCount = text.length() - text.replace("\"", "").length();
-    if (quoteCount % 2 == 1) {
+    if (quoteCount % 2 != 0) {
       String newString;
       var quotePosition = text.lastIndexOf("\"");
       newString = text.substring(0, quotePosition) + " ";
@@ -193,7 +203,7 @@ public class QueryComputer extends BSLParserBaseVisitor<ParseTree> implements Co
     var strings = new StringJoiner("");
     while (matcher.find()) {
       var quotesLineLength = matcher.group(0).length();
-      var emptyString = (" ".repeat(quotesLineLength / 2)).intern();
+      var emptyString = (" ".repeat(quotesLineLength / 2));
       strings.add(newText.substring(0, matcher.start()) + (leftQuoteFound ? "" : emptyString)
         + matcher.group(0).substring(0, quotesLineLength / 2) + (leftQuoteFound ? emptyString : ""));
 

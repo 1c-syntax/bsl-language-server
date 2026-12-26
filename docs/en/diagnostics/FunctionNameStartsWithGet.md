@@ -1,39 +1,29 @@
 # Function name shouldn't start with "Получить" (FunctionNameStartsWithGet)
 
-|     Type     |        Scope        | Severity |    Activated<br>by default    |    Minutes<br>to fix    |    Tags    |
-|:------------:|:-------------------:|:--------:|:-----------------------------:|:-----------------------:|:----------:|
-| `Code smell` |    `BSL`<br>`OS`    |  `Info`  |             `No`              |           `3`           | `standard` |
-
 <!-- Блоки выше заполняются автоматически, не трогать -->
 ## Description
 
-In the name of the function, the word get superfluous since function by definition returns a value.
+The word `Получить` is redundant in a function name because a function returns a value by definition.
+
+The `prefixes` parameter accepts a comma-separated list, for example `"АЯ_, БСП_"`.
+The rule checks both the original name and the name following any one configured prefix, case-insensitively.
+Prefixes are literal text, not regular expressions. Surrounding whitespace and empty entries are ignored.
+The default empty value checks only the original name. Prefixes are not stripped repeatedly.
+
+The rule checks the Russian word `Получить`; it does not check English `Get`.
 
 ## Examples
+
+With `"prefixes": "АЯ_"`, `АЯ_ПолучитьВажныеДанные()` is also reported.
+
 ```bsl
-// Not correct: 
-Function GetNameByCode()
+// Incorrect: 
+Function ПолучитьИмяПоКоду()
 
 // Correct: 
-Function NameByCode()
+Function ИмяПоКоду()
 ```
 
 
 ## Sources
-* Source: [Standard: Names of procedures and functions c 6.1](https://its.1c.ru/db/v8std#content:647:hdoc)
-
-## Snippets
-
-<!-- Блоки ниже заполняются автоматически, не трогать -->
-### Diagnostic ignorance in code
-
-```bsl
-// BSLLS:FunctionNameStartsWithGet-off
-// BSLLS:FunctionNameStartsWithGet-on
-```
-
-### Parameter for config
-
-```json
-"FunctionNameStartsWithGet": false
-```
+* Source: [Standard: Names of procedures and functions c 6.1 (RU)](https://its.1c.ru/db/v8std#content:647:hdoc)

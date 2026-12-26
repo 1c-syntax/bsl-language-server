@@ -1,16 +1,5 @@
 # Magic numbers (MagicNumber)
 
-|     Type     |        Scope        | Severity |    Activated<br>by default    |    Minutes<br>to fix    |     Tags      |
-|:------------:|:-------------------:|:--------:|:-----------------------------:|:-----------------------:|:-------------:|
-| `Code smell` |    `BSL`<br>`OS`    | `Minor`  |             `Yes`             |           `1`           | `badpractice` |
-
-## Parameters
-
-
-|        Name         |   Type    |                     Description                      | Default value |
-|:-------------------:|:---------:|:----------------------------------------------------:|:-------------:|
-| `authorizedNumbers` | `String`  | `allowed numbers, coma separated. Example:-1,0,1,60` |   `-1,0,1`    |
-| `allowMagicIndexes` | `Boolean` |                `allow magic indexes`                 |    `true`     |
 <!-- Блоки выше заполняются автоматически, не трогать -->
 ## Description
 
@@ -42,21 +31,29 @@ Function GetsTheInterval (Duration in Seconds)
 End Function
 ```
 
-## Snippets
+## Exceptions
 
-<!-- Блоки ниже заполняются автоматически, не трогать -->
-### Diagnostic ignorance in code
+Magic numbers used in structures and correspondences are not considered errors, as they are used as keys or values in data structures where the context is clear:
 
 ```bsl
-// BSLLS:MagicNumber-off
-// BSLLS:MagicNumber-on
-```
+// Structure insert - no error
+Structure = New Structure;
+Structure.Insert("MyVariable", 20); // No error
+Structure.Insert("AnotherVariable", 42); // No error
 
-### Parameter for config
+// Structure constructor - no error
+Structure2 = New Structure("Field1, Field2", 5, 15); // No error
 
-```json
-"MagicNumber": {
-    "authorizedNumbers": "-1,0,1",
-    "allowMagicIndexes": true
-}
+// Direct structure property assignment - no error
+StructureWithFields = New Structure("MyVariable, AnotherField");
+StructureWithFields.MyVariable = 20; // No error
+StructureWithFields.AnotherField = 50; // No error
+
+// Fixed structure - no error
+FixedStructure = New FixedStructure("Value", 200); // No error
+
+// Correspondence - no error (both key and value)
+Correspondence = New Correspondence;
+Correspondence.Insert("Code", 123); // No error
+Correspondence.Insert(1980, "Olympics in Moscow"); // No error
 ```

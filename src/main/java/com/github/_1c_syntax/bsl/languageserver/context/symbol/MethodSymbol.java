@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -21,74 +21,53 @@
  */
 package com.github._1c_syntax.bsl.languageserver.context.symbol;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.Annotation;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.CompilerDirectiveKind;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.description.MethodDescription;
-import lombok.Builder;
-import lombok.EqualsAndHashCode;
-import lombok.Getter;
-import lombok.Setter;
-import lombok.ToString;
-import lombok.Value;
-import lombok.experimental.NonFinal;
+import com.github._1c_syntax.bsl.parser.description.MethodDescription;
 import org.eclipse.lsp4j.Range;
-import org.eclipse.lsp4j.SymbolKind;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-@Value
-@Builder
-@EqualsAndHashCode(exclude = {"children", "parent"})
-@ToString(exclude = {"children", "parent"})
-public class MethodSymbol implements SourceDefinedSymbol, Exportable, Describable {
-  String name;
+/**
+ * Символ метода или функции.
+ * <p>
+ * Представляет метод или функцию в модуле BSL с информацией о параметрах,
+ * аннотациях, экспортности и вложенных элементах.
+ */
+public interface MethodSymbol extends SourceDefinedSymbol, Exportable, Describable {
+  String getName();
 
-  @Builder.Default
-  SymbolKind symbolKind = SymbolKind.Method;
-
-  DocumentContext owner;
-  Range range;
-  Range subNameRange;
-
-  @Getter
-  @Setter
-  @Builder.Default
-  @NonFinal
-  Optional<SourceDefinedSymbol> parent = Optional.empty();
-
-  @Builder.Default
-  List<SourceDefinedSymbol> children = new ArrayList<>();
-
-  boolean function;
-  boolean export;
-  Optional<MethodDescription> description;
-
-  boolean deprecated;
-
-  @Builder.Default
-  List<ParameterDefinition> parameters = new ArrayList<>();
-
-  @Builder.Default
-  Optional<CompilerDirectiveKind> compilerDirectiveKind = Optional.empty();
-  @Builder.Default
-  List<Annotation> annotations = new ArrayList<>();
-
-  public Optional<RegionSymbol> getRegion() {
-    return getParent()
-      .filter(RegionSymbol.class::isInstance)
-      .map(RegionSymbol.class::cast);
-  }
+  boolean isFunction();
 
   @Override
-  public void accept(SymbolTreeVisitor visitor) {
-    visitor.visitMethod(this);
-  }
+  boolean isExport();
+
+  boolean isDeprecated();
+
+  /**
+   * Объявлен ли метод с ключевым словом {@code Асинх} ({@code Async}).
+   */
+  boolean isAsync();
+
+  List<ParameterDefinition> getParameters();
 
   @Override
-  public Range getSelectionRange() {
-    return getSubNameRange();
-  }
+  Optional<MethodDescription> getDescription();
+
+  Optional<CompilerDirectiveKind> getCompilerDirectiveKind();
+
+  List<Annotation> getAnnotations();
+
+  /**
+   * Диапазон имени метода/конструктора (без ключевых слов и параметров) —
+   * используется как selection-range и для матчинга позиции к символу.
+   */
+  Range getSubNameRange();
+
+  /**
+   * Регион/область, в которой объявлен метод/конструктор, если он находится
+   * непосредственно внутри {@link RegionSymbol}.
+   */
+  Optional<RegionSymbol> getRegion();
 }

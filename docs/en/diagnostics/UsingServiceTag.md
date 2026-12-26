@@ -1,15 +1,5 @@
 # Using service tags (UsingServiceTag)
 
-|     Type     |        Scope        | Severity |    Activated<br>by default    |    Minutes<br>to fix    |     Tags      |
-|:------------:|:-------------------:|:--------:|:-----------------------------:|:-----------------------:|:-------------:|
-| `Code smell` |    `BSL`<br>`OS`    |  `Info`  |             `Yes`             |           `0`           | `badpractice` |
-
-## Parameters
-
-
-|     Name      |   Type   |  Description   |                                                                                                             Default value                                                                                                             |
-|:-------------:|:--------:|:--------------:|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------:|
-| `serviceTags` | `String` | `Service tags` | `todo|fixme|!!|mrg|@|отладка|debug|для\s*отладки|(\{\{|\}\})КОНСТРУКТОР_|(\{\{|\}\})MRG|Вставить\s*содержимое\s*обработчика|Paste\s*handler\s*content|Insert\s*handler\s*code|Insert\s*handler\s*content|Insert\s*handler\s*contents` |
 <!-- Блоки выше заполняются автоматически, не трогать -->
 ## Description
 
@@ -31,22 +21,38 @@ The diagnostic finds use of service tags in comments. Tags list:
 * Insert handler contents
 * Paste handler content
 
-Tags list can be extended via options.
+The `serviceTags` parameter replaces the entire default regular expression.
+To keep the default tags (including tags added in future versions), leave it unchanged:
 
-## Snippets
+* `additionalServiceTags` — a regular expression for additional tags. Empty by default (no additions).
+* `excludedServiceTags` — a regular expression for exclusions. Empty by default (no exclusions).
 
-<!-- Блоки ниже заполняются автоматически, не трогать -->
-### Diagnostic ignorance in code
+Empty and whitespace-only values disable the respective additions or exclusions.
+Exclusions apply to each matched tag and take precedence over both tag sets.
+An excluded tag does not hide another tag in the same comment: for example, with `@` excluded,
+`// @strict-types // TODO: check` still produces a diagnostic for `TODO`.
+Each comment produces at most one diagnostic: a non-excluded tag from `serviceTags` takes priority over additional tags.
 
-```bsl
-// BSLLS:UsingServiceTag-off
-// BSLLS:UsingServiceTag-on
-```
+Expressions match the text after `//` and optional whitespace, case-insensitively, including Cyrillic letters.
+Spaces in expressions are ignored; use `\s` for whitespace and `\#` for a literal `#`.
+Word boundaries are not added automatically: `todo` also matches `todos`; use `todo\b` to match a whole word.
+Backslashes must be doubled in JSON: `"todo\\b"`.
+For backreferences, the first user capture group has number 2.
+Each expression has its own capture group numbering.
 
-### Parameter for config
+For example, exclude EDT annotations starting with `@` and add the `REVIEW` tag while keeping the other default tags:
 
 ```json
-"UsingServiceTag": {
-    "serviceTags": "todo|fixme|!!|mrg|@|отладка|debug|для\\s*отладки|(\\{\\{|\\}\\})КОНСТРУКТОР_|(\\{\\{|\\}\\})MRG|Вставить\\s*содержимое\\s*обработчика|Paste\\s*handler\\s*content|Insert\\s*handler\\s*code|Insert\\s*handler\\s*content|Insert\\s*handler\\s*contents"
+{
+  "diagnostics": {
+    "parameters": {
+      "UsingServiceTag": {
+        "excludedServiceTags": "@",
+        "additionalServiceTags": "review\\b"
+      }
+    }
+  }
 }
 ```
+
+These parameters also apply when `serviceTags` is customized.

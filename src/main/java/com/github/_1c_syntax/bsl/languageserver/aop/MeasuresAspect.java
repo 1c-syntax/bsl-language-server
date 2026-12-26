@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -22,30 +22,36 @@
 package com.github._1c_syntax.bsl.languageserver.aop;
 
 import com.github._1c_syntax.bsl.languageserver.aop.measures.MeasureCollector;
+import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.BSLDiagnostic;
+import jakarta.annotation.PreDestroy;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.AfterReturning;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.annotation.Before;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import javax.annotation.PreDestroy;
 import java.io.File;
 import java.util.Collection;
 
+/**
+ * Аспект для сбора метрик производительности.
+ * <p>
+ * Перехватывает вызовы методов для измерения времени их выполнения
+ * при включенном режиме сбора метрик.
+ */
 @Aspect
-@Slf4j
 @NoArgsConstructor
 public class MeasuresAspect {
 
-  @Setter(onMethod = @__({@Autowired}))
-  private MeasureCollector measureCollector;
+  @Setter(onMethod_ = {@Autowired})
+  private @Nullable MeasureCollector measureCollector;
 
   @PreDestroy
   void destroy() {
@@ -60,6 +66,24 @@ public class MeasuresAspect {
     var diagnostic = (BSLDiagnostic) jp.getThis();
     var diagnosticCode = diagnostic.getInfo().getCode().getStringValue();
     return measureCollector.measureIt(jp::proceed, "diagnostic: " + diagnosticCode);
+  }
+
+  @Before("Pointcuts.isDocumentContext() && execution(* computeSymbolTree(..))")
+  public void measureGetTokens(JoinPoint jp) {
+    if (measureCollector == null) {
+      return;
+    }
+    var documentContext = (DocumentContext) jp.getTarget();
+    measureCollector.measureIt(documentContext::getTokens, "context: tokens");
+    measureCollector.measureIt(documentContext::getAst, "context: ast");
+  }
+
+  @Around("Pointcuts.isDocumentContext() && execution(* computeSymbolTree(..))")
+  public Object measureComputeSymbolTree(ProceedingJoinPoint jp) throws Throwable {
+    if (measureCollector == null) {
+      return jp.proceed();
+    }
+    return measureCollector.measureIt(jp::proceed, "context: symbolTree");
   }
 
   @Before("Pointcuts.isServerContext() && execution(* populateContext(..)) && args(files)")

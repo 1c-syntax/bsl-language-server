@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -24,39 +24,35 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.configuration.diagnostics.Mode;
 import com.github._1c_syntax.bsl.languageserver.configuration.diagnostics.SkipSupport;
+import com.github._1c_syntax.bsl.languageserver.context.AbstractServerContextAwareTest;
 import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
-import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.infrastructure.DiagnosticsConfiguration;
 import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAndAfterClass;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
-import com.github._1c_syntax.mdclasses.common.CompatibilityMode;
-import com.github._1c_syntax.mdclasses.mdo.support.ModuleType;
-import com.github._1c_syntax.mdclasses.supportconf.SupportConfiguration;
-import com.github._1c_syntax.mdclasses.supportconf.SupportVariant;
+import com.github._1c_syntax.bsl.support.CompatibilityMode;
+import com.github._1c_syntax.bsl.support.SupportVariant;
+import com.github._1c_syntax.bsl.types.ModuleType;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
 @SpringBootTest
 @CleanupContextBeforeClassAndAfterClass
-class DiagnosticsTest {
+class DiagnosticsTest extends AbstractServerContextAwareTest {
 
-  @Autowired
-  private LanguageServerConfiguration configuration;
-  @Autowired
-  protected ServerContext context;
+  protected LanguageServerConfiguration configuration;
   @Autowired
   protected DiagnosticsConfiguration diagnosticsConfiguration;
 
@@ -64,13 +60,17 @@ class DiagnosticsTest {
 
   @BeforeEach
   void createDocumentContext() {
-    documentContext = TestUtils.getDocumentContext("");
+    initServerContext();
+    configuration = context.getLanguageServerConfiguration();
+    documentContext = TestUtils.getDocumentContext("", context);
   }
 
   @Test
   void testCompatibilityMode() {
     // given
-    documentContext = spy(TestUtils.getDocumentContext(""));
+    initServerContext("src/test/resources/metadata/designer", false);
+    configuration = context.getLanguageServerConfiguration();
+    documentContext = spy(TestUtils.getDocumentContext("", context));
     var serverContext = spy(context);
     var bslConfiguration = spy(serverContext.getConfiguration());
 
@@ -96,7 +96,7 @@ class DiagnosticsTest {
   @Test
   void testModuleType() {
     // given
-    documentContext = spy(TestUtils.getDocumentContext(""));
+    documentContext = spy(TestUtils.getDocumentContext("", context));
 
     // when-then pairs
     doReturn(ModuleType.CommandModule).when(documentContext).getModuleType();
@@ -119,102 +119,103 @@ class DiagnosticsTest {
   @Test
   void testAllScope() {
     // given
-    documentContext = spy(TestUtils.getDocumentContext(""));
+    documentContext = spy(TestUtils.getDocumentContext("", context));
 
     // when-then pairs
     doReturn(ModuleType.CommonModule).when(documentContext).getModuleType();
     doReturn(FileType.BSL).when(documentContext).getFileType();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
-      .anyMatch(diagnostic -> diagnostic instanceof UnusedLocalMethodDiagnostic);
+      .anyMatch(UnusedLocalMethodDiagnostic.class::isInstance);
 
+    // UnusedLocalMethodDiagnostic не привязан к ModuleType — фильтрация по типу модуля
+    // и наличию HBK выполняется внутри check.
     doReturn(ModuleType.UNKNOWN).when(documentContext).getModuleType();
     doReturn(FileType.BSL).when(documentContext).getFileType();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
-      .noneMatch(diagnostic -> diagnostic instanceof UnusedLocalMethodDiagnostic);
+      .anyMatch(UnusedLocalMethodDiagnostic.class::isInstance);
 
     doReturn(ModuleType.UNKNOWN).when(documentContext).getModuleType();
     doReturn(FileType.OS).when(documentContext).getFileType();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
-      .anyMatch(diagnostic -> diagnostic instanceof UnusedLocalMethodDiagnostic);
+      .anyMatch(UnusedLocalMethodDiagnostic.class::isInstance);
   }
 
   @Test
   void testSkipSupport() {
 
     // given
-    documentContext = spy(TestUtils.getDocumentContext("А = 0"));
-    var supportConfiguration = mock(SupportConfiguration.class);
+    documentContext = spy(TestUtils.getDocumentContext("А = 0", context));
 
     // when-then pairs ComputeDiagnosticsSkipSupport.NEVER
     configuration.getDiagnosticsOptions().setSkipSupport(SkipSupport.NEVER);
-    doReturn(Collections.emptyMap()).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NONE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NONE)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NONE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NOT_SUPPORTED)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NOT_SUPPORTED).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.EDITABLE_SUPPORT_ENABLED)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.EDITABLE_SUPPORT_ENABLED).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NOT_EDITABLE)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NOT_EDITABLE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
     // when-then pairs ComputeDiagnosticsSkipSupport.WITHSUPPORTLOCKED
     configuration.getDiagnosticsOptions().setSkipSupport(SkipSupport.WITH_SUPPORT_LOCKED);
-    doReturn(Collections.emptyMap()).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NONE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NONE)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NONE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NOT_SUPPORTED)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NOT_SUPPORTED).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.EDITABLE_SUPPORT_ENABLED)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.EDITABLE_SUPPORT_ENABLED).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NOT_EDITABLE)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NOT_EDITABLE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isEmpty();
 
     // when-then pairs ComputeDiagnosticsSkipSupport.WITHSUPPORT
     configuration.getDiagnosticsOptions().setSkipSupport(SkipSupport.WITH_SUPPORT);
-    doReturn(Collections.emptyMap()).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NONE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NONE)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NONE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isNotEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NOT_SUPPORTED)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NOT_SUPPORTED).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.EDITABLE_SUPPORT_ENABLED)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.EDITABLE_SUPPORT_ENABLED).when(documentContext)
+      .getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isEmpty();
 
-    doReturn(Map.of(supportConfiguration, SupportVariant.NOT_EDITABLE)).when(documentContext).getSupportVariants();
+    doReturn(SupportVariant.NOT_EDITABLE).when(documentContext).getSupportVariant();
     assertThat(diagnosticsConfiguration.diagnostics(documentContext))
       .isEmpty();
   }
 
   @Test
   void testDiagnosticModeOff() {
-
     // when
     configuration.getDiagnosticsOptions().setMode(Mode.OFF);
 
@@ -223,7 +224,6 @@ class DiagnosticsTest {
 
   @Test
   void testDiagnosticModeOn() {
-
     // when
     configuration.getDiagnosticsOptions().setMode(Mode.ON);
 
@@ -235,7 +235,6 @@ class DiagnosticsTest {
 
   @Test
   void testDiagnosticModeAll() {
-
     // when
     configuration.getDiagnosticsOptions().setMode(Mode.ALL);
 
@@ -247,7 +246,6 @@ class DiagnosticsTest {
 
   @Test
   void testDiagnosticModeOnly() {
-
     // when
     configuration.getDiagnosticsOptions().setMode(Mode.ONLY);
     Map<String, Either<Boolean, Map<String, Object>>> rules = new HashMap<>();
@@ -266,7 +264,6 @@ class DiagnosticsTest {
 
   @Test
   void testDiagnosticModeExcept() {
-
     // when
     configuration.getDiagnosticsOptions().setMode(Mode.EXCEPT);
     Map<String, Either<Boolean, Map<String, Object>>> rules = new HashMap<>();
@@ -284,4 +281,114 @@ class DiagnosticsTest {
     ;
   }
 
+  @Test
+  void testDiagnosticSubsystemsIncludeCheck() {
+    var PATH_TO_METADATA = "src/test/resources/metadata/subSystemFilter";
+    initServerContext(PATH_TO_METADATA);
+    configuration = context.getLanguageServerConfiguration();
+
+    documentContext = spy(TestUtils.getDocumentContext("А = 0", context));
+
+    var form = context.getConfiguration().getPlainChildren().stream()
+      .filter(mdo -> mdo.getName().equalsIgnoreCase("ФормаЭлемента"))
+      .findFirst();
+
+    doReturn(form).when(documentContext).getMdObject();
+    // Без фильтра
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("ПодсистемаКотройНет")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("Подсистема1")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("Подсистема1_1")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("Подсистема1_1_1")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("Подсистема1_1_3")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("Подсистема2")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("Подсистема3")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isEmpty();
+  }
+
+  //
+  @Test
+  void testDiagnosticSubsystemsExcludeCheck() {
+    var PATH_TO_METADATA = "src/test/resources/metadata/subSystemFilter";
+    initServerContext(PATH_TO_METADATA);
+    configuration = context.getLanguageServerConfiguration();
+
+    documentContext = spy(TestUtils.getDocumentContext("А = 0", context));
+
+    var mdObject = context.getConfiguration().getChildren().stream()
+      .filter(mdo -> mdo.getName().equalsIgnoreCase("ОбщийМодуль1"))
+      .findFirst();
+
+    doReturn(mdObject).when(documentContext).getMdObject();
+    // Без фильтра
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setExclude(new TreeSet<>(List.of("ПодсистемаКотройНет")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setExclude(new TreeSet<>(List.of("Подсистема2")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isEmpty();
+  }
+
+  @Test
+  void testDiagnosticSubsystemsIncludeExcludeCheck() {
+    var PATH_TO_METADATA = "src/test/resources/metadata/subSystemFilter";
+    initServerContext(PATH_TO_METADATA);
+    configuration = context.getLanguageServerConfiguration();
+
+    documentContext = spy(TestUtils.getDocumentContext("А = 0", context));
+
+    var mdObject = context.getConfiguration().getChildren().stream()
+      .filter(mdo -> mdo.getName().equalsIgnoreCase("ОбщийМодуль1"))
+      .findFirst();
+
+    doReturn(mdObject).when(documentContext).getMdObject();
+    // Без фильтра
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isNotEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setInclude(new TreeSet<>(List.of("Подсистема2")));
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setExclude(new TreeSet<>(List.of("Подсистема2_2")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isEmpty();
+
+    configuration.getDiagnosticsOptions().getSubsystemsFilter()
+      .setExclude(new TreeSet<>(List.of("Подсистема2")));
+    assertThat(diagnosticsConfiguration.diagnostics(documentContext))
+      .isEmpty();
+  }
 }

@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -28,13 +28,13 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticT
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import com.github._1c_syntax.bsl.languageserver.utils.RelatedInformation;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
-import com.github._1c_syntax.bsl.parser.BSLParserRuleContext;
 import com.github._1c_syntax.bsl.parser.SDBLParser;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.eclipse.lsp4j.DiagnosticRelatedInformation;
+import org.jspecify.annotations.Nullable;
 
-import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -50,32 +50,38 @@ import java.util.stream.Stream;
   type = DiagnosticType.ERROR,
   severity = DiagnosticSeverity.CRITICAL,
   minutesToFix = 2,
+  activatedByDefault = false,
   tags = {
     DiagnosticTag.SQL,
     DiagnosticTag.SUSPICIOUS,
     DiagnosticTag.UNPREDICTABLE
   }
-
 )
 public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorDiagnostic {
 
-  private static final Integer SELECT_ROOT = SDBLParser.RULE_selectedField;
-  private static final Collection<Integer> SELECT_STATEMENTS = Set.of(SELECT_ROOT, SDBLParser.RULE_builtInFunctions);
+  // схема расчета - находится поле из соединения,
+  // далее идет поиск вверх по родительским узлам для проверки вхождения в разных вариациях ЕСТЬNULL или ЕСТЬ NULL
+  // для оптимизации ищем вверх не до начального узла всего дерева, а до узла, в котором искать уже нет смысла
 
-  private static final Integer WHERE_ROOT = SDBLParser.RULE_searchCondition;
-  private static final Collection<Integer> WHERE_STATEMENTS = Set.of(WHERE_ROOT, SDBLParser.RULE_builtInFunctions,
-    SDBLParser.RULE_isNullPredicate);
+  private static final Integer EXCLUDED_TOP_RULE_FOR_SELECT = SDBLParser.RULE_selectedField;
+  private static final Collection<Integer> SELECT_STATEMENTS = Set.of(EXCLUDED_TOP_RULE_FOR_SELECT,
+    SDBLParser.RULE_builtInFunctions, SDBLParser.RULE_isNullPredicate);
 
-  private static final Integer JOIN_ROOT = SDBLParser.RULE_joinPart;
-  private static final Collection<Integer> JOIN_STATEMENTS = Set.of(JOIN_ROOT, SDBLParser.RULE_builtInFunctions);
+  private static final Integer EXCLUDED_TOP_RULE_FOR_WHERE = SDBLParser.RULE_query;
+  private static final Collection<Integer> WHERE_STATEMENTS = Set.of(EXCLUDED_TOP_RULE_FOR_WHERE,
+    SDBLParser.RULE_builtInFunctions, SDBLParser.RULE_isNullPredicate);
 
-  public static final Collection<Integer> RULES_OF_PARENT_FOR_SEARCH_CONDITION = Set.of(SDBLParser.RULE_searchCondition,
+  private static final Integer EXCLUDED_TOP_RULE_FOR_JOIN = SDBLParser.RULE_joinPart;
+  private static final Collection<Integer> JOIN_STATEMENTS = Set.of(EXCLUDED_TOP_RULE_FOR_JOIN,
+    SDBLParser.RULE_builtInFunctions);
+
+  public static final Collection<Integer> RULES_OF_PARENT_FOR_SEARCH_CONDITION = Set.of(SDBLParser.RULE_predicate,
     SDBLParser.RULE_query);
 
   public static final int NOT_WITH_PARENS_EXPR_MEMBERS_COUNT = 4;
   public static final int NOT_IS_NULL_EXPR_MEMBER_COUNT = 2;
 
-  private final List<BSLParserRuleContext> nodesForIssues = new ArrayList<>();
+  private final List<ParserRuleContext> nodesForIssues = new ArrayList<>();
 
   @Override
   public ParseTree visitJoinPart(SDBLParser.JoinPartContext joinPartCtx) {
@@ -94,20 +100,19 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
   private static Stream<String> joinedTables(SDBLParser.JoinPartContext joinPartCtx) {
     return Optional.of(joinPartCtx)
       .stream().flatMap(joinPartContext -> joinedDataSourceContext(joinPartContext).stream())
-      .filter(Objects::nonNull)
       .map(SDBLParser.DataSourceContext::alias)
       .filter(Objects::nonNull)
       .map(SDBLParser.AliasContext::identifier)
-      .map(BSLParserRuleContext::getText);
+      .map(ParserRuleContext::getText);
   }
 
   private static List<SDBLParser.DataSourceContext> joinedDataSourceContext(SDBLParser.JoinPartContext joinPartCtx) {
     final List<SDBLParser.DataSourceContext> result;
-    if (joinPartCtx.LEFT() != null) {
+    if (joinPartCtx.leftJoin() != null) {
       result = Collections.singletonList(joinPartCtx.dataSource());
-    } else if (joinPartCtx.RIGHT() != null) {
+    } else if (joinPartCtx.rightJoin() != null) {
       result = Collections.singletonList(((SDBLParser.DataSourceContext) joinPartCtx.getParent()));
-    } else if (joinPartCtx.FULL() != null) {
+    } else if (joinPartCtx.fullJoin() != null) {
       result = Arrays.asList(((SDBLParser.DataSourceContext) joinPartCtx.getParent()),
         joinPartCtx.dataSource());
     } else {
@@ -128,7 +133,7 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
       });
   }
 
-  private static boolean haveExprNotIsNullInsideWhere(@Nullable SDBLParser.SearchConditionsContext whereCtx) {
+  private static boolean haveExprNotIsNullInsideWhere(SDBLParser.@Nullable LogicalExpressionContext whereCtx) {
     return Optional.ofNullable(whereCtx)
       .stream().flatMap(ctx -> Trees.findAllRuleNodes(ctx, SDBLParser.RULE_isNullPredicate).stream())
       .map(SDBLParser.IsNullPredicateContext.class::cast)
@@ -142,7 +147,7 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
   }
 
   private static boolean haveExprNotIsNullInsideWhere(SDBLParser.IsNullPredicateContext isNullPredicateCtx) {
-    final var parent = (SDBLParser.SearchConditionContext) isNullPredicateCtx.getParent();
+    final var parent = (SDBLParser.PredicateContext) isNullPredicateCtx.getParent();
     if (parent.getChildCount() == NOT_IS_NULL_EXPR_MEMBER_COUNT && parent.NOT() != null) {
       return true;
     }
@@ -150,10 +155,10 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
   }
 
   private static boolean isTerminalNodeNOT(ParseTree node) {
-    return node instanceof TerminalNode && ((TerminalNode) node).getSymbol().getType() == SDBLParser.NOT;
+    return node instanceof TerminalNode terminalNode && terminalNode.getSymbol().getType() == SDBLParser.NOT;
   }
 
-  private static boolean haveExprNotWithParens(SDBLParser.SearchConditionContext ctx) {
+  private static boolean haveExprNotWithParens(SDBLParser.PredicateContext ctx) {
     final var rootCtx = Trees.getRootParent(ctx, RULES_OF_PARENT_FOR_SEARCH_CONDITION);
     if (rootCtx == null || rootCtx.getRuleIndex() == SDBLParser.RULE_query) {
       return false;
@@ -162,14 +167,13 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
   }
 
   private void checkSelect(String tableName, SDBLParser.SelectedFieldsContext columns) {
-    checkStatements(tableName, columns, SELECT_STATEMENTS, SELECT_ROOT, false);
+    checkStatements(tableName, columns, SELECT_STATEMENTS, EXCLUDED_TOP_RULE_FOR_SELECT, true);
   }
 
-  private void checkStatements(String tableName, BSLParserRuleContext expression, Collection<Integer> statements,
+  private void checkStatements(String tableName, ParserRuleContext expression, Collection<Integer> statements,
                                Integer rootForStatement, boolean checkIsNullOperator) {
 
     Trees.findAllRuleNodes(expression, SDBLParser.RULE_column).stream()
-      .filter(Objects::nonNull)
       .filter(SDBLParser.ColumnContext.class::isInstance)
       .map(SDBLParser.ColumnContext.class::cast)
       .filter(columnContext -> checkColumn(tableName, columnContext, statements, rootForStatement, checkIsNullOperator))
@@ -187,7 +191,7 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
       .isPresent();
   }
 
-  private static boolean haveIsNullInsideExprForColumn(BSLParserRuleContext ctx, Collection<Integer> statements,
+  private static boolean haveIsNullInsideExprForColumn(ParserRuleContext ctx, Collection<Integer> statements,
                                                        Integer rootForStatement, boolean checkIsNullOperator) {
     var selectStatement = Trees.getRootParent(ctx, statements);
     if (selectStatement == null || selectStatement.getChildCount() == 0
@@ -201,28 +205,26 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
       || haveIsNullInsideExprForColumn(selectStatement, statements, rootForStatement, checkIsNullOperator);
   }
 
-  private static boolean haveIsNullOperator(BSLParserRuleContext ctx) {
+  private static boolean haveIsNullOperator(ParserRuleContext ctx) {
     return Optional.of(ctx)
       .filter(SDBLParser.IsNullPredicateContext.class::isInstance)
       .map(SDBLParser.IsNullPredicateContext.class::cast)
-      .filter(isNullPredicateContext -> isNullPredicateContext.NOT() == null)
       .isPresent();
   }
 
-  private static boolean haveIsNullFunction(BSLParserRuleContext ctx) {
+  private static boolean haveIsNullFunction(ParserRuleContext ctx) {
     return Optional.of(ctx)
       .filter(SDBLParser.BuiltInFunctionsContext.class::isInstance)
       .map(SDBLParser.BuiltInFunctionsContext.class::cast)
       .map(SDBLParser.BuiltInFunctionsContext::ISNULL)
-      .filter(Objects::nonNull)
       .isPresent();
   }
 
-  private void checkWhere(String tableName, @Nullable SDBLParser.SearchConditionsContext where) {
+  private void checkWhere(String tableName, SDBLParser.@Nullable LogicalExpressionContext where) {
     Optional.ofNullable(where)
       .stream().flatMap(searchConditionsContext -> searchConditionsContext.condidions.stream())
       .forEach(searchConditionContext -> checkStatements(tableName, searchConditionContext,
-        WHERE_STATEMENTS, WHERE_ROOT, true));
+        WHERE_STATEMENTS, EXCLUDED_TOP_RULE_FOR_WHERE, true));
   }
 
   private void checkAllJoins(String tableName, SDBLParser.JoinPartContext currentJoinPart) {
@@ -230,9 +232,9 @@ public class FieldsFromJoinsWithoutIsNullDiagnostic extends AbstractSDBLVisitorD
       .filter(SDBLParser.DataSourceContext.class::isInstance)
       .stream().flatMap(ctx -> ((SDBLParser.DataSourceContext) ctx).joinPart().stream())
       .filter(joinPartContext -> joinPartContext != currentJoinPart)
-      .map(SDBLParser.JoinPartContext::searchConditions)
+      .map(SDBLParser.JoinPartContext::logicalExpression)
       .forEach(searchConditionsContext -> checkStatements(tableName, searchConditionsContext,
-        JOIN_STATEMENTS, JOIN_ROOT, false));
+        JOIN_STATEMENTS, EXCLUDED_TOP_RULE_FOR_JOIN, false));
   }
 
   private List<DiagnosticRelatedInformation> getRelatedInformation(SDBLParser.JoinPartContext self) {

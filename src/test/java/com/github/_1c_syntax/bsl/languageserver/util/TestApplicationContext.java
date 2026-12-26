@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -21,8 +21,8 @@
  */
 package com.github._1c_syntax.bsl.languageserver.util;
 
-import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.stereotype.Component;
@@ -32,12 +32,16 @@ public class TestApplicationContext implements ApplicationContextAware {
   private static ApplicationContext CONTEXT;
 
   @Override
-  public void setApplicationContext(@NotNull ApplicationContext context) throws BeansException {
+  public void setApplicationContext(ApplicationContext context) throws BeansException {
     CONTEXT = context;
   }
 
   public static <T> T getBean(Class<T> requiredType) {
     return CONTEXT.getBean(requiredType);
+  }
+
+  public static <T> ObjectProvider<T> getBeanProvider(Class<T> requiredType) {
+    return CONTEXT.getBeanProvider(requiredType);
   }
 
 }

@@ -1,9 +1,5 @@
 # Missed postfix "ServerCall" (CommonModuleNameServerCall)
 
-|     Type     | Scope | Severity |    Activated<br>by default    |    Minutes<br>to fix    |                            Tags                            |
-|:------------:|:-----:|:--------:|:-----------------------------:|:-----------------------:|:----------------------------------------------------------:|
-| `Code smell` | `BSL` | `Minor`  |             `Yes`             |           `5`           |       `standard`<br>`badpractice`<br>`unpredictable`       |
-
 <!-- Блоки выше заполняются автоматически, не трогать -->
 ## Description
 <!-- Описание диагностики заполняется вручную. Необходимо понятным языком описать смысл и схему работу -->
@@ -13,6 +9,8 @@ Common server modules for calling from the client contain server procedures and 
 * Server (ServerCall is enabled)
 
 Name common server modules to be called from the client according to general rules of naming metadata objects. Make sure they include the "ServerCall" (rus. "ВызовСервера") postfix.
+
+Adopted common modules in configuration extensions are not checked because their properties may be defined in the base configuration. Own common modules in extensions are checked as usual.
 
 ## Examples
 <!-- В данном разделе приводятся примеры, на которые диагностика срабатывает, а также можно привести пример, как можно исправить ситуацию -->
@@ -24,19 +22,3 @@ FilesServerCall, CommonServerCall
 
 
 [Standard: Modules (RU)](https://its.1c.ru/db/v8std#content:469:hdoc:2.2)
-
-## Snippets
-
-<!-- Блоки ниже заполняются автоматически, не трогать -->
-### Diagnostic ignorance in code
-
-```bsl
-// BSLLS:CommonModuleNameServerCall-off
-// BSLLS:CommonModuleNameServerCall-on
-```
-
-### Parameter for config
-
-```json
-"CommonModuleNameServerCall": false
-```

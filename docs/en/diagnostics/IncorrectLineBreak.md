@@ -1,18 +1,5 @@
 # Incorrect expression line break (IncorrectLineBreak)
 
-|     Type     |        Scope        | Severity |    Activated<br>by default    |    Minutes<br>to fix    |               Tags                |
-|:------------:|:-------------------:|:--------:|:-----------------------------:|:-----------------------:|:---------------------------------:|
-| `Code smell` |    `BSL`<br>`OS`    |  `Info`  |             `Yes`             |           `2`           |    `standard`<br>`badpractice`    |
-
-## Parameters
-
-
-|             Name             |   Type    |                                               Description                                               |       Default value        |
-|:----------------------------:|:---------:|:-------------------------------------------------------------------------------------------------------:|:--------------------------:|
-|      `checkFirstSymbol`      | `Boolean` |                            `Check beginning of line for invalid characters`                             |           `true`           |
-| `listOfIncorrectFirstSymbol` | `String`  | `Vertical bar-separated characters that should not start the line (special characters must be escaped)` |        `\)|;|,|\);`        |
-|      `checkLastSymbol`       | `Boolean` |                               `Check end of line for invalid characters`                                |           `true`           |
-| `listOfIncorrectLastSymbol`  | `String`  | `Vertical bar-separated characters that must not end in the line (special characters must be escaped)`  | `ИЛИ|И|OR|AND|\+|-|/|%|\*` |
 <!-- Блоки выше заполняются автоматически, не трогать -->
 ## Description
 <!-- Описание диагностики заполняется вручную. Необходимо понятным языком описать смысл и схему работу -->
@@ -31,8 +18,19 @@ Complex logical conditions in If ... ElseIf ... EndIf should be carried as follo
 * logical operators AND, OR are placed at the beginning of a line, and not at the end of the previous line;
 * all conditions are preceded by the standard first indent, or they are aligned at the start of work without taking into account the logical operator (it is recommended to use spaces to align expressions relative to the first line).
 
+**Examples of configuring exclusions:**
+
+- If your design standard requires a closing brace and statement separator ";" were written *after* the line containing the last parameter, then you need to change the `listOfIncorrectFirstSymbol` parameter
+  - instead of the substring `|\);` (at the end of the setting) you need to write the substring `|\)\s*;\s*\S+`
+  - final version `\)|;|,\s*\S+|\)s*;\s*\S+`
+  - code example is listed in the examples section
+
+Without the specified setting, the rule will issue notes on the closing bracket and the operator separator ";", located on a separate line
+
 ## Examples
 <!-- В данном разделе приводятся примеры, на которые диагностика срабатывает, а также можно привести пример, как можно исправить ситуацию -->
+
+Incorrect:
 
 ```bsl
 AmountDocument = AmountWithoutDiscount +
@@ -40,28 +38,42 @@ AmountDocument = AmountWithoutDiscount +
                  AmountAutomaticDiscount;
 ```
 
+Correct:
+
+```bsl
+AmountDocument = AmountWithoutDiscount 
+    + AmountManualDiscounts 
+    + AmountAutomaticDiscount;
+```
+
+or
+
+```bsl
+AmountDocument = AmountWithoutDiscount 
+                 + AmountManualDiscounts 
+                 + AmountAutomaticDiscount;
+```
+
+An example of a possible arrangement of parameters and a closing bracket with the operator separator ";"
+
+```bsl
+Names = New ValueList;
+Names.Add(Name, 
+                         Synonym);
+```
+
+An example of a possible location of the closing bracket with the operator separator ";" on a separate line:
+- without changing the `listOfIncorrectFirstSymbol` parameter (see above), the diagnostics will generate a issue for such expression wrapping.
+
+```bsl
+Names = New ValueList;
+Names.Add(
+    Name, 
+    Synonym
+);
+```
+
 ## Sources
 <!-- Необходимо указывать ссылки на все источники, из которых почерпнута информация для создания диагностики -->
 
 * Standard: [Wrap expressions (RU)](https://its.1c.ru/db/v8std#content:444:hdoc)
-
-## Snippets
-
-<!-- Блоки ниже заполняются автоматически, не трогать -->
-### Diagnostic ignorance in code
-
-```bsl
-// BSLLS:IncorrectLineBreak-off
-// BSLLS:IncorrectLineBreak-on
-```
-
-### Parameter for config
-
-```json
-"IncorrectLineBreak": {
-    "checkFirstSymbol": true,
-    "listOfIncorrectFirstSymbol": "\\)|;|,|\\);",
-    "checkLastSymbol": true,
-    "listOfIncorrectLastSymbol": "ИЛИ|И|OR|AND|\\+|-|/|%|\\*"
-}
-```

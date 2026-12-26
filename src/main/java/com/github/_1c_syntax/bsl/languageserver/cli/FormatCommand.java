@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -21,9 +21,12 @@
  */
 package com.github._1c_syntax.bsl.languageserver.cli;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
+import com.github._1c_syntax.bsl.languageserver.configuration.LanguageServerConfiguration;
 import com.github._1c_syntax.bsl.languageserver.context.ServerContext;
+import com.github._1c_syntax.bsl.languageserver.context.ServerContextProvider;
+import com.github._1c_syntax.bsl.languageserver.infrastructure.WorkspaceContextHolder;
 import com.github._1c_syntax.bsl.languageserver.providers.FormatProvider;
+import com.github._1c_syntax.bsl.languageserver.utils.BSLFiles;
 import com.github._1c_syntax.utils.Absolute;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
@@ -35,16 +38,17 @@ import org.apache.commons.io.FileUtils;
 import org.eclipse.lsp4j.DocumentFormattingParams;
 import org.eclipse.lsp4j.FormattingOptions;
 import org.eclipse.lsp4j.TextEdit;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.util.Collection;
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.regex.Pattern;
 
 import static picocli.CommandLine.Command;
 import static picocli.CommandLine.Option;
@@ -70,13 +74,19 @@ import static picocli.CommandLine.Option;
   aliases = {"-f", "--format"},
   description = "Format files in source directory",
   usageHelpAutoWidth = true,
-  footer = "@|green Copyright(c) 2018-2020|@")
+  footer = "@|green Copyright(c) 2018-2025|@")
 @Component
 @RequiredArgsConstructor
 public class FormatCommand implements Callable<Integer> {
 
-  private final ServerContext serverContext;
+  private static final Pattern COMMA_PATTERN = Pattern.compile(",");
+  private final ServerContextProvider serverContextProvider;
   private final FormatProvider formatProvider;
+  private final LanguageServerConfiguration configuration;
+  @Qualifier("cliExecutor")
+  private final ExecutorService cliExecutor;
+
+  private ServerContext serverContext;
 
   @Option(
     names = {"-h", "--help"},
@@ -97,50 +107,84 @@ public class FormatCommand implements Callable<Integer> {
   private boolean silentMode;
 
   public Integer call() {
-    serverContext.clear();
+    serverContextProvider.clear();
 
-    Path srcDir = Absolute.path(srcDirOption);
-    if (!srcDir.toFile().exists()) {
-      LOGGER.error("Source dir `{}` is not exists", srcDir);
-      return 1;
+    String[] filePaths = COMMA_PATTERN.split(srcDirOption);
+
+    // Create workspace based on first file path
+    var srcDir = Absolute.path(filePaths[0]);
+    if (!srcDir.toFile().isDirectory()) {
+      srcDir = srcDir.getParent();
     }
+    serverContext = serverContextProvider.addWorkspace(srcDir.toUri());
+    // Язык ключевых слов форматтер берёт из метаданных конфигурации, а до конца подготовки
+    // рабочая область выглядит как каталог без конфигурации.
+    serverContext.awaitPreparation();
 
-    Collection<File> files;
+    try (var ctx = WorkspaceContextHolder.forUri(srcDir.toUri())) {
+      List<File> files = findFilesForFormatting(filePaths);
+      if (files.isEmpty()) {
+        return 1;
+      }
 
-    if(srcDir.toFile().isDirectory()) {
-      files = FileUtils.listFiles(srcDir.toFile(), new String[]{"bsl", "os"}, true);
-    } else {
-      files = Collections.singletonList(srcDir.toFile());
+      if (silentMode) {
+        cliExecutor.submit(() ->
+          files.parallelStream().forEach(this::formatFile)
+        ).get();
+      } else {
+        try (ProgressBar pb = new ProgressBarBuilder()
+          .setTaskName("Formatting files...")
+          .setInitialMax(files.size())
+          .setStyle(ProgressBarStyle.ASCII)
+          .build()) {
+          cliExecutor.submit(() ->
+            files.parallelStream()
+              .forEach((File file) -> {
+                pb.step();
+                formatFile(file);
+              })
+          ).get();
+        }
+      }
+
+      return 0;
+    } catch (ExecutionException e) {
+      throw new IllegalStateException("Error formatting files", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while formatting files", e);
     }
+  }
 
-    if (silentMode) {
-      files.parallelStream().forEach(this::formatFile);
-    } else {
-      try (ProgressBar pb = new ProgressBarBuilder()
-        .setTaskName("Formatting files...")
-        .setInitialMax(files.size())
-        .setStyle(ProgressBarStyle.ASCII)
-        .build()) {
-        files.parallelStream()
-          .forEach((File file) -> {
-            pb.step();
-            formatFile(file);
-          });
+  private List<File> findFilesForFormatting(String[] filePaths) {
+    var excludePaths = configuration.getExcludePaths();
+    List<File> files = new ArrayList<>();
+    for (String filePath : filePaths) {
+      var srcDir = Absolute.path(filePath);
+      if (!srcDir.toFile().exists()) {
+        LOGGER.error("Source dir `{}` is not exists", srcDir);
+        continue;
+      }
+
+      if (srcDir.toFile().isDirectory()) {
+        files.addAll(BSLFiles.listBslFiles(srcDir, excludePaths));
+      } else {
+        files.add(srcDir.toFile());
       }
     }
 
-    return 0;
+    return files;
   }
 
   @SneakyThrows
   private void formatFile(File file) {
-    String textDocumentContent = FileUtils.readFileToString(file, StandardCharsets.UTF_8);
-    final URI uri = file.toURI();
+    var uri = Absolute.uri(file);
 
-    var documentContext = serverContext.addDocument(uri, textDocumentContent, 1);
+    var documentContext = serverContext.addDocument(uri);
+    serverContext.rebuildDocument(documentContext);
 
-    DocumentFormattingParams params = new DocumentFormattingParams();
-    FormattingOptions options = new FormattingOptions();
+    var params = new DocumentFormattingParams();
+    var options = new FormattingOptions();
     options.setInsertSpaces(false);
 
     params.setOptions(options);
@@ -152,7 +196,7 @@ public class FormatCommand implements Callable<Integer> {
       return;
     }
 
-    final TextEdit textEdit = formatting.get(0);
+    final TextEdit textEdit = formatting.getFirst();
     final String newText = textEdit.getNewText();
     FileUtils.writeStringToFile(file, newText, StandardCharsets.UTF_8);
   }

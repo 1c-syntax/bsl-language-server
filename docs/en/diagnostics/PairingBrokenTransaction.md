@@ -1,13 +1,16 @@
 # Violation of pairing using methods "BeginTransaction()" & "CommitTransaction()" / "RollbackTransaction()" (PairingBrokenTransaction)
 
-|  Type   |        Scope        | Severity |    Activated<br>by default    |    Minutes<br>to fix    |    Tags    |
-|:-------:|:-------------------:|:--------:|:-----------------------------:|:-----------------------:|:----------:|
-| `Error` |    `BSL`<br>`OS`    | `Major`  |             `Yes`             |          `15`           | `standard` |
-
 <!-- Блоки выше заполняются автоматически, не трогать -->
 ## Description
 
 Beginning of transaction and it's committing (rollback) have to be executed withing context of the same method.
+
+The diagnostic does not follow `If` / `Return` control flow. Inside a method it matches calls on two independent stacks:
+
+* `BeginTransaction` / `CommitTransaction`
+* `BeginTransaction` / `RollbackTransaction`
+
+Two rollbacks and one begin produce a hit on the second rollback. That is expected.
 
 ## Examples
 
@@ -55,22 +58,25 @@ EndProcedure
 
 ```
 
-## Reference
-
-* [Transactions: Terms of Use](https://its.1c.ru/db/v8std#content:783:hdoc)
-
-## Snippets
-
-<!-- Блоки ниже заполняются автоматически, не трогать -->
-### Diagnostic ignorance in code
+*Incorrect — early rollback inside `Try`*
 
 ```bsl
-// BSLLS:PairingBrokenTransaction-off
-// BSLLS:PairingBrokenTransaction-on
+BeginTransaction();
+Try
+    If ShouldExit Then
+        RollbackTransaction();
+        Return;
+    EndIf;
+    CommitTransaction();
+Except
+    RollbackTransaction();
+EndTry;
 ```
 
-### Parameter for config
+The early `RollbackTransaction()` inside `Try` consumes the pair for `BeginTransaction()`. The call in `Except` is left unpaired, so the message is `Missing paired call of "BeginTransaction" for method "RollbackTransaction"`.
 
-```json
-"PairingBrokenTransaction": false
-```
+Do not call `RollbackTransaction()` and then `Return` inside `Try`. If you need to stop before commit, raise an exception and roll back only in `Except`.
+
+## Sources
+
+* [Transactions: Rules of Use (RU)](https://its.1c.ru/db/v8std/content/783/hdoc/_top/)

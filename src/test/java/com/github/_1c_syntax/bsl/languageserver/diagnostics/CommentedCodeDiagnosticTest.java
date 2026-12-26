@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -40,8 +40,23 @@ class CommentedCodeDiagnosticTest extends AbstractDiagnosticTest<CommentedCodeDi
   @Test
   void runTest() {
     List<Diagnostic> diagnostics = getDiagnostics();
+    check(diagnostics, false);
+  }
 
-    assertThat(diagnostics).hasSize(11);
+  @Test
+  void exclusionPrefixesTest(){
+    Map<String, Object> configuration = diagnosticInstance.info.getDefaultConfiguration();
+    configuration.put("exclusionPrefixes", "<code>");
+    diagnosticInstance.configure(configuration);
+
+    var diagnostics = getDiagnostics();
+    check(diagnostics, true);
+  }
+
+  void check(List<Diagnostic> diagnostics, boolean excludePrefixes){
+    int expectedSize = excludePrefixes?11:12;
+
+    assertThat(diagnostics).hasSize(expectedSize);
     assertThat(diagnostics, true)
       .hasRange(0, 0, 6, 81)
       .hasRange(16, 4, 34, 16)
@@ -54,6 +69,10 @@ class CommentedCodeDiagnosticTest extends AbstractDiagnosticTest<CommentedCodeDi
       .hasRange(117, 0, 118, 24)
       .hasRange(203, 0, 203, 32)
       .hasRange(244, 0, 264, 152);
+
+    if(!excludePrefixes){
+      assertThat(diagnostics, true).hasRange(268, 4, 270, 22);
+    }
   }
 
   @Test
@@ -62,9 +81,9 @@ class CommentedCodeDiagnosticTest extends AbstractDiagnosticTest<CommentedCodeDi
     Map<String, Object> configuration = diagnosticInstance.info.getDefaultConfiguration();
 
     List<Object> thresholdVariants = new ArrayList<>();
-    thresholdVariants.add(Float.valueOf(1f));
-    thresholdVariants.add(Double.valueOf(1));
-    thresholdVariants.add(Integer.valueOf(1));
+    thresholdVariants.add(1f);
+    thresholdVariants.add(1.0);
+    thresholdVariants.add(1);
 
     for (Object threshold : thresholdVariants){
       configuration.put("threshold", threshold);
@@ -79,13 +98,13 @@ class CommentedCodeDiagnosticTest extends AbstractDiagnosticTest<CommentedCodeDi
   @Test
   void testQuickFixRemoveCode() {
     List<Diagnostic> diagnostics = getDiagnostics();
-    List<CodeAction> quickFixes = getQuickFixes(diagnostics.get(0));
+    List<CodeAction> quickFixes = getQuickFixes(diagnostics.getFirst());
 
     assertThat(quickFixes)
       .hasSize(1);
 
-    final CodeAction fix = quickFixes.get(0);
-    assertThat(fix).of(diagnosticInstance).in(getDocumentContext()).fixes(diagnostics.get(0));
+    final CodeAction fix = quickFixes.getFirst();
+    assertThat(fix).of(diagnosticInstance).in(getDocumentContext()).fixes(diagnostics.getFirst());
 
   }
 }

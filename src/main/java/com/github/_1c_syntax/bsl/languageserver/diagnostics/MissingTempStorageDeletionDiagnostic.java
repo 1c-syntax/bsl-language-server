@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -25,7 +25,6 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticM
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticSeverity;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticTag;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticType;
-import com.github._1c_syntax.bsl.languageserver.utils.DiagnosticHelper;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.parser.BSLParser.FileCodeBlockBeforeSubContext;
@@ -34,10 +33,11 @@ import com.github._1c_syntax.bsl.parser.BSLParser.StatementContext;
 import com.github._1c_syntax.bsl.parser.BSLParser.SubContext;
 import com.github._1c_syntax.utils.CaseInsensitivePattern;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.jspecify.annotations.Nullable;
 
-import javax.annotation.Nullable;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 @DiagnosticMetadata(
@@ -137,12 +137,12 @@ public class MissingTempStorageDeletionDiagnostic extends AbstractFindMethodDiag
     final var isInsideFileCodeBlock = fileCodeBlock != null;
     final var isInsideFileCodeBlockBeforeSub = fileCodeBlockBeforeSub != null;
 
-    if (!super.checkGlobalMethodCall(ctx) || (!isInsideSub && !isInsideFileCodeBlock && !isInsideFileCodeBlockBeforeSub)) {
+    if (!super.checkGlobalMethodCall(ctx) ||
+      (!isInsideSub && !isInsideFileCodeBlock && !isInsideFileCodeBlockBeforeSub)) {
       return;
     }
     // чтобы не перевычислять, если в большом методе несколько вызовов ПолучитьИзВременногоХранилища
-    final var statements =
-      getStatements(isInsideSub, isInsideFileCodeBlock, isInsideFileCodeBlockBeforeSub);
+    final var statements = getStatements();
 
     final var sourceCallContext = ctx.doCall();
 
@@ -157,21 +157,20 @@ public class MissingTempStorageDeletionDiagnostic extends AbstractFindMethodDiag
     }
   }
 
-  private Collection<? extends ParseTree> getStatements(boolean isInsideSub, boolean isInsideFileCodeBlock,
-                                                        boolean isInsideFileCodeBlockBeforeSub) {
-    if (isInsideSub) {
+  private Collection<? extends ParseTree> getStatements() {
+    if (currentSub != null) {
       if (subStatements.isEmpty()) {
         subStatements = calcSubStatements();
       }
       return subStatements;
     }
-    if (isInsideFileCodeBlock) {
+    if (fileCodeBlock != null) {
       if (fileCodeBlockStatements.isEmpty()) {
         fileCodeBlockStatements = findAllStatementsInside(fileCodeBlock.codeBlock());
       }
       return fileCodeBlockStatements;
     }
-    if (isInsideFileCodeBlockBeforeSub) {
+    if (fileCodeBlockBeforeSub != null) {
       if (fileCodeBlockBeforeSubStatements.isEmpty()) {
         fileCodeBlockBeforeSubStatements = findAllStatementsInside(fileCodeBlockBeforeSub.codeBlock());
       }
@@ -187,6 +186,7 @@ public class MissingTempStorageDeletionDiagnostic extends AbstractFindMethodDiag
   }
 
   private BSLParser.SubCodeBlockContext getSubCodeBlockContext() {
+    Objects.requireNonNull(currentSub);
     BSLParser.ProcedureContext method = currentSub.procedure();
     if (method == null) {
       return currentSub.function().subCodeBlock();
@@ -208,6 +208,6 @@ public class MissingTempStorageDeletionDiagnostic extends AbstractFindMethodDiag
       .map(parseTree -> (BSLParser.GlobalMethodCallContext) parseTree)
       .filter(globalMethodCall -> DELETE_FROM_TEMP_STORAGE_PATTERN.matcher(globalMethodCall.methodName().getText())
         .matches())
-      .anyMatch(globalMethodCall -> DiagnosticHelper.equalNodes(sourceCallCtx, globalMethodCall.doCall()));
+      .anyMatch(globalMethodCall -> Trees.equalNodes(sourceCallCtx, globalMethodCall.doCall()));
   }
 }

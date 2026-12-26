@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -21,56 +21,88 @@
  */
 package com.github._1c_syntax.bsl.languageserver.context.symbol;
 
-import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
-import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.VariableDescription;
+import com.github._1c_syntax.bsl.languageserver.context.symbol.annotations.Annotation;
 import com.github._1c_syntax.bsl.languageserver.context.symbol.variable.VariableKind;
-import lombok.Builder;
-import lombok.EqualsAndHashCode;
-import lombok.Getter;
-import lombok.Setter;
-import lombok.ToString;
-import lombok.Value;
-import lombok.experimental.NonFinal;
+import com.github._1c_syntax.bsl.parser.description.VariableDescription;
 import org.eclipse.lsp4j.Range;
-import org.eclipse.lsp4j.SymbolKind;
 
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
-@Value
-@Builder
-@EqualsAndHashCode(exclude = {"children", "parent"})
-@ToString(exclude = {"children", "parent"})
-public class VariableSymbol implements SourceDefinedSymbol, Exportable, Describable {
-  String name;
-  @Builder.Default
-  SymbolKind symbolKind = SymbolKind.Variable;
-  DocumentContext owner;
-  Range range;
-  Range variableNameRange;
+/**
+ * Информация о символе, представляющем собой переменную.
+ */
+public interface VariableSymbol extends SourceDefinedSymbol, Exportable, Describable, Comparable<VariableSymbol> {
 
-  @Getter
-  @Setter
-  @Builder.Default
-  @NonFinal
-  Optional<SourceDefinedSymbol> parent = Optional.empty();
+  /**
+   * Естественный порядок переменных: имя → URI владельца → позиция начала имени
+   * (строка, символ). Старт имени уникален в пределах документа, поэтому этого
+   * достаточно для строгого порядка.
+   */
+  Comparator<VariableSymbol> NATURAL_ORDER = Comparator
+    .comparing(VariableSymbol::getName)
+    .thenComparing(variable -> variable.getOwner().getUri())
+    .thenComparingInt(VariableSymbol::getVariableNameLine)
+    .thenComparingInt(VariableSymbol::getVariableNameStartCharacter);
 
-  @Builder.Default
-  List<SourceDefinedSymbol> children = Collections.emptyList();
+  /**
+   * @return Вид переменной
+   */
+  VariableKind getKind();
 
-  VariableKind kind;
-  boolean export;
-  Optional<VariableDescription> description;
+  /**
+   * Аннотации, навешанные на объявление переменной (например, {@code &Пластилин}
+   * фреймворка ОСень). Для подавляющего большинства переменных список пуст,
+   * поэтому он не хранится в объекте символа — см. {@link AnnotatedVariableSymbol}.
+   *
+   * @return список аннотаций; пустой, если их нет.
+   */
+  default List<Annotation> getAnnotations() {
+    return Collections.emptyList();
+  }
+
+  /**
+   * @return Диапазон, в котором определено имя переменной.
+   */
+  Range getVariableNameRange();
+
+  /**
+   * Строка, в которой определено имя переменной.
+   *
+   * @return номер строки имени переменной.
+   */
+  int getVariableNameLine();
+
+  /**
+   * Начальный символ имени переменной в строке объявления.
+   *
+   * @return номер начального символа имени переменной.
+   */
+  int getVariableNameStartCharacter();
+
+  /**
+   * Конечный символ имени переменной в строке объявления.
+   *
+   * @return номер конечного символа имени переменной.
+   */
+  int getVariableNameEndCharacter();
 
   @Override
-  public void accept(SymbolTreeVisitor visitor) {
-    visitor.visitVariable(this);
+  Optional<VariableDescription> getDescription();
+
+  /**
+   * @return Область объявления переменной.
+   */
+  SourceDefinedSymbol getScope();
+
+  static AbstractVariableSymbol.Builder builder() {
+    return AbstractVariableSymbol.builder();
   }
 
   @Override
-  public Range getSelectionRange() {
-    return getVariableNameRange();
+  default int compareTo(VariableSymbol other) {
+    return NATURAL_ORDER.compare(this, other);
   }
-
 }

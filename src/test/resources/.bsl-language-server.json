@@ -4,6 +4,12 @@
     "parameters": {
       "cognitiveComplexity": true,
       "cyclomaticComplexity": true
+    },
+    "testRunner": {
+      "annotations": [
+        "Test",
+        "Test2"
+      ]
     }
   },
   "diagnostics": {
@@ -18,7 +24,12 @@
       "MethodSize": false
     }
   },
+  "capabilities": {
+    "textDocumentSync": {
+      "change": "Full"
+    }
+  },
   "useDevSite": true,
   "traceLog": "build/.trace.log",
-  "configurationRoot": "src/test/resources/metadata"
+  "configurationRoot": "src/test/resources/metadata/designer"
 }

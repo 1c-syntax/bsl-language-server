@@ -1,8 +1,8 @@
 /*
  * This file is a part of BSL Language Server.
  *
- * Copyright (c) 2018-2021
- * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Gryzlov <nixel2007@gmail.com> and contributors
+ * Copyright (c) 2018-2026
+ * Alexey Sosnoviy <labotamy@gmail.com>, Nikita Fedkin <nixel2007@gmail.com> and contributors
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  *
@@ -29,55 +29,57 @@ import com.github._1c_syntax.bsl.languageserver.context.DocumentContext;
 import com.github._1c_syntax.bsl.languageserver.context.FileType;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.BSLDiagnostic;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticCompatibilityMode;
-import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticInfo;
+import com.github._1c_syntax.bsl.languageserver.diagnostics.info.DiagnosticInfo;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.metadata.DiagnosticScope;
-import com.github._1c_syntax.mdclasses.common.CompatibilityMode;
-import com.github._1c_syntax.mdclasses.mdo.support.ModuleType;
-import com.github._1c_syntax.mdclasses.supportconf.SupportConfiguration;
-import com.github._1c_syntax.mdclasses.supportconf.SupportVariant;
+import com.github._1c_syntax.bsl.mdclasses.CF;
+import com.github._1c_syntax.bsl.mdo.MD;
+import com.github._1c_syntax.bsl.mdo.MDChild;
+import com.github._1c_syntax.bsl.support.CompatibilityMode;
+import com.github._1c_syntax.bsl.support.SupportVariant;
+import com.github._1c_syntax.bsl.types.ModuleType;
 import lombok.RequiredArgsConstructor;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
-import org.springframework.beans.factory.annotation.Lookup;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Scope;
+import org.springframework.core.annotation.AnnotationUtils;
 
-import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @Configuration
 @RequiredArgsConstructor
-public abstract class DiagnosticsConfiguration {
+public class DiagnosticsConfiguration {
 
-  private final LanguageServerConfiguration configuration;
   private final DiagnosticObjectProvider diagnosticObjectProvider;
+  private final DiagnosticInfos diagnosticInfos;
+  private final LanguageServerConfiguration configuration;
 
   @Bean
   @Scope("prototype")
   public List<BSLDiagnostic> diagnostics(DocumentContext documentContext) {
 
-    Collection<DiagnosticInfo> diagnosticInfos = diagnosticInfos();
-
-    DiagnosticsOptions diagnosticsOptions = configuration.getDiagnosticsOptions();
+    var diagnosticInfosByClass = diagnosticInfos.getByClass();
+    var diagnosticsOptions = configuration.getDiagnosticsOptions();
 
     if (needToComputeDiagnostics(documentContext, diagnosticsOptions)) {
-      FileType fileType = documentContext.getFileType();
-      CompatibilityMode compatibilityMode = documentContext
+      var fileType = documentContext.getFileType();
+      var compatibilityMode = documentContext
         .getServerContext()
         .getConfiguration()
         .getCompatibilityMode();
-      ModuleType moduleType = documentContext.getModuleType();
+      var moduleType = documentContext.getModuleType();
 
-      return diagnosticInfos.stream()
-        .filter(diagnosticInfo -> isEnabled(diagnosticInfo, diagnosticsOptions))
+      return diagnosticInfosByClass.values().stream()
+        .filter(diagnosticInfo -> isEnabled(diagnosticInfo, configuration))
+        .filter(diagnosticInfo -> passedMinimumLSPDiagnosticLevel(diagnosticInfo, diagnosticsOptions))
         .filter(info -> inScope(info, fileType))
         .filter(info -> correctModuleType(info, moduleType, fileType))
         .filter(info -> passedCompatibilityMode(info, compatibilityMode))
         .map(DiagnosticInfo::getDiagnosticClass)
+        .filter(diagnostic -> AnnotationUtils.findAnnotation(diagnostic, Disabled.class) == null)
         .map(diagnosticObjectProvider::get)
         .collect(Collectors.toList());
     } else {
@@ -85,13 +87,37 @@ public abstract class DiagnosticsConfiguration {
     }
   }
 
-  @Lookup("diagnosticInfos")
-  protected abstract Collection<DiagnosticInfo> diagnosticInfos();
-
   private static boolean needToComputeDiagnostics(
     DocumentContext documentContext,
     DiagnosticsOptions diagnosticsOptions
   ) {
+    return checkSupport(documentContext, diagnosticsOptions)
+      && filterSubsystems(documentContext, diagnosticsOptions);
+  }
+
+  private static boolean filterSubsystems(DocumentContext documentContext, DiagnosticsOptions diagnosticsOptions) {
+    var mdoObject = documentContext.getMdObject();
+    var subsystemsFilter = diagnosticsOptions.getSubsystemsFilter();
+
+    if (mdoObject.isEmpty()
+      || (subsystemsFilter.getInclude().isEmpty() && subsystemsFilter.getExclude().isEmpty())) {
+      return true;
+    }
+
+    var subsystemsNames = getSubsystemNames(documentContext.getServerContext().getConfiguration(), mdoObject.get());
+
+    var include = subsystemsFilter.getInclude().isEmpty()
+      || subsystemsNames.stream()
+      .anyMatch(mdoSystemName -> subsystemsFilter.getInclude().contains(mdoSystemName));
+
+    var exclude = !subsystemsFilter.getExclude().isEmpty()
+      && subsystemsNames.stream()
+      .anyMatch(mdoSystemName -> subsystemsFilter.getExclude().contains(mdoSystemName));
+
+    return include && !exclude;
+  }
+
+  private static boolean checkSupport(DocumentContext documentContext, DiagnosticsOptions diagnosticsOptions) {
     var configuredMode = diagnosticsOptions.getMode();
 
     if (configuredMode == Mode.OFF) {
@@ -99,16 +125,11 @@ public abstract class DiagnosticsConfiguration {
     }
 
     var configuredSkipSupport = diagnosticsOptions.getSkipSupport();
-
     if (configuredSkipSupport == SkipSupport.NEVER) {
       return true;
     }
 
-    Map<SupportConfiguration, SupportVariant> supportVariants = documentContext.getSupportVariants();
-    var moduleSupportVariant = supportVariants.values().stream()
-      .min(Comparator.naturalOrder())
-      .orElse(SupportVariant.NONE);
-
+    var moduleSupportVariant = documentContext.getSupportVariant();
     if (moduleSupportVariant == SupportVariant.NONE) {
       return true;
     }
@@ -120,15 +141,15 @@ public abstract class DiagnosticsConfiguration {
     return configuredSkipSupport != SkipSupport.WITH_SUPPORT;
   }
 
-  private boolean isEnabled(DiagnosticInfo diagnosticInfo, DiagnosticsOptions diagnosticsOptions) {
-
+  private static boolean isEnabled(DiagnosticInfo diagnosticInfo, LanguageServerConfiguration configuration) {
+    var diagnosticsOptions = configuration.getDiagnosticsOptions();
     var mode = diagnosticsOptions.getMode();
     if (mode == Mode.OFF) {
       return false;
     }
 
     Either<Boolean, Map<String, Object>> diagnosticParameters =
-      configuration.getDiagnosticsOptions().getParameters().get(diagnosticInfo.getCode().getStringValue());
+      diagnosticsOptions.getParameters().get(diagnosticInfo.getCode().getStringValue());
 
     boolean activatedByDefault = diagnosticParameters == null && diagnosticInfo.isActivatedByDefault();
     boolean hasCustomConfiguration = diagnosticParameters != null && diagnosticParameters.isRight();
@@ -154,7 +175,7 @@ public abstract class DiagnosticsConfiguration {
   }
 
   private static boolean inScope(DiagnosticInfo diagnosticInfo, FileType fileType) {
-    DiagnosticScope scope = diagnosticInfo.getScope();
+    var scope = diagnosticInfo.getScope();
     DiagnosticScope fileScope;
     if (fileType == FileType.OS) {
       fileScope = DiagnosticScope.OS;
@@ -170,13 +191,13 @@ public abstract class DiagnosticsConfiguration {
       return true;
     }
 
-    ModuleType[] diagnosticModules = diagnosticInfo.getModules();
+    var diagnosticModules = diagnosticInfo.getModules();
 
     if (diagnosticModules.length == 0) {
       return true;
     }
 
-    boolean contain = false;
+    var contain = false;
     for (ModuleType module : diagnosticModules) {
       if (module == moduletype) {
         contain = true;
@@ -190,8 +211,7 @@ public abstract class DiagnosticsConfiguration {
     DiagnosticInfo diagnosticInfo,
     CompatibilityMode contextCompatibilityMode
   ) {
-    DiagnosticCompatibilityMode compatibilityMode = diagnosticInfo.getCompatibilityMode();
-
+    var compatibilityMode = diagnosticInfo.getCompatibilityMode();
     if (compatibilityMode == DiagnosticCompatibilityMode.UNDEFINED) {
       return true;
     }
@@ -199,4 +219,36 @@ public abstract class DiagnosticsConfiguration {
     return CompatibilityMode.compareTo(compatibilityMode.getCompatibilityMode(), contextCompatibilityMode) >= 0;
   }
 
+  private static boolean passedMinimumLSPDiagnosticLevel(
+    DiagnosticInfo diagnosticInfo,
+    DiagnosticsOptions diagnosticsOptions
+  ) {
+    var minimumLevel = diagnosticsOptions.getMinimumLSPDiagnosticLevel();
+    if (minimumLevel == null) {
+      return true;
+    }
+
+    var diagnosticLevel = diagnosticInfo.getLSPSeverity();
+    // LSP Severity: Error=1, Warning=2, Information=3, Hint=4
+    // Lower value = higher severity
+    // We want to skip diagnostics with severity higher than minimum (i.e., lower value)
+    return diagnosticLevel.getValue() <= minimumLevel.getValue();
+  }
+
+  private static List<String> getSubsystemNames(CF configuration, MD mdObject) {
+    var subsystemsNames = configuration
+      .includedSubsystems(mdObject, true)
+      .stream()
+      .map(MD::getName)
+      .collect(Collectors.toList());
+
+    // если объект не обнаружен, попробуем поискать его родителя
+    if (subsystemsNames.isEmpty() && mdObject instanceof MDChild child) {
+      var parent = configuration.findChild(child.getOwner());
+      if (parent.isPresent()) {
+        subsystemsNames = getSubsystemNames(configuration, parent.get());
+      }
+    }
+    return subsystemsNames;
+  }
 }
