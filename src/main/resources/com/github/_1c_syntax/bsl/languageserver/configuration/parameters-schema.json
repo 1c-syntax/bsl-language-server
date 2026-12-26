@@ -1944,7 +1944,7 @@
         },
         "ServerCallsOnFormOpening": {
             "description": "Server call when opening a managed form",
-            "default": true,
+            "default": false,
             "type": [
                 "boolean",
                 "object"

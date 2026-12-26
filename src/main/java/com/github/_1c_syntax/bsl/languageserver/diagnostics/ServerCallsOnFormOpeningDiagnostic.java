@@ -55,6 +55,7 @@ import java.util.TreeMap;
   scope = DiagnosticScope.BSL,
   modules = {ModuleType.FormModule},
   minutesToFix = 15,
+  activatedByDefault = false,
   tags = {DiagnosticTag.PERFORMANCE, DiagnosticTag.STANDARD}
 )
 @RequiredArgsConstructor
