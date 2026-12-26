@@ -24,6 +24,7 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 import com.github._1c_syntax.bsl.languageserver.util.TestUtils;
 import com.github._1c_syntax.bsl.languageserver.utils.Ranges;
 import org.eclipse.lsp4j.Diagnostic;
+import org.eclipse.lsp4j.Range;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -42,10 +43,9 @@ class UnusedTempTableFieldDiagnosticTest extends AbstractDiagnosticTest<UnusedTe
   void reportsAliasAndLinksToReader() {
     assertThat(diagnosticInstance.getInfo().isActivatedByDefault()).isFalse();
     assertThat(getDiagnostics()).singleElement().satisfies(diagnostic -> {
-      assertThat(diagnostic.getMessage().getLeft()).contains("Код", "Т");
-      assertThat(diagnostic.getRange()).isEqualTo(Ranges.create(2, 38, 41));
-      assertThat(diagnostic.getRelatedInformation()).singleElement().satisfies(related ->
-        assertThat(related.getLocation().getRange()).isEqualTo(Ranges.create(4, 19, 20)));
+      assertThat(diagnostic.getMessage().getLeft()).contains("Т");
+      assertField(diagnostic, "Код", Ranges.create(2, 38, 41));
+      assertReader(diagnostic, Ranges.create(4, 19, 20));
     });
   }
 
@@ -65,7 +65,7 @@ class UnusedTempTableFieldDiagnosticTest extends AbstractDiagnosticTest<UnusedTe
     assertThat(query(DEFINITION + "; " + reader)).isEmpty();
     var extra = DEFINITION.replace("ПОМЕСТИТЬ", ", 1 КАК Лишнее ПОМЕСТИТЬ");
     assertThat(query(extra + "; " + reader)).singleElement().satisfies(diagnostic ->
-      assertThat(diagnostic.getMessage().getLeft()).contains("Лишнее"));
+      assertField(diagnostic, "Лишнее", Ranges.create(2, 50, 56)));
   }
 
   @Test
@@ -74,29 +74,44 @@ class UnusedTempTableFieldDiagnosticTest extends AbstractDiagnosticTest<UnusedTe
       + "ВЫБРАТЬ А.*, Б.Номер ИЗ Т КАК А, Другая КАК Б";
     assertThat(query(text)).isEmpty();
     assertThat(query(text.replace("А.*, Б.Номер", "А.Ключ, Б.*"))).singleElement().satisfies(diagnostic ->
-      assertThat(diagnostic.getMessage().getLeft()).contains("Код"));
+      assertField(diagnostic, "Код", Ranges.create(2, 38, 41)));
   }
 
   @Test
   void indexReadsTheNewTable() {
     var indexed = DEFINITION + " ИНДЕКСИРОВАТЬ ПО Код; " + READER;
     assertThat(query(indexed)).isEmpty();
-    assertThat(query(indexed.replace("ПО Код", "ПО Ключ"))).hasSize(1);
+    assertThat(query(indexed.replace("ПО Код", "ПО Ключ"))).singleElement().satisfies(diagnostic ->
+      assertField(diagnostic, "Код", Ranges.create(2, 38, 41)));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"; ", "; УНИЧТОЖИТЬ Т; "})
+  @ValueSource(strings = {";", "; УНИЧТОЖИТЬ Т;"})
   void separatesLifetimes(String boundary) {
-    var text = DEFINITION + "; " + READER + boundary + DEFINITION + "; ВЫБРАТЬ Т.Код ИЗ Т КАК Т";
-    assertThat(query(text)).extracting(diagnostic -> diagnostic.getMessage().getLeft())
-      .satisfiesExactly(first -> assertThat(first).contains("Код"), second -> assertThat(second).contains("Ключ"));
+    var text = DEFINITION + ";\n|" + READER + boundary + "\n|" + DEFINITION + ";\n|ВЫБРАТЬ Т.Код ИЗ Т КАК Т";
+    assertThat(query(text)).satisfiesExactly(first -> {
+      assertField(first, "Код", Ranges.create(2, 38, 41));
+      assertReader(first, Ranges.create(3, 19, 20));
+    }, second -> {
+      assertField(second, "Ключ", Ranges.create(4, 22, 26));
+      assertReader(second, Ranges.create(5, 18, 19));
+    });
   }
 
   @Test
   void followsIntermediateTables() {
     assertThat(query(DEFINITION + "; ВЫБРАТЬ Т.Ключ КАК Ид ПОМЕСТИТЬ Промежуточная ИЗ Т КАК Т; "
       + "ВЫБРАТЬ П.Ид ИЗ Промежуточная КАК П")).singleElement().satisfies(diagnostic ->
-        assertThat(diagnostic.getMessage().getLeft()).contains("Код"));
+        assertField(diagnostic, "Код", Ranges.create(2, 38, 41)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Справочник.Номенклатура", "&Данные"})
+  void skipsSourcesWithoutExplicitAliases(String source) {
+    var text = "ВЫБРАТЬ Ссылка КАК Ключ, Код КАК Код ПОМЕСТИТЬ Т ИЗ " + source;
+    assertThat(query(text + "; " + READER)).isEmpty();
+    assertThat(query(text + " КАК Н; " + READER)).singleElement().satisfies(diagnostic ->
+      assertField(diagnostic, "Код", Ranges.create(2, 34, 37)));
   }
 
   @ParameterizedTest
@@ -167,7 +182,7 @@ class UnusedTempTableFieldDiagnosticTest extends AbstractDiagnosticTest<UnusedTe
       """;
     assertThat(diagnostics(code)).isEmpty();
     assertThat(diagnostics(code.replace("ПОМЕСТИТЬ", ", 1 КАК Лишнее ПОМЕСТИТЬ")))
-      .singleElement().satisfies(diagnostic -> assertThat(diagnostic.getMessage().getLeft()).contains("Лишнее"));
+      .singleElement().satisfies(diagnostic -> assertField(diagnostic, "Лишнее", Ranges.create(5, 9, 15)));
   }
 
   @Test
@@ -176,11 +191,26 @@ class UnusedTempTableFieldDiagnosticTest extends AbstractDiagnosticTest<UnusedTe
       Q = New Query;
       Q.Text = "SELECT 1 AS Id, 2 AS Extra INTO Tmp; SELECT T.Id FROM Tmp AS T";
       Q.Execute();
-      """)).singleElement().satisfies(diagnostic -> assertThat(diagnostic.getMessage().getLeft()).contains("Extra"));
+      """)).singleElement().satisfies(diagnostic -> assertField(diagnostic, "Extra", Ranges.create(1, 31, 36)));
+  }
+
+  private static void assertField(Diagnostic diagnostic, String name, Range range) {
+    assertThat(diagnostic.getMessage().getLeft()).contains(name);
+    assertThat(diagnostic.getRange()).isEqualTo(range);
+  }
+
+  private static void assertReader(Diagnostic diagnostic, Range range) {
+    assertThat(diagnostic.getRelatedInformation()).singleElement().satisfies(related ->
+      assertThat(related.getLocation().getRange()).isEqualTo(range));
   }
 
   private List<Diagnostic> query(String text) {
-    return diagnostics("Запрос = Новый Запрос; Запрос.Текст = \"" + text + "\"; Запрос.Выполнить();");
+    return diagnostics("""
+      Запрос = Новый Запрос;
+      Запрос.Текст =
+      "%s";
+      Запрос.Выполнить();
+      """.formatted(text));
   }
 
   private List<Diagnostic> diagnostics(String code) {

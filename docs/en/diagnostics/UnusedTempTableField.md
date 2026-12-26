@@ -15,6 +15,9 @@ The diagnostic skips queries with an external temporary tables manager, dynamic 
 that return intermediate data.
 
 All fields selected `INTO` a temporary table must have explicit aliases.
+Tables from metadata and tables passed as query parameters also need explicit aliases.
+If you omit `AS I` after `Catalog.Items` in the example below, the diagnostic skips the entire batch.
+
 The diagnostic considers all reads, including join conditions, filters, grouping, ordering,
 totals and index fields. Selecting `T.*` uses every field of `T`.
 A `DROP` statement or another `INTO` with the same name ends the lifetime of the previous table.
