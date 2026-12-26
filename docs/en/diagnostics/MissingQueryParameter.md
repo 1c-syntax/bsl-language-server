@@ -9,6 +9,8 @@ If only some reachable paths set the parameter, the message describes a possible
 
 The analysis follows text assignments, aliases, constant concatenation and replacement, and unambiguous helpers in the same module. A dynamic text or an opaque mutation requires independent evidence from a path with a known query state.
 
+The number of paths tracked separately is limited. When paths merge, a parameter is definitely set only if every path sets it. The rule can miss an omission if the query text becomes unknown after a merge.
+
 The rule is disabled by default.
 
 ## Examples

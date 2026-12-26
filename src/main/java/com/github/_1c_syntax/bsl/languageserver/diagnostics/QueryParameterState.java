@@ -82,9 +82,17 @@ final class QueryParameterState {
     }
   }
 
+  /** Условие над переменной или её свойством, например Level > 1 и Options.Level > 1. */
+  record Check(String subject, String test) {
+    String root() {
+      int dot = subject.indexOf('.');
+      return dot < 0 ? subject : subject.substring(0, dot);
+    }
+  }
+
   final Map<String, Value> variables = new HashMap<>();
   final Map<Ref, Query> queries = new HashMap<>();
-  final Map<String, Boolean> guards = new HashMap<>();
+  final Map<Check, Boolean> guards = new HashMap<>();
   Value returned = Unknown.VALUE;
   boolean normal = true;
 
@@ -110,8 +118,7 @@ final class QueryParameterState {
   }
 
   void bind(String name, Value value) {
-    guards.remove(name);
-    guards.remove("filled:" + name);
+    invalidate(name);
     if (value == Unknown.VALUE) {
       variables.remove(name);
     } else {
@@ -119,16 +126,26 @@ final class QueryParameterState {
     }
   }
 
+  void invalidate(String name) {
+    if (!guards.isEmpty()) {
+      guards.keySet().removeIf(check -> check.subject.equals(name) || check.root().equals(name));
+    }
+  }
+
+  void invalidateProperties(String name) {
+    if (!guards.isEmpty()) {
+      guards.keySet().removeIf(check -> !check.subject.equals(name) && check.root().equals(name));
+    }
+  }
+
   void copyGuard(String name, QueryParameterState from, String source) {
     if (source != null && name != null) {
-      for (var prefix : Set.of("", "filled:")) {
-        var value = from.guards.get(prefix + source);
-        if (value != null) {
-          guards.put(prefix + name, value);
-        } else {
-          guards.remove(prefix + name);
+      invalidate(name);
+      from.guards.forEach((check, value) -> {
+        if (check.subject.equals(source)) {
+          guards.put(new Check(name, check.test), value);
         }
-      }
+      });
     }
   }
 
@@ -138,8 +155,7 @@ final class QueryParameterState {
       return;
     }
     Predicate<String> shared = name -> caller.contains(name) && callee.contains(name);
-    Predicate<String> sharedGuard = key ->
-      shared.test(key.startsWith("filled:") ? key.substring("filled:".length()) : key);
+    Predicate<Check> sharedGuard = check -> shared.test(check.root());
     // Вызов мог сбросить значение или условие. Локальные переменные с тем же именем не затрагиваются.
     variables.keySet().removeIf(shared);
     guards.keySet().removeIf(sharedGuard);

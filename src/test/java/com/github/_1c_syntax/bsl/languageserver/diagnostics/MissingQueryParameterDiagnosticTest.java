@@ -284,6 +284,54 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   }
 
   @Test
+  void replayLimitPreservesPossibleBindingsInBothBranchOrders() {
+    var source = getText("MissingQueryParameter/ManyHelperExits");
+    var inverted = source.replace("A And B And C And D And E", "Not A And Not B And Not C And Not D And Not E");
+    for (var variant : List.of(source, inverted)) {
+      var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
+      assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+      org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
+        .isEqualTo(diagnosticInstance.getInfo().getResourceString("possible", "P"));
+    }
+    var missing = source.replace("SetParameter(\"P\"", "SetParameter(\"Other\"");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(missing, context));
+    assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
+      .isEqualTo(diagnosticInstance.getInfo().getResourceString("diagnosticMessage", "P"));
+  }
+
+  @Test
+  void replayLimitKeepsConditionalBindingsSeparateFromFailures() {
+    var source = getText("MissingQueryParameter/BindingAfterReplayLimit");
+    var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
+    assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
+      .isEqualTo(diagnosticInstance.getInfo().getResourceString("possible", "P"));
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getRelatedInformation())
+      .extracting(info -> coordinates(info.getLocation().getRange())).containsExactly("9/6/13");
+
+    var exceptional = source.replace("EndIf;\nEndProcedure", "Else Raise \"stop\"; EndIf;\nEndProcedure");
+    diagnostics = getDiagnostics(TestUtils.getDocumentContext(exceptional, context));
+    assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+    org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getRelatedInformation())
+      .extracting(info -> coordinates(info.getLocation().getRange())).containsExactly("6/10/17");
+  }
+
+  @Test
+  void helperKeepsAlternativeQueryReferencesInModuleAndOutputVariables() {
+    var source = getText("MissingQueryParameter/ModuleQueryExits");
+    var byReference = source.replace("Var MQ;", "").replace("Prepare(Flag)", "Prepare(Flag, MQ)");
+    for (var variant : List.of(source, byReference)) {
+      var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
+      assertThat(diagnostics, true).hasRange(8, 27, 29).hasRange(9, 27, 29).hasSize(2);
+      org.assertj.core.api.Assertions.assertThat(diagnostics).extracting(diagnostic -> diagnostic.getMessage().getLeft())
+        .containsOnly(diagnosticInstance.getInfo().getResourceString("possible", "P"));
+      var bound = variant.replace("MQ.Execute()", "MQ.SetParameter(\"P\", 1); MQ.Execute()");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(bound, context))).isEmpty();
+    }
+  }
+
+  @Test
   void helperFailurePreservesCompletedMutations() {
     var source = getText("MissingQueryParameter/HelperFailure");
     assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
@@ -317,6 +365,26 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
       var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
       assertThat(diagnostics, true).hasRange(1, 26, 28).hasRange(2, 26, 28).hasRange(3, 34, 36).hasSize(3);
     }
+  }
+
+  @Test
+  void comparisonFollowsThePropertyPassedToTheHelper() {
+    var source = getText("MissingQueryParameter/HelperProperty");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+    for (var condition : List.of("If Options.Level > 2", "If Options.Other > 1",
+      "Options.Level = 0; If Options.Level > 1", "Update(Options); If Options.Level > 1",
+      "Update(Options.Level); If Options.Level > 1", "Options.ChangeLevel(); If Options.Level > 1")) {
+      var variant = source.replace("If Options.Level > 1", condition);
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true).hasRange(11, 23, 25).hasSize(1);
+    }
+  }
+
+  @Test
+  void complementaryChecksEitherSetOrRemoveTheParameter() {
+    var source = getText("MissingQueryParameter/ComplementaryChecks");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+    var missing = source.replace(" Or Id = Null", "");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(missing, context)), true).hasRange(1, 26, 28).hasSize(1);
   }
 
   private static String coordinates(org.eclipse.lsp4j.Range range) {
