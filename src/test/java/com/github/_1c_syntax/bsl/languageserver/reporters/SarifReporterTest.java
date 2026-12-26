@@ -109,8 +109,11 @@ class SarifReporterTest extends AbstractServerContextAwareTest {
 
     var documentContext = TestUtils.getDocumentContext("");
     var execution = new org.eclipse.lsp4j.Location(documentContext.getUri().toString(), Ranges.create(4, 0, 4, 7));
-    diagnostic.setRelatedInformation(Collections.singletonList(
-      new org.eclipse.lsp4j.DiagnosticRelatedInformation(execution, "Query execution")));
+    var primary = new org.eclipse.lsp4j.Location(documentContext.getUri().toString(), diagnostic.getRange());
+    diagnostic.setRelatedInformation(java.util.List.of(
+      new org.eclipse.lsp4j.DiagnosticRelatedInformation(execution, "Query execution"),
+      new org.eclipse.lsp4j.DiagnosticRelatedInformation(primary, "message"),
+      new org.eclipse.lsp4j.DiagnosticRelatedInformation(primary, "Parameter origin")));
     FileInfo fileInfo = new FileInfo(SOURCE_DIR, documentContext, Collections.singletonList(diagnostic));
     AnalysisInfo analysisInfo = new AnalysisInfo(LocalDateTime.now(), Collections.singletonList(fileInfo), SOURCE_DIR);
 
@@ -125,8 +128,9 @@ class SarifReporterTest extends AbstractServerContextAwareTest {
 
     var run = report.getRuns().getFirst();
     assertThat(run.getResults().getFirst().getAnalysisTarget().getUri()).isEqualTo(documentContext.getUri().toString());
-    assertThat(run.getResults().getFirst().getRelatedLocations()).singleElement()
-      .satisfies(location -> assertThat(location.getPhysicalLocation().getRegion().getStartLine()).isEqualTo(5));
+    assertThat(run.getResults().getFirst().getRelatedLocations())
+      .extracting(location -> location.getMessage().getText())
+      .containsExactlyInAnyOrder("Query execution", "Parameter origin");
 
     assertThat(run.getTool().getDriver().getName()).isEqualTo("BSL Language Server");
     assertThat(run.getTool().getDriver().getRules())

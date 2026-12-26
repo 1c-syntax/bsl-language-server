@@ -43,11 +43,16 @@ final class QueryParameterExpressions {
   record Guard(String name, boolean negated) { }
   private static final Set<String> EXECUTE = Set.of("execute", "executebatch", "executebatchwithintermediatedata",
     "выполнить", "выполнитьпакет", "выполнитьпакетспромежуточнымиданными");
+  private static final Set<String> FILLED = Set.of("значениезаполнено", "valueisfilled");
+  private static final Set<String> PURE = Set.of("пустаястрока", "isblankstring", "типзнч", "typeof", "тип", "type");
   private final QueryParameterFlow flow;
+  private final QueryParameterFlow.Body current;
   private final ParserRuleContext caller;
   private final Set<ExecutionContext> context;
 
-  QueryParameterExpressions(QueryParameterFlow flow, ParserRuleContext caller, Set<ExecutionContext> context) {
+  QueryParameterExpressions(QueryParameterFlow flow, QueryParameterFlow.Body current, ParserRuleContext caller,
+                            Set<ExecutionContext> context) {
+    this.current = current;
     this.flow = flow;
     this.caller = caller;
     this.context = context;
@@ -60,10 +65,6 @@ final class QueryParameterExpressions {
     if (node instanceof BSLParser.AssignmentContext assignment) {
       assign(assignment, state);
     } else if (node instanceof BSLParser.CallStatementContext call) {
-      if (call.globalMethodCall() != null && call.modifier().isEmpty() && call.accessCall() == null) {
-        global(call.globalMethodCall(), state, false);
-        return;
-      }
       var receiver = call.globalMethodCall() == null ? lookup(call.IDENTIFIER(), state) : global(call.globalMethodCall(), state);
       receiver = modifiers(receiver, call.modifier(), state);
       if (call.accessCall() != null) {
@@ -96,9 +97,6 @@ final class QueryParameterExpressions {
     var name = key(target.IDENTIFIER().getText());
     var acceptor = target.acceptor();
     if (acceptor == null) {
-      if (value instanceof Ref ref && flow.persistent(target)) {
-        state.queries.computeIfPresent(ref, (ignored, query) -> query.transfer());
-      }
       state.bind(name, value);
       return;
     }
@@ -121,6 +119,10 @@ final class QueryParameterExpressions {
   Value expression(BSLParser.ExpressionContext expr, QueryParameterState state) {
     if (expr == null || expr.member().isEmpty() || expr.member().size() != expr.operation().size() + 1) {
       return VALUE;
+    }
+    var comparison = compareStrings(expr, state);
+    if (comparison != null) {
+      return comparison ? QueryParameterState.Truth.TRUE : QueryParameterState.Truth.FALSE;
     }
     Value result = member(expr.member(0), state);
     for (int i = 1; i < expr.member().size(); i++) {
@@ -148,15 +150,20 @@ final class QueryParameterExpressions {
     return result;
   }
 
+  private Value constant(BSLParser.ConstValueContext constant) {
+    if (constant.string() != null) {
+      return known(flow.literals.computeIfAbsent(constant.string(), literal -> QueryText.literal(literal, flow.lines)));
+    }
+    if (constant.TRUE() != null) {
+      return QueryParameterState.Truth.TRUE;
+    }
+    return constant.FALSE() != null ? QueryParameterState.Truth.FALSE : VALUE;
+  }
+
   private Value member(BSLParser.MemberContext node, QueryParameterState state) {
     Value value;
-    if (node.constValue() != null && node.constValue().string() != null) {
-      var string = node.constValue().string();
-      value = known(flow.literals.computeIfAbsent(string, literal -> QueryText.literal(literal, flow.lines)));
-    } else if (node.constValue() != null && node.constValue().TRUE() != null) {
-      value = QueryParameterState.Truth.TRUE;
-    } else if (node.constValue() != null && node.constValue().FALSE() != null) {
-      value = QueryParameterState.Truth.FALSE;
+    if (node.constValue() != null) {
+      value = constant(node.constValue());
     } else if (node.complexIdentifier() != null) {
       var id = node.complexIdentifier();
       if (id.newExpression() != null) {
@@ -227,10 +234,64 @@ final class QueryParameterExpressions {
   }
 
   static Boolean truth(BSLParser.ExpressionContext expr, QueryParameterState state) {
-    if (expr == null || expr.member().size() != 1) {
+    if (expr == null || expr.member().isEmpty()) {
       return null;
     }
-    return truthMember(expr.member(0), state);
+    if (expr.member().size() == 1) {
+      return truthMember(expr.member(0), state);
+    }
+    var comparison = compareStrings(expr, state);
+    if (comparison != null) {
+      return comparison;
+    }
+    // Для однородной цепочки достаточно одного определяющего операнда.
+    Boolean conjunction = null;
+    boolean decisive = false;
+    int start = 0;
+    for (int i = 0; i <= expr.operation().size(); i++) {
+      if (i < expr.operation().size()) {
+        var op = expr.operation(i);
+        if (op.boolOperation() == null) {
+          continue;
+        }
+        boolean and = op.getText().equalsIgnoreCase("И") || op.getText().equalsIgnoreCase("And");
+        if (conjunction != null && conjunction != and) {
+          return null;
+        }
+        conjunction = and;
+      }
+      if (start == i && conjunction != null && i < expr.member().size()) {
+        var known = truthMember(expr.member(i), state);
+        decisive |= known != null && !known.equals(conjunction);
+      }
+      start = i + 1;
+    }
+    return decisive ? !conjunction : null;
+  }
+
+  // Выбор режима по строковому аргументу, в том числе «Режим = "А" Или Режим = "Б"».
+  private static Boolean compareStrings(BSLParser.ExpressionContext expr, QueryParameterState state) {
+    var count = expr.member().size();
+    if (count < 2 || count % 2 != 0 || count != expr.operation().size() + 1) {
+      return null;
+    }
+    boolean result = false;
+    for (int i = 0; i < count; i += 2) {
+      if (!"=".equals(expr.operation(i).getText())
+        || i > 0 && !Set.of("или", "or").contains(key(expr.operation(i - 1).getText()))) {
+        return null;
+      }
+      var name = guard(expr.member(i));
+      var right = expr.member(i + 1);
+      if (name == null || name.negated || !(state.variables.get(name.name) instanceof QueryText text)
+        || right.constValue() == null || right.constValue().string() == null || right.unaryModifier() != null
+        || !right.modifier().isEmpty() || right.constValue().string().getTokens().size() != 1) {
+        return null;
+      }
+      var literal = right.constValue().string().getText();
+      result |= literal.equals("\"" + text.value().replace("\"", "\"\"") + "\"");
+    }
+    return result;
   }
 
   static Guard guard(BSLParser.ExpressionContext expression) {
@@ -253,6 +314,12 @@ final class QueryParameterExpressions {
       return inner == null ? null : new Guard(inner.name, negated != inner.negated);
     }
     var complex = node.complexIdentifier();
+    var call = complex == null ? node.globalMethodCall() : complex.modifier().isEmpty() ? complex.globalMethodCall() : null;
+    if (call != null && FILLED.contains(key(call.methodName().getText())) && complete(call.doCall())
+      && call.doCall().callParamList() != null && call.doCall().callParamList().callParam().size() == 1) {
+      var argument = variable(call.doCall().callParamList().callParam(0).expression());
+      return argument == null ? null : new Guard("filled:" + argument, negated);
+    }
     var id = complex == null ? node.IDENTIFIER() : complex.modifier().isEmpty() ? complex.IDENTIFIER() : null;
     return id == null ? null : new Guard(key(id.getText()), negated);
   }
@@ -271,6 +338,9 @@ final class QueryParameterExpressions {
       return null;
     }
     Boolean value = state.guards.get(guard.name);
+    if (guard.name.startsWith("filled:") && state.variables.get(guard.name.substring(7)) instanceof QueryText text) {
+      value = !text.value().isBlank();
+    }
     if (state.variables.get(guard.name) instanceof QueryParameterState.Truth constant) {
       value = constant == QueryParameterState.Truth.TRUE;
     }
@@ -305,6 +375,12 @@ final class QueryParameterExpressions {
 
   private Value creation(BSLParser.NewExpressionContext creation, QueryParameterState state) {
     var args = arguments(creation.doCall(), state);
+    if (args.isEmpty() && creation.typeName() != null) {
+      var type = key(creation.typeName().getText());
+      if ((type.equals("соответствие") || type.equals("map")) && flow.platformType(type)) {
+        return QueryParameterState.BuiltIn.MAP;
+      }
+    }
     if (!flow.queryConstructor(creation) || creation.doCall() != null && !complete(creation.doCall())) {
       args.forEach(state::escape);
       return VALUE;
@@ -325,11 +401,16 @@ final class QueryParameterExpressions {
   }
 
   private Value method(Value receiver, BSLParser.MethodCallContext method, QueryParameterState state) {
-    if (method == null || !complete(method.doCall())) {
+    if (!state.normal || method == null || !complete(method.doCall())) {
       return VALUE;
     }
     var args = arguments(method.doCall(), state);
     var name = key(method.methodName().getText());
+    // Получение значения по ключу не меняет переменную, переданную в качестве ключа.
+    if (receiver == QueryParameterState.BuiltIn.MAP && args.size() == 1
+      && (name.equals("получить") || name.equals("get"))) {
+      return VALUE;
+    }
     if (EXECUTE.contains(name) && args.isEmpty()) {
       flow.execute(receiver, state, method.methodName());
     } else if (receiver instanceof Ref ref && (name.equals("установитьпараметр") || name.equals("setparameter"))
@@ -345,18 +426,13 @@ final class QueryParameterExpressions {
   }
 
   private Value global(BSLParser.GlobalMethodCallContext call, QueryParameterState state) {
-    return global(call, state, true);
-  }
-
-  private Value global(BSLParser.GlobalMethodCallContext call, QueryParameterState state, boolean resultNeeded) {
     if (!complete(call.doCall())) {
       return VALUE;
     }
     var args = arguments(call.doCall(), state);
     var name = key(call.methodName().getText());
     var body = flow.method(name);
-    if (body != null && args.size() <= body.params().size() && flow.canEnter(body)
-      && (resultNeeded || !args.isEmpty())) {
+    if (body != null && args.size() <= body.params().size() && flow.canEnter(body)) {
       return local(call, args, body, state);
     }
     if (body == null && (name.equals("стрзаменить") || name.equals("strreplace"))) {
@@ -366,7 +442,9 @@ final class QueryParameterExpressions {
       }
       return VALUE;
     }
-    opaque(call.doCall(), args, state);
+    if (body != null || !PURE.contains(name) && !FILLED.contains(name)) {
+      opaque(call.doCall(), args, state);
+    }
     return VALUE;
   }
 
@@ -377,12 +455,23 @@ final class QueryParameterExpressions {
   private Value local(BSLParser.GlobalMethodCallContext call, List<Value> args, QueryParameterFlow.Body body,
                       QueryParameterState state) {
     var frame = new QueryParameterState();
-    for (int i = 0; i < args.size(); i++) {
-      Value arg = args.get(i);
-      frame.bind(key(body.params().get(i).IDENTIFIER().getText()), arg);
-      var owner = arg instanceof Parameters parameters ? parameters.owner() : arg;
-      if (owner instanceof Ref ref && state.queries.containsKey(ref)) {
-        frame.queries.put(ref, state.queries.get(ref));
+    var shared = flow.moduleNames(body);
+    for (var name : shared) {
+      if (flow.moduleNames(current).contains(name)) {
+        frame.importValue(name, state.variables.getOrDefault(name, VALUE), state);
+      }
+    }
+    for (int i = 0; i < body.params().size(); i++) {
+      var param = body.params().get(i);
+      var name = key(param.IDENTIFIER().getText());
+      var argument = i < args.size() ? call.doCall().callParamList().callParam(i).expression() : null;
+      if (argument == null) {
+        if (param.defaultValue() != null && param.defaultValue().constValue() != null) {
+          frame.bind(name, constant(param.defaultValue().constValue()));
+        }
+      } else {
+        frame.importValue(name, args.get(i), state);
+        frame.copyGuard(name, state, variable(argument));
       }
     }
     var exit = flow.call(body, frame, call, context);
@@ -390,14 +479,26 @@ final class QueryParameterExpressions {
       state.normal = false;
       return VALUE;
     }
-    state.queries.putAll(exit.queries);
+    for (var ref : frame.queries.keySet()) {
+      state.queries.computeIfPresent(ref, (key, previous) -> exit.queries.get(ref));
+    }
+    for (var name : shared) {
+      if (flow.moduleNames(current).contains(name)) {
+        state.importValue(name, exit.variables.getOrDefault(name, VALUE), exit);
+      }
+    }
+    state.importQuery(exit.returned, exit);
     for (int i = 0; i < args.size(); i++) {
       var param = body.params().get(i);
       if (param.VAL_KEYWORD() == null) {
-        var result = exit.variables.getOrDefault(key(param.IDENTIFIER().getText()), VALUE);
+        var name = key(param.IDENTIFIER().getText());
+        var result = exit.variables.getOrDefault(name, VALUE);
+        var argument = call.doCall().callParamList().callParam(i).expression();
         if (!result.equals(args.get(i))) {
-          writeArgument(call.doCall().callParamList().callParam(i).expression(), result, state);
+          state.importQuery(result, exit);
+          writeArgument(argument, result, state);
         }
+        state.copyGuard(variable(argument), exit, name);
       }
     }
     return exit.returned;

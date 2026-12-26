@@ -21,6 +21,7 @@
  */
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
+import com.github._1c_syntax.bsl.languageserver.utils.Trees;
 import com.github._1c_syntax.bsl.parser.BSLLexer;
 import com.github._1c_syntax.bsl.parser.BSLParser;
 import com.github._1c_syntax.bsl.parser.SDBLParser;
@@ -36,10 +37,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.ToIntFunction;
 
 /** Вычисленная строка и непрерывные фрагменты исходника, из которых она собрана. */
 @Slf4j
-record QueryText(String value, List<Span> spans, Range origin) implements QueryParameterState.Value {
+record QueryText(String value, List<Span> spans, Range origin, boolean literal) implements QueryParameterState.Value {
   private static final int MAX_LENGTH = 262144;
 
   record Span(int offset, int length, int line, int column) {
@@ -81,6 +84,10 @@ record QueryText(String value, List<Span> spans, Range origin) implements QueryP
       previousLine = pos.getLine();
       int end = raw.length() - (type == BSLLexer.STRING || type == BSLLexer.STRINGTAIL ? 1 : 0);
       int start = 1; // открывающая кавычка или вертикальная черта
+      if (start == end) {
+        // Отступ пустой строки также входит во входной текст SDBL документа.
+        spans.add(new Span(text.length(), 0, pos.getLine(), pos.getCharacter() + start));
+      }
       for (int i = start; i < end; i++) {
         if (raw.charAt(i) == '"' && i + 1 < end && raw.charAt(i + 1) == '"') {
           appendRun(text, spans, raw, start, i + 1, pos);
@@ -88,8 +95,11 @@ record QueryText(String value, List<Span> spans, Range origin) implements QueryP
         }
       }
       appendRun(text, spans, raw, start, end, pos);
+      if (text.length() > MAX_LENGTH) {
+        return null;
+      }
     }
-    return new QueryText(text.toString(), List.copyOf(spans), range(literal, lines));
+    return new QueryText(text.toString(), List.copyOf(spans), range(literal, lines), true);
   }
 
   private static void appendRun(StringBuilder text, List<Span> spans, String raw, int from, int to, Position pos) {
@@ -104,8 +114,8 @@ record QueryText(String value, List<Span> spans, Range origin) implements QueryP
       return null;
     }
     var combined = new ArrayList<>(spans);
-    other.copySpans(combined, 0, other.value.length(), value.length());
-    return new QueryText(value + other.value, List.copyOf(combined), expression);
+    other.copySpans(combined, 0, other.value.length(), value.length(), 0);
+    return new QueryText(value + other.value, List.copyOf(combined), expression, false);
   }
 
   QueryText replace(QueryText needle, QueryText replacement, Range expression) {
@@ -115,29 +125,46 @@ record QueryText(String value, List<Span> spans, Range origin) implements QueryP
     var result = new StringBuilder();
     var sources = new ArrayList<Span>();
     int from = 0;
+    int cursor = 0;
     for (int at = value.indexOf(needle.value); at >= 0; at = value.indexOf(needle.value, from)) {
       if ((long) result.length() + at - from + replacement.value.length() > MAX_LENGTH) {
         return null;
       }
-      copySpans(sources, from, at, result.length());
+      cursor = copySpans(sources, from, at, result.length(), cursor);
       result.append(value, from, at);
-      replacement.copySpans(sources, 0, replacement.value.length(), result.length());
+      replacement.copySpans(sources, 0, replacement.value.length(), result.length(), 0);
       result.append(replacement.value);
       from = at + needle.value.length();
     }
-    copySpans(sources, from, value.length(), result.length());
+    if (result.length() + value.length() - from > MAX_LENGTH) {
+      return null;
+    }
+    copySpans(sources, from, value.length(), result.length(), cursor);
     result.append(value, from, value.length());
-    return new QueryText(result.toString(), List.copyOf(sources), expression);
+    return new QueryText(result.toString(), List.copyOf(sources), expression, false);
   }
 
-  private void copySpans(List<Span> target, int from, int to, int offset) {
-    for (var span : spans) {
+  private int copySpans(List<Span> target, int from, int to, int offset, int cursor) {
+    for (; cursor < spans.size(); cursor++) {
+      var span = spans.get(cursor);
+      if (span.offset >= to) {
+        break;
+      }
       int start = Math.max(span.offset, from);
       int end = Math.min(span.offset + span.length, to);
       if (start < end) {
         target.add(new Span(offset + start - from, end - start, span.line, span.column + start - span.offset));
       }
+      if (span.offset + span.length > to) {
+        break;
+      }
     }
+    return cursor;
+  }
+
+  @Override
+  public int hashCode() {
+    return value.hashCode();
   }
 
   Source source(Parameter parameter) {
@@ -156,17 +183,47 @@ record QueryText(String value, List<Span> spans, Range origin) implements QueryP
     return new Source(origin, List.copyOf(fragments));
   }
 
-  /** Один прямой разбор на различный вычисленный текст в пределах анализа документа. */
-  static List<Parameter> parse(String text) {
-    if (text.indexOf('&') < 0) {
-      return List.of();
+  /** У QueryComputer вместо кавычек, отступов и вертикальных черт стоят пробелы.
+   * Совмещаем только целые литералы с однозначным соответствием строк и колонок.
+   */
+  List<Parameter> parameters(Map<String, SDBLParser.QueryPackageContext> queries, String[] lines) {
+    var tree = queries.get(documentText(lines));
+    if (tree != null) {
+      if (Trees.treeContainsErrors(tree)) {
+        return List.of();
+      }
+      return parameters(tree, token -> {
+        var pos = position(token, lines);
+        var span = spans.get(pos.getLine() - origin.getStart().getLine());
+        return span.offset + pos.getCharacter() - span.column;
+      });
     }
     LOGGER.debug("MissingQueryParameter: direct SDBL parse");
-    var query = new ParsedQuery(text);
-    var tree = query.getAst();
-    if (!query.valid()) {
-      return List.of();
+    var query = new ParsedQuery(value);
+    var parsed = query.getAst();
+    return query.valid() ? parameters(parsed, token -> value.offsetByCodePoints(0, token.getStartIndex())) : List.of();
+  }
+
+  private String documentText(String[] lines) {
+    if (!literal || value.indexOf('"') >= 0) {
+      return null;
     }
+    int line = origin.getStart().getLine();
+    var padded = new StringBuilder("\n".repeat(line));
+    for (var span : spans) {
+      if (span.line != line++) {
+        return null;
+      }
+      if (span.offset > 0) {
+        padded.append('\n');
+      }
+      padded.append(" ".repeat(lines[span.line].codePointCount(0, span.column)));
+      padded.append(value, span.offset, span.offset + span.length);
+    }
+    return line == origin.getEnd().getLine() + 1 ? padded.append(' ').toString() : null;
+  }
+
+  private List<Parameter> parameters(SDBLParser.QueryPackageContext tree, ToIntFunction<Token> offset) {
     var names = new LinkedHashMap<String, Parameter>();
     class ParametersVisitor extends SDBLParserBaseVisitor<Void> {
       boolean complete = true;
@@ -178,9 +235,12 @@ record QueryText(String value, List<Span> spans, Range origin) implements QueryP
           complete = false;
         } else {
           String name = ctx.name.getText();
-          int start = text.offsetByCodePoints(0, ctx.AMPERSAND().getSymbol().getStartIndex());
-          int end = text.offsetByCodePoints(start, ctx.name.getStopIndex() + 1 - ctx.getStart().getStartIndex());
-          names.putIfAbsent(name.toLowerCase(Locale.ROOT), new Parameter(name, start, end));
+          int start = offset.applyAsInt(ctx.AMPERSAND().getSymbol());
+          if (!value.startsWith("&" + name, start)) {
+            complete = false;
+          } else {
+            names.putIfAbsent(name.toLowerCase(Locale.ROOT), new Parameter(name, start, start + 1 + name.length()));
+          }
         }
         return null;
       }

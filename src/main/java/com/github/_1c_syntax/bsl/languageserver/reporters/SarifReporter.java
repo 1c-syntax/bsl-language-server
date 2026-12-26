@@ -281,7 +281,7 @@ public class SarifReporter extends AbstractDiagnosticReporter {
       .stream()
       .flatMap(Collection::stream)
       .filter(related -> !related.getLocation().getRange().equals(diagnostic.getRange())
-        || !related.getLocation().getUri().equals(uri))
+        || !related.getLocation().getUri().equals(uri) || !related.getMessage().equals(messageText))
       .map(relatedInformation -> createLocation(
         relatedInformation.getMessage(),
         relatedInformation.getLocation().getUri(),

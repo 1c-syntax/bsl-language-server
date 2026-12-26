@@ -36,42 +36,35 @@ import java.util.Set;
 final class QueryParameterState {
   interface Value { }
   enum Unknown implements Value { VALUE }
+  enum BuiltIn implements Value { MAP }
   enum Truth implements Value { TRUE, FALSE }
   record Ref(BSLParser.NewExpressionContext allocation, ParserRuleContext caller) implements Value { }
   record Parameters(Ref owner) implements Value { }
   record Query(ParserRuleContext version, QueryText text, Set<String> bound, Set<String> uncertain,
-               boolean unknownName, boolean executed, boolean escaped) {
+               boolean unknownName) {
     static Query fresh(ParserRuleContext site, QueryText text) {
-      return new Query(site, text, Set.of(), Set.of(), false, false, false);
+      return new Query(site, text, Set.of(), Set.of(), false);
     }
 
     Query setText(ParserRuleContext site, QueryText value) {
-      return new Query(site, value, bound, uncertain, unknownName, false, escaped);
+      return new Query(site, value, bound, uncertain, unknownName);
     }
 
     Query setParameter(String key) {
       if (key == null) {
-        return new Query(version, text, bound, uncertain, true, executed, escaped);
+        return new Query(version, text, bound, uncertain, true);
       }
       var names = new HashSet<>(bound);
       names.add(key);
-      return new Query(version, text, Set.copyOf(names), uncertain, unknownName, executed, escaped);
-    }
-
-    Query execute() {
-      return new Query(version, text, bound, uncertain, unknownName, true, escaped);
+      return new Query(version, text, Set.copyOf(names), uncertain, unknownName);
     }
 
     Query escape() {
-      return new Query(version, null, Set.of(), Set.of(), true, executed, true);
-    }
-
-    Query transfer() {
-      return new Query(version, text, bound, uncertain, unknownName, executed, true);
+      return new Query(version, null, Set.of(), Set.of(), true);
     }
 
     Query unknownParameters() {
-      return new Query(version, text, Set.of(), Set.of(), true, executed, escaped);
+      return new Query(version, text, Set.of(), Set.of(), true);
     }
 
     Query merge(Query other) {
@@ -84,7 +77,7 @@ final class QueryParameterState {
       maybe.removeAll(common);
       boolean sameVersion = version == other.version && Objects.equals(text, other.text);
       return new Query(sameVersion ? version : null, sameVersion ? text : null, Set.copyOf(common),
-        Set.copyOf(maybe), unknownName || other.unknownName, executed || other.executed, escaped || other.escaped);
+        Set.copyOf(maybe), unknownName || other.unknownName);
     }
   }
 
@@ -117,10 +110,36 @@ final class QueryParameterState {
 
   void bind(String name, Value value) {
     guards.remove(name);
+    guards.remove("filled:" + name);
     if (value == Unknown.VALUE) {
       variables.remove(name);
     } else {
       variables.put(name, value);
+    }
+  }
+
+  void copyGuard(String name, QueryParameterState from, String source) {
+    if (source != null && name != null) {
+      for (var prefix : Set.of("", "filled:")) {
+        var value = from.guards.get(prefix + source);
+        if (value != null) {
+          guards.put(prefix + name, value);
+        } else {
+          guards.remove(prefix + name);
+        }
+      }
+    }
+  }
+
+  void importValue(String name, Value value, QueryParameterState from) {
+    bind(name, value);
+    importQuery(value, from);
+  }
+
+  void importQuery(Value value, QueryParameterState from) {
+    var owner = value instanceof Parameters parameters ? parameters.owner : value;
+    if (owner instanceof Ref ref && from.queries.containsKey(ref)) {
+      queries.put(ref, from.queries.get(ref));
     }
   }
 
