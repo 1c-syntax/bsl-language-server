@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17">
+  <Configuration uuid="b4d861ad-5e47-46f1-b442-4d31bbdd4087">
+    <Properties>
+      <Name>СобытияФормы</Name>
+      <DefaultRunMode>ManagedApplication</DefaultRunMode>
+      <ScriptVariant>Russian</ScriptVariant>
+      <CompatibilityMode>Version8_3_24</CompatibilityMode>
+    </Properties>
+    <ChildObjects>
+      <Catalog>Записи</Catalog>
+    </ChildObjects>
+  </Configuration>
+</MetaDataObject>

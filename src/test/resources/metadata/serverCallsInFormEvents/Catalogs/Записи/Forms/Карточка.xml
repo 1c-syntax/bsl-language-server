@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17">
+  <Form uuid="1d1710dd-28b6-44d3-8f17-f416897a5033">
+    <Properties>
+      <Name>Карточка</Name>
+      <FormType>Managed</FormType>
+    </Properties>
+  </Form>
+</MetaDataObject>
