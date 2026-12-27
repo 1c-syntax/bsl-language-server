@@ -43,7 +43,8 @@ final class QueryParameterState {
   enum Truth implements Value { TRUE, FALSE }
   record Ref(BSLParser.NewExpressionContext allocation, ParserRuleContext caller) implements Value { }
   record Parameters(Ref owner) implements Value { }
-  record Structure(BSLParser.NewExpressionContext allocation) implements Value { }
+  // Конструктор и цепочка мест вызова, через которые новый объект вернулся наружу.
+  record Structure(ParserRuleContext site, Structure origin) implements Value { }
   /** Возможные имена параметра без размножения путей по всем строковым переменным. */
   record ParameterNames(List<QueryText> names) implements Value { }
   record Query(ParserRuleContext version, QueryText text, Set<String> bound, Set<String> uncertain,
@@ -137,6 +138,17 @@ final class QueryParameterState {
     return copy;
   }
 
+  // Ссылки на входные объекты сохраняются, включая переданные по значению.
+  void scopeStructures(QueryParameterState input, ParserRuleContext call) {
+    variables.replaceAll((name, value) -> inCaller(value, input, call));
+    returned = inCaller(returned, input, call);
+  }
+
+  private static Value inCaller(Value value, QueryParameterState input, ParserRuleContext call) {
+    return value instanceof Structure structure && !input.variables.containsValue(structure)
+      ? new Structure(call, structure) : value;
+  }
+
   /** Разные ссылки и фрагменты с параметрами должны дойти до места выполнения раздельно. */
   boolean sameQueryBindings(QueryParameterState other) {
     return preservesBindingsOf(other) && other.preservesBindingsOf(this);
@@ -145,7 +157,8 @@ final class QueryParameterState {
   private boolean preservesBindingsOf(QueryParameterState other) {
     for (var entry : other.variables.entrySet()) {
       var value = entry.getValue();
-      if ((value instanceof Ref || value instanceof Parameters || value instanceof QueryText text && text.hasMarker())
+      if ((value instanceof Ref || value instanceof Parameters || value instanceof Structure
+        || value instanceof QueryText text && text.hasMarker())
         && !value.equals(variables.get(entry.getKey()))) {
         return false;
       }
@@ -209,7 +222,7 @@ final class QueryParameterState {
     return new Property(check.property(), owner instanceof Structure ? owner : Unknown.VALUE);
   }
 
-  // Неизвестный получатель может быть псевдонимом. Для структуры сравниваем место создания.
+  // Неизвестный получатель может быть псевдонимом. Для структуры учитываем и место вызова фабрики.
   void invalidateProperty(Value receiver, String property) {
     if (!guards.isEmpty()) {
       guards.keySet().removeIf(check -> check.property() != null && propertyOf(check).matches(receiver, property));

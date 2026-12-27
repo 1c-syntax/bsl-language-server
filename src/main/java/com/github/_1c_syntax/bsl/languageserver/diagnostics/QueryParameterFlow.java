@@ -247,6 +247,9 @@ final class QueryParameterFlow {
       return summaries.get(invocation);
     }
     var result = run(body, arguments, caller, callerContexts);
+    for (var exit : result) {
+      exit.scopeStructures(arguments, caller);
+    }
     // Повторы сосредоточены в текущем подграфе, в том числе в конце больших модулей.
     if (summaries.size() == MAX_SUMMARIES) {
       summaries.pollFirstEntry();
