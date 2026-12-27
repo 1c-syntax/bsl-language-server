@@ -553,6 +553,68 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   }
 
   @Test
+  void copiesShareOneParameterNameChoiceButIndependentCallsDoNot() {
+    var source = getText("MissingQueryParameter/ParameterNames")
+      .replace("Q.SetParameter", "Alias = Name; Q.SetParameter")
+      .replace("Q.Execute();", "If Alias = \"P\" Then Q.Execute(); EndIf;");
+    var reverse = source.replace("Parameter(Name,", "Parameter(Alias,").replace("If Alias", "If Name");
+    for (var bound : List.of(source, reverse)) {
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(bound, context))).isEmpty();
+      var missing = bound.replace("= \"P\" Then", "= \"R\" Then");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(missing, context)), true)
+        .hasMessageOnRange(definite("P"), 1, 26, 28).hasSize(1);
+    }
+    var independent = source.replace("Run(Flag)", "Run(Flag, Other)")
+      .replace("Alias = Name;", "Alias = \"\"; ChooseName(Alias, Other);");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(independent, context)), true)
+      .hasMessageOnRange(possible("P"), 1, 26, 28).hasSize(1);
+  }
+
+  @Test
+  void conditionalCallKeepsTheParameterAndNameOnTheSamePath() {
+    var source = getText("MissingQueryParameter/ConditionalName");
+    var call = "Prepare(Q, Name)";
+    for (var expression : List.of("?(Flag, " + call + ", False)", "Flag And " + call, "Flag Or " + call)) {
+      var bound = source.replace("?(Flag, Prepare(Q, Name), False)", expression);
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(bound, context))).isEmpty();
+      var missing = bound.replace("Q.SetParameter(\"P\"", "Q.SetParameter(\"S\"");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(missing, context)), true)
+        .hasMessageOnRange(possible("P"), 1, 26, 28).hasSize(1);
+    }
+    var copied = source.replace("Q.SetParameter(\"P\", 1);", "")
+      .replace("Q.SetParameter(Name", "Copy = Name; Q.SetParameter(Name")
+      .replace("Q.Execute();", "If Copy = \"R\" Then Q.SetParameter(\"P\", 1); EndIf; Q.Execute();");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(copied, context))).isEmpty();
+  }
+
+  @Test
+  void ternaryCanReturnAnAliasOfTheModifiedStructure() {
+    var source = getText("MissingQueryParameter/StructureChoice");
+    var fresh = "New Structure(\"Level\", 0)";
+    var reversed = source.replace("Original, " + fresh, fresh + ", Original");
+    var unknown = source.replace("Run(Flag)", "Run(Flag, Other)").replace("Original, " + fresh, "Original, Other");
+    for (var variant : List.of(source, reversed, unknown)) {
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true)
+        .hasMessageOnRange(possible("P"), 1, 26, 28).hasSize(1);
+      var unrelated = variant.replace("Original.Level = 2;", "Fresh = New Structure; Fresh.Level = 2;");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(unrelated, context))).isEmpty();
+    }
+  }
+
+  @Test
+  void separateFactoryCallsReturnDistinctStructures() {
+    var source = getText("MissingQueryParameter/StructureFactory");
+    var nested = source.replace("Return New Structure",
+      "Return MakeInner();\nEndFunction\n\nFunction MakeInner()\n    Return New Structure");
+    for (var variant : List.of(source, nested)) {
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context))).isEmpty();
+      var alias = variant.replace("Cur = MakeStruct();", "Cur = Prev;");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(alias, context)), true)
+        .hasMessageOnRange(definite("P"), 1, 26, 28).hasSize(1);
+    }
+  }
+
+  @Test
   void complementaryChecksEitherSetOrRemoveTheParameter() {
     var source = getText("MissingQueryParameter/ComplementaryChecks");
     assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();

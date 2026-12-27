@@ -27,6 +27,7 @@ import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Parameters;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Query;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Ref;
+import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Structure;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Truth;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Value;
 import com.github._1c_syntax.bsl.languageserver.utils.Trees;
@@ -254,7 +255,14 @@ final class QueryParameterExpressions {
           failures.add(target);
           return decisive;
         }
-        state.adopt(state.merge(target));
+        int choice = chooseBranch(state, target, decisive, operand);
+        if (choice == 0) {
+          return decisive;
+        }
+        state.adopt(choice == 1 ? target : state.merge(target));
+        if (choice == 1) {
+          result = neutral;
+        }
       }
       if (start == first && i + 1 == end) {
         return operand;
@@ -356,8 +364,25 @@ final class QueryParameterExpressions {
       state.adopt(other);
       return right;
     }
+    int choice = chooseBranch(state, other, left, right);
+    if (choice == 0) {
+      return left;
+    }
+    if (choice == 1) {
+      state.adopt(other);
+      return right;
+    }
     state.adopt(state.merge(other));
     return left.equals(right) ? left : VALUE;
+  }
+
+  // Нельзя сочетать имя из одной ветви с привязками запроса или объектом из другой.
+  private int chooseBranch(QueryParameterState first, QueryParameterState second, Value left, Value right) {
+    if (!first.queries.equals(second.queries) || !first.sameQueryBindings(second)
+      || !left.equals(right) && (left instanceof Structure || right instanceof Structure)) {
+      return select(2);
+    }
+    return -1;
   }
 
   private static Value lookup(TerminalNode identifier, QueryParameterState state) {
@@ -387,8 +412,10 @@ final class QueryParameterExpressions {
     if (value instanceof ParameterNames choices) {
       int choice = select(choices.names().size());
       if (choice >= 0) {
-        value = choices.names().get(choice);
-        state.variables.put(name, value);
+        var chosen = choices.names().get(choice);
+        // Равные списки вариантов из независимых вызовов не связаны друг с другом.
+        state.variables.replaceAll((key, other) -> other == choices ? chosen : other);
+        return chosen;
       }
     }
     return value;
@@ -544,7 +571,7 @@ final class QueryParameterExpressions {
       }
       if ((type.equals("структура") || type.equals("structure")) && flow.platformType(type)) {
         args.forEach(state::escape);
-        return new QueryParameterState.Structure(creation);
+        return new Structure(creation, null);
       }
     }
     if (!flow.queryConstructor(creation) || creation.doCall() != null && !complete(creation.doCall())) {
@@ -592,7 +619,7 @@ final class QueryParameterExpressions {
       state.queries.computeIfPresent(setter, (ignored, query) -> query.setParameter(args.getFirst()));
       state.escape(args.get(1));
     } else {
-      if (receiver == VALUE || receiver instanceof QueryParameterState.Structure) {
+      if (receiver == VALUE || receiver instanceof Structure) {
         state.invalidateProperty(receiver, null);
       }
       state.escape(receiver);
@@ -709,7 +736,7 @@ final class QueryParameterExpressions {
     for (int i = 0; i < args.size(); i++) {
       var argument = call.callParamList().callParam(i).expression();
       var value = args.get(i);
-      if ((value == VALUE || value instanceof QueryParameterState.Structure) && variable(argument) != null) {
+      if ((value == VALUE || value instanceof Structure) && variable(argument) != null) {
         state.invalidateProperty(value, null);
       }
       state.escape(value);

@@ -11,9 +11,9 @@ The analysis follows text assignments, aliases, constant concatenation and repla
 
 For a short, known list of lines, the rule follows substitutions in a loop from 1 to `StrLineCount` that reads each line with `StrGetLine`.
 
-When a helper chooses a parameter name from several strings, the rule uses the same choice when setting the parameter and comparing the variable with a string.
+When a helper chooses a parameter name from several strings, the rule uses the same choice when setting the parameter and comparing the variable or a copy with a string. If a conditional call changes both the name and the query parameters, the rule tracks those changes together.
 
-The rule can match a repeated property check in a helper to a condition in the caller. Writing through an index or an alias can change the property even when the object is passed by value. Writing to a property of the same name on a new structure preserves the check on the original object.
+The rule can match a repeated property check in a helper to a condition in the caller. Writing through an index or an alias can change the property even when the object is passed by value. Writing to a property of the same name on a new structure preserves the check on the original object. This also applies when two calls to the same helper each return a new structure.
 
 The number of paths tracked separately is limited. When paths merge, a parameter is definitely set only if every path sets it. The rule can miss an omission if the query text becomes unknown after a merge.
 
