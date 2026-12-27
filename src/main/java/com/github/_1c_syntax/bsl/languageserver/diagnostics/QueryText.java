@@ -58,6 +58,28 @@ record QueryText(String value, List<Span> spans, Range origin, boolean literal) 
     return value.indexOf('&') >= 0;
   }
 
+  int lineCount() {
+    // Завершающий перевод строки не начинает ещё одну строку.
+    return (int) value.chars().filter(c -> c == '\n').count() + (value.isEmpty() || value.endsWith("\n") ? 0 : 1);
+  }
+
+  QueryText line(int ordinal, Range expression) {
+    int start = 0;
+    for (int line = 1; line < ordinal; line++) {
+      start = value.indexOf('\n', start) + 1;
+      if (start == 0) {
+        return null;
+      }
+    }
+    int end = value.indexOf('\n', start);
+    if (end < 0) {
+      end = value.length();
+    }
+    var sources = new ArrayList<Span>();
+    copySpans(sources, start, end, 0, 0);
+    return new QueryText(value.substring(start, end), List.copyOf(sources), expression, false);
+  }
+
   static Position position(Token token, String[] lines) {
     int line = token.getLine() - 1;
     return new Position(line, lines[line].offsetByCodePoints(0, token.getCharPositionInLine()));

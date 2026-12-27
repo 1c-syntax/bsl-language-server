@@ -252,6 +252,12 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   @Test
   void changedModuleVariableInvalidatesTheGuard() {
     var source = getText("MissingQueryParameter/ChangedModuleVariableInvalidatesTheGuard");
+    assertChangedSettings(source);
+    assertChangedSettings(source.replace("Prepare();", "Bridge();")
+      + "\nProcedure Bridge()\n    Prepare();\nEndProcedure\n");
+  }
+
+  private void assertChangedSettings(String source) {
     var diagnostics = getDiagnostics(TestUtils.getDocumentContext(source, context));
     assertThat(diagnostics, true).hasRange(4, 30, 32).hasSize(1);
     org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getMessage().getLeft())
@@ -374,6 +380,25 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
     for (var variant : List.of(source, source.replace("&B", "&A"))) {
       var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
       assertThat(diagnostics, true).hasRange(10, 21, 23).hasRange(12, 21, 23).hasSize(2);
+    }
+  }
+
+  @Test
+  void substitutionsVisitEachKnownLineIncludingAfterContinue() {
+    var source = getText("MissingQueryParameter/LineSubstitutions");
+    var russian = source.replace("StrLineCount", "СтрЧислоСтрок").replace("StrGetLine", "СтрПолучитьСтроку");
+    for (var complete : List.of(source, russian, source.replace("|&B", "|&B\n    |"))) {
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(complete, context))).isEmpty();
+    }
+    var missingA = source.replace("Q, \"&A", "Q, \"&C");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(missingA, context)), true).hasRange(1, 26, 28).hasSize(1);
+    var missingB = source.replace("|&B", "|&C");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(missingB, context)), true).hasRange(1, 35, 37).hasSize(1);
+    var blanks = source.replace("Q, \"&A", "Q, \"").replace("|&B", "|");
+    var earlyBreak = source.replace("Q.Text =", "Break; Q.Text =");
+    for (var unchanged : List.of(blanks, earlyBreak)) {
+      var diagnostics = getDiagnostics(TestUtils.getDocumentContext(unchanged, context));
+      assertThat(diagnostics, true).hasRange(1, 26, 28).hasRange(1, 35, 37).hasSize(2);
     }
   }
 

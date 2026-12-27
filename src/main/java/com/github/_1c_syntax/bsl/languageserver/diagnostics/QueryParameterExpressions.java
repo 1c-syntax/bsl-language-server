@@ -44,6 +44,9 @@ import static com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParamete
 
 /** Перенос фактов в порядке вычисления выражений BSL. Ссылка и результат вызова имеют разные значения. */
 final class QueryParameterExpressions {
+  private record LineCount(int size) implements Value { }
+  private record LineIndex(int current, int last) implements Value { }
+
   record Guard(Check check, boolean negated) {
     Boolean value(QueryParameterState state) {
       var result = state.guards.get(check);
@@ -133,22 +136,44 @@ final class QueryParameterExpressions {
     }
   }
 
-  Boolean loopHeader(ParserRuleContext node, QueryParameterState state) {
+  Boolean loopHeader(ParserRuleContext node, QueryParameterState state, boolean iteration) {
     if (node instanceof BSLParser.ForEachStatementContext loop) {
       expression(loop.expression(), state);
       state.bind(key(loop.IDENTIFIER().getText()), VALUE);
     } else if (node instanceof BSLParser.ForStatementContext loop) {
-      loop.expression().forEach(expr -> expression(expr, state));
-      state.bind(key(loop.IDENTIFIER().getText()), VALUE);
-      if (loop.expression().size() == 2) {
-        var from = number(loop.expression(0));
-        var to = number(loop.expression(1));
-        if (from != null && to != null && from.compareTo(to) > 0) {
-          return false;
-        }
+      var name = key(loop.IDENTIFIER().getText());
+      if (iteration) {
+        var index = state.variables.get(name);
+        state.bind(name, VALUE);
+        return index instanceof LineIndex line ? advanceLine(state, name, line.current() + 1, line.last()) : null;
+      }
+      Value bound = VALUE;
+      for (var expr : loop.expression()) {
+        bound = expression(expr, state);
+      }
+      state.bind(name, VALUE);
+      if (loop.expression().size() != 2) {
+        return null;
+      }
+      var from = number(loop.expression(0));
+      var to = number(loop.expression(1));
+      if (from != null && to != null && from.compareTo(to) > 0) {
+        return false;
+      }
+      if (BigDecimal.ONE.equals(from) && bound instanceof LineCount lines
+        && lines.size() <= QueryParameterFlow.ALTERNATIVES) {
+        return advanceLine(state, name, 1, lines.size());
       }
     }
     return null;
+  }
+
+  private static boolean advanceLine(QueryParameterState state, String name, int current, int last) {
+    if (current > last) {
+      return false;
+    }
+    state.bind(name, new LineIndex(current, last));
+    return true;
   }
 
   private static BigDecimal number(BSLParser.ExpressionContext expr) {
@@ -569,6 +594,13 @@ final class QueryParameterExpressions {
     var body = flow.method(name);
     if (body != null && args.size() <= body.params().size() && flow.canEnter(body)) {
       return local(call, args, body, state);
+    }
+    if (body == null && (name.equals("стрчислострок") || name.equals("strlinecount"))) {
+      return args.size() == 1 && args.getFirst() instanceof QueryText text ? new LineCount(text.lineCount()) : VALUE;
+    }
+    if (body == null && (name.equals("стрполучитьстроку") || name.equals("strgetline"))) {
+      return args.size() == 2 && args.getFirst() instanceof QueryText text && args.get(1) instanceof LineIndex index
+        ? known(text.line(index.current(), QueryText.range(call, flow.lines))) : VALUE;
     }
     if (body == null && (name.equals("стрзаменить") || name.equals("strreplace"))) {
       if (args.size() == 3 && args.get(0) instanceof QueryText source && args.get(1) instanceof QueryText needle
