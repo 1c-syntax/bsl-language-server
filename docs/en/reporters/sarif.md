@@ -6,6 +6,8 @@ Reporter option - `sarif`
 
 Output the analysis results into file `bsl-ls.sarif` in the current working directory. File format is specified by OASIS and available here: [https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html).
 
+Check file paths before sharing a report. Primary and related locations may include absolute file URIs and line numbers. For example, `relatedLocations` may identify a call in another module even if that module has no findings of its own.
+
 ## Sample output
 
 ```json

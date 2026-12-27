@@ -22,6 +22,7 @@
 package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
+import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Check;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Parameters;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Query;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Ref;
@@ -43,7 +44,16 @@ import static com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParamete
 
 /** Перенос фактов в порядке вычисления выражений BSL. Ссылка и результат вызова имеют разные значения. */
 final class QueryParameterExpressions {
-  record Guard(String name, boolean negated) { }
+  private record LineCount(int size) implements Value { }
+  private record LineIndex(int current, int last) implements Value { }
+
+  record Guard(Check check, boolean negated) {
+    Boolean value(QueryParameterState state) {
+      var result = state.guards.get(check);
+      return result == null ? null : result != negated;
+    }
+  }
+
   private static final Set<String> EXECUTE = Set.of("execute", "executebatch", "executebatchwithintermediatedata",
     "выполнить", "выполнитьпакет", "выполнитьпакетспромежуточнымиданными");
   private static final Set<String> FILLED = Set.of("значениезаполнено", "valueisfilled");
@@ -67,23 +77,28 @@ final class QueryParameterExpressions {
 
   // При нескольких выходах помощника повторяем только текущую вершину с другим выбором результата.
   // Результат вызова уже в кэше, инструкции до него применяются к исходному состоянию вершины.
-  private QueryParameterState select(List<QueryParameterState> exits) {
-    if (exits.size() == 1) {
-      return exits.getFirst();
+  private int select(int count) {
+    if (count == 1) {
+      return 0;
     }
     if (paths.isEmpty()) {
       paths.add(new ArrayList<>());
     }
     var path = paths.get(pathIndex);
     if (callIndex == path.size()) {
-      for (int i = 1; i < exits.size() && paths.size() < QueryParameterFlow.ALTERNATIVES; i++) {
-        var next = new ArrayList<>(path);
-        next.add(i);
-        paths.add(next);
+      if (paths.size() + count - 1 > QueryParameterFlow.ALTERNATIVES) {
+        // Без места для всех вариантов объединяем выходы, иначе порядок ветвей менял бы достоверность.
+        path.add(-1);
+      } else {
+        for (int i = 1; i < count; i++) {
+          var next = new ArrayList<>(path);
+          next.add(i);
+          paths.add(next);
+        }
+        path.add(0);
       }
-      path.add(0);
     }
-    return exits.get(path.get(callIndex++));
+    return path.get(callIndex++);
   }
 
   boolean nextPath() {
@@ -110,6 +125,9 @@ final class QueryParameterExpressions {
       receiver = modifiers(receiver, call.modifier(), state);
       if (call.accessCall() != null) {
         method(receiver, call.accessCall().methodCall(), state);
+        if (call.IDENTIFIER() != null) {
+          state.invalidateProperties(key(call.IDENTIFIER().getText()));
+        }
       }
     } else if (node instanceof BSLParser.ReturnStatementContext ret) {
       state.returned = expression(ret.expression(), state);
@@ -118,22 +136,44 @@ final class QueryParameterExpressions {
     }
   }
 
-  Boolean loopHeader(ParserRuleContext node, QueryParameterState state) {
+  Boolean loopHeader(ParserRuleContext node, QueryParameterState state, boolean iteration) {
     if (node instanceof BSLParser.ForEachStatementContext loop) {
       expression(loop.expression(), state);
       state.bind(key(loop.IDENTIFIER().getText()), VALUE);
     } else if (node instanceof BSLParser.ForStatementContext loop) {
-      loop.expression().forEach(expr -> expression(expr, state));
-      state.bind(key(loop.IDENTIFIER().getText()), VALUE);
-      if (loop.expression().size() == 2) {
-        var from = number(loop.expression(0));
-        var to = number(loop.expression(1));
-        if (from != null && to != null && from.compareTo(to) > 0) {
-          return false;
-        }
+      var name = key(loop.IDENTIFIER().getText());
+      if (iteration) {
+        var index = state.variables.get(name);
+        state.bind(name, VALUE);
+        return index instanceof LineIndex line ? advanceLine(state, name, line.current() + 1, line.last()) : null;
+      }
+      Value bound = VALUE;
+      for (var expr : loop.expression()) {
+        bound = expression(expr, state);
+      }
+      state.bind(name, VALUE);
+      if (loop.expression().size() != 2) {
+        return null;
+      }
+      var from = number(loop.expression(0));
+      var to = number(loop.expression(1));
+      if (from != null && to != null && from.compareTo(to) > 0) {
+        return false;
+      }
+      if (BigDecimal.ONE.equals(from) && bound instanceof LineCount lines
+        && lines.size() <= QueryParameterFlow.ALTERNATIVES) {
+        return advanceLine(state, name, 1, lines.size());
       }
     }
     return null;
+  }
+
+  private static boolean advanceLine(QueryParameterState state, String name, int current, int last) {
+    if (current > last) {
+      return false;
+    }
+    state.bind(name, new LineIndex(current, last));
+    return true;
   }
 
   private static BigDecimal number(BSLParser.ExpressionContext expr) {
@@ -164,6 +204,9 @@ final class QueryParameterExpressions {
     var receiver = modifiers(lookup(target.IDENTIFIER(), state), acceptor.modifier(), state);
     if (acceptor.accessIndex() != null) {
       expression(acceptor.accessIndex().expression(), state);
+    }
+    if (acceptor.accessProperty() != null && acceptor.modifier().isEmpty()) {
+      state.invalidate(name + "." + key(acceptor.accessProperty().IDENTIFIER().getText()));
     }
     if (receiver instanceof Ref ref && acceptor.accessProperty() != null
       && textProperty(acceptor.accessProperty().IDENTIFIER().getText())) {
@@ -230,6 +273,13 @@ final class QueryParameterExpressions {
   }
 
   private Value sequence(BSLParser.ExpressionContext expr, QueryParameterState state, int start, int end) {
+    if (end == start + 2 && !state.guards.isEmpty()) {
+      var guard = comparison(expr, start);
+      var known = guard == null ? null : guard.value(state);
+      if (known != null) {
+        return known ? Truth.TRUE : Truth.FALSE;
+      }
+    }
     Value result = member(expr.member(start), state);
     for (int i = start + 1; i < end && state.normal; i++) {
       var next = member(expr.member(i), state);
@@ -265,6 +315,10 @@ final class QueryParameterExpressions {
         value = lookup(id.IDENTIFIER(), state);
       }
       value = modifiers(value, id.modifier(), state);
+      if (id.IDENTIFIER() != null && !state.guards.isEmpty()
+        && id.modifier().stream().anyMatch(modifier -> modifier.accessCall() != null)) {
+        state.invalidateProperties(key(id.IDENTIFIER().getText()));
+      }
     } else if (node.globalMethodCall() != null) {
       value = global(node.globalMethodCall(), state);
     } else if (node.expression() != null) {
@@ -317,27 +371,16 @@ final class QueryParameterExpressions {
       return VALUE;
     }
     var name = key(identifier.getText());
-    var guard = state.guards.get(name);
+    var guard = state.guards.get(new Check(name, ""));
     if (guard != null) {
       return guard ? Truth.TRUE : Truth.FALSE;
     }
     return state.variables.getOrDefault(name, VALUE);
   }
 
-  static String variable(BSLParser.ExpressionContext expr) {
-    if (expr == null || expr.member().size() != 1) {
-      return null;
-    }
-    var node = expr.member(0);
-    if (node.unaryModifier() != null || !node.modifier().isEmpty()) {
-      return null;
-    }
-    if (node.expression() != null) {
-      return variable(node.expression());
-    }
-    var id = node.complexIdentifier();
-    var identifier = id == null ? node.IDENTIFIER() : id.modifier().isEmpty() ? id.IDENTIFIER() : null;
-    return identifier == null ? null : key(identifier.getText());
+  private static String variable(BSLParser.ExpressionContext expr) {
+    var name = subject(expr);
+    return name != null && name.indexOf('.') < 0 ? name : null;
   }
 
   Boolean condition(BSLParser.ExpressionContext expr, QueryParameterState state) {
@@ -356,9 +399,9 @@ final class QueryParameterExpressions {
         || i > 0 && !Set.of("или", "or").contains(key(expr.operation(i - 1).getText()))) {
         return null;
       }
-      var name = guard(expr.member(i));
+      var name = subject(expr.member(i));
       var right = expr.member(i + 1);
-      if (name == null || name.negated || !(state.variables.get(name.name) instanceof QueryText text)
+      if (name == null || !(state.variables.get(name) instanceof QueryText text)
         || right.constValue() == null || right.constValue().string() == null || right.unaryModifier() != null
         || !right.modifier().isEmpty() || right.constValue().string().getTokens().size() != 1) {
         return null;
@@ -369,11 +412,59 @@ final class QueryParameterExpressions {
     return result;
   }
 
-  static Guard guard(BSLParser.ExpressionContext expression) {
-    if (expression == null || expression.member().size() != 1) {
+  private static String subject(BSLParser.ExpressionContext expression) {
+    return expression != null && expression.member().size() == 1 ? subject(expression.member(0)) : null;
+  }
+
+  private static String subject(BSLParser.MemberContext node) {
+    if (node.unaryModifier() != null || !node.modifier().isEmpty()) {
       return null;
     }
-    return guard(expression.member(0));
+    if (node.expression() != null) {
+      return subject(node.expression());
+    }
+    var id = node.complexIdentifier();
+    if (id == null) {
+      return node.IDENTIFIER() == null ? null : key(node.IDENTIFIER().getText());
+    }
+    if (id.IDENTIFIER() == null || id.modifier().size() > 1) {
+      return null;
+    }
+    if (id.modifier().isEmpty()) {
+      return key(id.IDENTIFIER().getText());
+    }
+    return id.modifier(0).accessProperty() == null ? null : key(id.getText());
+  }
+
+  // Учитываем только чтение переменной/свойства и константу. У вызовов возможны побочные эффекты.
+  static Guard comparison(BSLParser.ExpressionContext expr, int index) {
+    var right = expr.member(index + 1);
+    if (right.constValue() == null || right.constValue().string() != null || right.unaryModifier() != null
+      || !right.modifier().isEmpty() || expr.operation(index) == null) {
+      return null;
+    }
+    var op = expr.operation(index).getText();
+    if (!Set.of("=", "<>", ">", "<", ">=", "<=").contains(op)) {
+      return null;
+    }
+    var literal = key(right.constValue().getText());
+    if (right.constValue().numeric() == null && !Set.of("null", "неопределено", "undefined").contains(literal)) {
+      return null;
+    }
+    var name = subject(expr.member(index));
+    boolean negate = "<>".equals(op);
+    return name == null ? null : new Guard(new Check(name, (negate ? "=" : op) + literal), negate);
+  }
+
+  static Guard guard(BSLParser.ExpressionContext expression) {
+    if (expression == null) {
+      return null;
+    }
+    return switch (expression.member().size()) {
+      case 1 -> guard(expression.member(0));
+      case 2 -> comparison(expression, 0);
+      default -> null;
+    };
   }
 
   private static Guard guard(BSLParser.MemberContext node) {
@@ -386,17 +477,17 @@ final class QueryParameterExpressions {
     }
     if (node.expression() != null) {
       var inner = guard(node.expression());
-      return inner == null ? null : new Guard(inner.name, negated != inner.negated);
+      return inner == null ? null : new Guard(inner.check, negated != inner.negated);
     }
     var complex = node.complexIdentifier();
     var call = complex == null ? node.globalMethodCall() : complex.modifier().isEmpty() ? complex.globalMethodCall() : null;
     if (call != null && FILLED.contains(key(call.methodName().getText())) && complete(call.doCall())
       && call.doCall().callParamList() != null && call.doCall().callParamList().callParam().size() == 1) {
       var argument = variable(call.doCall().callParamList().callParam(0).expression());
-      return argument == null ? null : new Guard("filled:" + argument, negated);
+      return argument == null ? null : new Guard(new Check(argument, "filled"), negated);
     }
     var id = complex == null ? node.IDENTIFIER() : complex.modifier().isEmpty() ? complex.IDENTIFIER() : null;
-    return id == null ? null : new Guard(key(id.getText()), negated);
+    return id == null ? null : new Guard(new Check(key(id.getText()), ""), negated);
   }
 
   private static Boolean truthMember(BSLParser.MemberContext node, QueryParameterState state) {
@@ -404,11 +495,10 @@ final class QueryParameterExpressions {
     if (guard == null) {
       return null;
     }
-    Boolean value = state.guards.get(guard.name);
-    if (guard.name.startsWith("filled:") && state.variables.get(guard.name.substring(7)) instanceof QueryText text) {
-      value = !text.value().isBlank();
+    if (guard.check.test().equals("filled") && state.variables.get(guard.check.subject()) instanceof QueryText text) {
+      return text.value().isBlank() == guard.negated;
     }
-    return value == null ? null : value != guard.negated;
+    return guard.value(state);
   }
 
   private Value modifiers(Value receiver, List<? extends BSLParser.ModifierContext> modifiers, QueryParameterState state) {
@@ -505,6 +595,13 @@ final class QueryParameterExpressions {
     if (body != null && args.size() <= body.params().size() && flow.canEnter(body)) {
       return local(call, args, body, state);
     }
+    if (body == null && (name.equals("стрчислострок") || name.equals("strlinecount"))) {
+      return args.size() == 1 && args.getFirst() instanceof QueryText text ? new LineCount(text.lineCount()) : VALUE;
+    }
+    if (body == null && (name.equals("стрполучитьстроку") || name.equals("strgetline"))) {
+      return args.size() == 2 && args.getFirst() instanceof QueryText text && args.get(1) instanceof LineIndex index
+        ? known(text.line(index.current(), QueryText.range(call, flow.lines))) : VALUE;
+    }
     if (body == null && (name.equals("стрзаменить") || name.equals("strreplace"))) {
       if (args.size() == 3 && args.get(0) instanceof QueryText source && args.get(1) instanceof QueryText needle
         && args.get(2) instanceof QueryText replacement) {
@@ -525,9 +622,7 @@ final class QueryParameterExpressions {
   private Value local(BSLParser.GlobalMethodCallContext call, List<Value> args, QueryParameterFlow.Body body,
                       QueryParameterState state) {
     var frame = new QueryParameterState();
-    var callerNames = flow.moduleNames(current);
-    var calleeNames = flow.moduleNames(body);
-    frame.importShared(state, callerNames, calleeNames);
+    frame.importShared(state, flow.moduleNames(current), flow.moduleNames(body));
     for (int i = 0; i < body.params().size(); i++) {
       var param = body.params().get(i);
       var name = key(param.IDENTIFIER().getText());
@@ -538,7 +633,7 @@ final class QueryParameterExpressions {
         }
       } else {
         frame.importValue(name, args.get(i), state);
-        frame.copyGuard(name, state, variable(argument));
+        frame.copyGuard(name, state, subject(argument));
       }
     }
     var exits = flow.call(body, frame, call, context);
@@ -546,12 +641,32 @@ final class QueryParameterExpressions {
       state.normal = false;
       return VALUE;
     }
-    var exit = select(exits);
+    int choice = select(exits.size());
+    if (choice >= 0) {
+      return applyExit(call, args, body, state, frame, exits.get(choice));
+    }
+
+    // Исключение продолжает выполнение в обработчике со своими изменениями запроса.
+    var normal = exits.stream().filter(exit -> exit.normal).reduce(QueryParameterState::merge);
+    var failure = exits.stream().filter(exit -> !exit.normal).reduce(QueryParameterState::merge);
+    if (normal.isEmpty()) {
+      return applyExit(call, args, body, state, frame, failure.orElseThrow());
+    }
+    failure.ifPresent(exit -> {
+      var failed = state.copy();
+      applyExit(call, args, body, failed, frame, exit);
+      failures.add(failed);
+    });
+    return applyExit(call, args, body, state, frame, normal.get());
+  }
+
+  private Value applyExit(BSLParser.GlobalMethodCallContext call, List<Value> args, QueryParameterFlow.Body body,
+                          QueryParameterState state, QueryParameterState frame, QueryParameterState exit) {
     state.normal = exit.normal;
     for (var ref : frame.queries.keySet()) {
       state.queries.computeIfPresent(ref, (key, previous) -> exit.queries.get(ref));
     }
-    state.importShared(exit, callerNames, calleeNames);
+    state.importShared(exit, flow.moduleNames(current), flow.moduleNames(body));
     state.importQuery(exit.returned, exit);
     for (int i = 0; i < args.size(); i++) {
       var param = body.params().get(i);
@@ -563,7 +678,7 @@ final class QueryParameterExpressions {
           state.importQuery(result, exit);
           writeArgument(argument, result, state);
         }
-        state.copyGuard(variable(argument), exit, name);
+        state.copyGuard(subject(argument), exit, name);
       }
     }
     return exit.returned;
@@ -590,6 +705,9 @@ final class QueryParameterExpressions {
       return;
     }
     var property = access.modifier(0).accessProperty();
+    if (property != null) {
+      state.invalidate(key(access.getText()));
+    }
     if (property != null && textProperty(property.IDENTIFIER().getText())
       && lookup(access.IDENTIFIER(), state) instanceof Ref ref) {
       state.queries.computeIfPresent(ref, (ignored, query) ->
