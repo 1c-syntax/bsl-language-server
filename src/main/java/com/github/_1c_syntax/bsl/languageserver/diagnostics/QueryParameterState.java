@@ -41,6 +41,8 @@ final class QueryParameterState {
   enum Truth implements Value { TRUE, FALSE }
   record Ref(BSLParser.NewExpressionContext allocation, ParserRuleContext caller) implements Value { }
   record Parameters(Ref owner) implements Value { }
+  /** Возможные имена параметра без размножения путей по всем строковым переменным. */
+  private record ParameterNames(Set<String> names) implements Value { }
   record Query(ParserRuleContext version, QueryText text, Set<String> bound, Set<String> uncertain,
                boolean unknownName) {
     static Query fresh(ParserRuleContext site, QueryText text) {
@@ -51,12 +53,23 @@ final class QueryParameterState {
       return new Query(site, value, bound, uncertain, unknownName);
     }
 
-    Query setParameter(String key) {
-      if (key == null) {
+    Query setParameter(Value argument) {
+      Set<String> keys;
+      if (argument instanceof QueryText string) {
+        keys = Set.of(QueryParameterFlow.key(string.value()));
+      } else if (argument instanceof ParameterNames choices) {
+        keys = choices.names;
+      } else {
         return new Query(version, text, bound, uncertain, true);
       }
+      if (keys.size() > 1) {
+        var maybe = new HashSet<>(uncertain);
+        maybe.addAll(keys);
+        maybe.removeAll(bound);
+        return new Query(version, text, bound, Set.copyOf(maybe), unknownName);
+      }
       var names = new HashSet<>(bound);
-      names.add(key);
+      names.addAll(keys);
       return new Query(version, text, Set.copyOf(names), uncertain, unknownName);
     }
 
@@ -88,11 +101,17 @@ final class QueryParameterState {
       int dot = subject.indexOf('.');
       return dot < 0 ? subject : subject.substring(0, dot);
     }
+
+    String property() {
+      int dot = subject.indexOf('.');
+      return dot < 0 ? null : subject.substring(dot + 1);
+    }
   }
 
   final Map<String, Value> variables = new HashMap<>();
   final Map<Ref, Query> queries = new HashMap<>();
   final Map<Check, Boolean> guards = new HashMap<>();
+  private final Set<String> preservedProperties = new HashSet<>();
   Value returned = Unknown.VALUE;
   boolean normal = true;
 
@@ -101,6 +120,7 @@ final class QueryParameterState {
     copy.variables.putAll(variables);
     copy.queries.putAll(queries);
     copy.guards.putAll(guards);
+    copy.preservedProperties.addAll(preservedProperties);
     copy.returned = returned;
     copy.normal = normal;
     return copy;
@@ -122,11 +142,36 @@ final class QueryParameterState {
     return true;
   }
 
+  private static Value mergeValues(Value left, Value right) {
+    if (left.equals(right)) {
+      return left;
+    }
+    if (right == null || !(left instanceof QueryText || left instanceof ParameterNames)) {
+      return Unknown.VALUE;
+    }
+    var names = new HashSet<String>();
+    return addNames(left, names) && addNames(right, names) && names.size() <= QueryParameterFlow.ALTERNATIVES
+      ? new ParameterNames(Set.copyOf(names)) : Unknown.VALUE;
+  }
+
+  private static boolean addNames(Value value, Set<String> names) {
+    if (value instanceof QueryText string && !string.hasMarker()) {
+      names.add(QueryParameterFlow.key(string.value()));
+    } else if (value instanceof ParameterNames choices) {
+      names.addAll(choices.names);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   /** Сохраняются только совместимые значения и гарантированные установки. */
   QueryParameterState merge(QueryParameterState other) {
     var merged = copy();
-    merged.variables.entrySet().removeIf(e -> !e.getValue().equals(other.variables.get(e.getKey())));
+    merged.variables.replaceAll((name, value) -> mergeValues(value, other.variables.get(name)));
+    merged.variables.values().removeIf(Unknown.VALUE::equals);
     merged.guards.entrySet().removeIf(e -> !e.getValue().equals(other.guards.get(e.getKey())));
+    merged.preservedProperties.retainAll(other.preservedProperties);
     merged.queries.keySet().retainAll(other.queries.keySet());
     merged.queries.replaceAll((ref, query) -> query.merge(other.queries.get(ref)));
     merged.returned = returned.equals(other.returned) ? returned : Unknown.VALUE;
@@ -148,9 +193,34 @@ final class QueryParameterState {
     }
   }
 
-  void invalidateProperties(String name) {
+  // У неизвестных объектов возможны псевдонимы. Запись по неизвестному индексу затрагивает любое свойство.
+  void invalidateProperty(String property) {
     if (!guards.isEmpty()) {
-      guards.keySet().removeIf(check -> !check.subject.equals(name) && check.root().equals(name));
+      guards.keySet().removeIf(check -> check.property() != null
+        && (property == null || property.equals(check.property())));
+    }
+    if (property == null) {
+      preservedProperties.clear();
+    } else {
+      preservedProperties.remove(property);
+    }
+  }
+
+  // Переприсваивание параметра Знач локально, изменение свойства объекта видно вызывающему коду.
+  void watchProperties(QueryParameterState caller) {
+    preservedProperties.addAll(caller.preservedProperties);
+    for (var check : caller.guards.keySet()) {
+      if (check.property() != null) {
+        preservedProperties.add(check.property());
+      }
+    }
+  }
+
+  void applyWrites(QueryParameterState frame, QueryParameterState exit) {
+    for (var property : frame.preservedProperties) {
+      if (!exit.preservedProperties.contains(property)) {
+        invalidateProperty(property);
+      }
     }
   }
 
@@ -160,6 +230,8 @@ final class QueryParameterState {
       from.guards.forEach((check, value) -> {
         if (check.subject.equals(source)) {
           guards.put(new Check(name, check.test), value);
+        } else if (check.root().equals(source) && name.indexOf('.') < 0) {
+          guards.put(new Check(name + check.subject.substring(source.length()), check.test), value);
         }
       });
     }
@@ -207,6 +279,8 @@ final class QueryParameterState {
     queries.putAll(other.queries);
     guards.clear();
     guards.putAll(other.guards);
+    preservedProperties.clear();
+    preservedProperties.addAll(other.preservedProperties);
     returned = other.returned;
     normal = other.normal;
   }

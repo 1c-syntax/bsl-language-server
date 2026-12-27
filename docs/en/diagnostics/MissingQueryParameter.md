@@ -11,6 +11,8 @@ The analysis follows text assignments, aliases, constant concatenation and repla
 
 For a short, known list of lines, the rule follows substitutions in a loop from 1 to `StrLineCount` that reads each line with `StrGetLine`.
 
+When a helper chooses a parameter name from several strings, the rule tracks the possible names. It can match a repeated property check in a helper to a condition in the caller. Writing through an index or an alias can change the property even when the object is passed by value.
+
 The number of paths tracked separately is limited. When paths merge, a parameter is definitely set only if every path sets it. The rule can miss an omission if the query text becomes unknown after a merge.
 
 The rule is disabled by default.

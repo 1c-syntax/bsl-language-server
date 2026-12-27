@@ -125,9 +125,6 @@ final class QueryParameterExpressions {
       receiver = modifiers(receiver, call.modifier(), state);
       if (call.accessCall() != null) {
         method(receiver, call.accessCall().methodCall(), state);
-        if (call.IDENTIFIER() != null) {
-          state.invalidateProperties(key(call.IDENTIFIER().getText()));
-        }
       }
     } else if (node instanceof BSLParser.ReturnStatementContext ret) {
       state.returned = expression(ret.expression(), state);
@@ -160,7 +157,7 @@ final class QueryParameterExpressions {
       if (from != null && to != null && from.compareTo(to) > 0) {
         return false;
       }
-      if (BigDecimal.ONE.equals(from) && bound instanceof LineCount lines
+      if (from != null && from.compareTo(BigDecimal.ONE) == 0 && bound instanceof LineCount lines
         && lines.size() <= QueryParameterFlow.ALTERNATIVES) {
         return advanceLine(state, name, 1, lines.size());
       }
@@ -203,10 +200,10 @@ final class QueryParameterExpressions {
     }
     var receiver = modifiers(lookup(target.IDENTIFIER(), state), acceptor.modifier(), state);
     if (acceptor.accessIndex() != null) {
-      expression(acceptor.accessIndex().expression(), state);
-    }
-    if (acceptor.accessProperty() != null && acceptor.modifier().isEmpty()) {
-      state.invalidate(name + "." + key(acceptor.accessProperty().IDENTIFIER().getText()));
+      var index = expression(acceptor.accessIndex().expression(), state);
+      state.invalidateProperty(index instanceof QueryText text ? key(text.value()) : null);
+    } else if (acceptor.accessProperty() != null) {
+      state.invalidateProperty(key(acceptor.accessProperty().IDENTIFIER().getText()));
     }
     if (receiver instanceof Ref ref && acceptor.accessProperty() != null
       && textProperty(acceptor.accessProperty().IDENTIFIER().getText())) {
@@ -315,10 +312,6 @@ final class QueryParameterExpressions {
         value = lookup(id.IDENTIFIER(), state);
       }
       value = modifiers(value, id.modifier(), state);
-      if (id.IDENTIFIER() != null && !state.guards.isEmpty()
-        && id.modifier().stream().anyMatch(modifier -> modifier.accessCall() != null)) {
-        state.invalidateProperties(key(id.IDENTIFIER().getText()));
-      }
     } else if (node.globalMethodCall() != null) {
       value = global(node.globalMethodCall(), state);
     } else if (node.expression() != null) {
@@ -572,10 +565,12 @@ final class QueryParameterExpressions {
       flow.execute(receiver, state, method.methodName());
     } else if (receiver instanceof Ref ref && (name.equals("установитьпараметр") || name.equals("setparameter"))
       && args.size() == 2) {
-      var parameter = args.getFirst() instanceof QueryText text ? key(text.value()) : null;
-      state.queries.computeIfPresent(ref, (ignored, query) -> query.setParameter(parameter));
+      state.queries.computeIfPresent(ref, (ignored, query) -> query.setParameter(args.getFirst()));
       state.escape(args.get(1));
     } else {
+      if (receiver == VALUE) {
+        state.invalidateProperty(null);
+      }
       state.escape(receiver);
       opaque(method.doCall(), args, state);
     }
@@ -622,6 +617,7 @@ final class QueryParameterExpressions {
   private Value local(BSLParser.GlobalMethodCallContext call, List<Value> args, QueryParameterFlow.Body body,
                       QueryParameterState state) {
     var frame = new QueryParameterState();
+    frame.watchProperties(state);
     frame.importShared(state, flow.moduleNames(current), flow.moduleNames(body));
     for (int i = 0; i < body.params().size(); i++) {
       var param = body.params().get(i);
@@ -663,6 +659,7 @@ final class QueryParameterExpressions {
   private Value applyExit(BSLParser.GlobalMethodCallContext call, List<Value> args, QueryParameterFlow.Body body,
                           QueryParameterState state, QueryParameterState frame, QueryParameterState exit) {
     state.normal = exit.normal;
+    state.applyWrites(frame, exit);
     for (var ref : frame.queries.keySet()) {
       state.queries.computeIfPresent(ref, (key, previous) -> exit.queries.get(ref));
     }
@@ -684,14 +681,18 @@ final class QueryParameterExpressions {
     return exit.returned;
   }
 
-  private static void opaque(BSLParser.DoCallContext call, List<Value> args, QueryParameterState state) {
+  private void opaque(BSLParser.DoCallContext call, List<Value> args, QueryParameterState state) {
     for (int i = 0; i < args.size(); i++) {
+      var argument = call.callParamList().callParam(i).expression();
+      if (args.get(i) == VALUE && variable(argument) != null) {
+        state.invalidateProperty(null);
+      }
       state.escape(args.get(i));
-      writeArgument(call.callParamList().callParam(i).expression(), VALUE, state);
+      writeArgument(argument, VALUE, state);
     }
   }
 
-  private static void writeArgument(BSLParser.ExpressionContext argument, Value value, QueryParameterState state) {
+  private void writeArgument(BSLParser.ExpressionContext argument, Value value, QueryParameterState state) {
     var name = variable(argument);
     if (name != null) {
       state.bind(name, value);
@@ -704,9 +705,15 @@ final class QueryParameterExpressions {
     if (access == null || access.IDENTIFIER() == null || access.modifier().size() != 1) {
       return;
     }
-    var property = access.modifier(0).accessProperty();
+    var modifier = access.modifier(0);
+    var property = modifier.accessProperty();
     if (property != null) {
-      state.invalidate(key(access.getText()));
+      state.invalidateProperty(key(property.IDENTIFIER().getText()));
+    } else if (modifier.accessIndex() != null) {
+      // Индекс уже вычислен при чтении аргумента. Повторять его побочные эффекты нельзя.
+      var index = modifier.accessIndex().expression();
+      var literal = index.member().size() == 1 ? index.member(0).constValue() : null;
+      state.invalidateProperty(literal != null && constant(literal) instanceof QueryText text ? key(text.value()) : null);
     }
     if (property != null && textProperty(property.IDENTIFIER().getText())
       && lookup(access.IDENTIFIER(), state) instanceof Ref ref) {
