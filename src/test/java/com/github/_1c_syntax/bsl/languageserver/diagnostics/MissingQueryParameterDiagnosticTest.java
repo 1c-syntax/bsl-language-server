@@ -475,14 +475,37 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
     assertThat(getDiagnostics(TestUtils.getDocumentContext(unrelated, context))).isEmpty();
   }
 
+  private String withPropertyWrite() {
+    return getText("MissingQueryParameter/HelperProperty").replace("If Options", "Reset(Options); If Options")
+      + "\nProcedure Reset(Val X)\n    X.Level = 0;\nEndProcedure\n";
+  }
+
   @Test
   void passingByValueProtectsTheVariableButNotTheObject() {
-    var source = getText("MissingQueryParameter/HelperProperty").replace("If Options", "Reset(Options); If Options")
-      + "\nProcedure Reset(Val X)\n    X.Level = 0;\nEndProcedure\n";
+    var source = withPropertyWrite();
     assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context)), true)
       .hasMessageOnRange(possible("P"), 11, 23, 25).hasSize(1);
     var rebound = source.replace("X.Level = 0;", "X = New Structure;");
     assertThat(getDiagnostics(TestUtils.getDocumentContext(rebound, context))).isEmpty();
+  }
+
+  @Test
+  void writingToANewStructurePreservesChecksOnTheOriginalObject() {
+    var source = withPropertyWrite();
+    for (var write : List.of("X = New Structure; X.Level = 0;", "LocalObject = New Structure; LocalObject.Level = 5;",
+      "X = Новый Структура; Alias = X; Alias.Level = 2;", "X = New Structure; X[\"Level\"] = 2;")) {
+      var variant = source.replace("X.Level = 0;", write);
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context))).isEmpty();
+    }
+    for (var write : List.of("X = Options; X.Level = 2;", "Alias = X; Alias.Level = 2;")) {
+      var variant = source.replace("X.Level = 0;", write);
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true)
+        .hasMessageOnRange(possible("P"), 11, 23, 25).hasSize(1);
+    }
+    var known = source.replace("Q = New Query;", "Options = New Structure(\"Level\", N); Q = New Query;");
+    var alias = known.replace("X.Level = 0;", "Alias = X; Alias.Level = 2;");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(alias, context)), true)
+      .hasMessageOnRange(possible("P"), 11, 23, 25).hasSize(1);
   }
 
   @Test
@@ -494,13 +517,17 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
       .hasMessageOnRange(definite("P"), 6, 26, 28).hasSize(1);
   }
 
-  @Test
-  void possibleParameterNamesSurviveHelperExits() {
+  private List<String> parameterNameVariants() {
     var source = getText("MissingQueryParameter/ParameterNames");
     var shared = "Var Name;\n" + source.replace("OutName, Flag", "Flag").replace("Name, Flag", "Flag")
       .replace("OutName", "Name");
-    for (var variant : List.of(source, shared)) {
-      var line = variant.equals(shared) ? 2 : 1;
+    return List.of(source, shared);
+  }
+
+  @Test
+  void possibleParameterNamesSurviveHelperExits() {
+    for (var variant : parameterNameVariants()) {
+      var line = variant.startsWith("Var ") ? 2 : 1;
       assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true)
         .hasMessageOnRange(possible("P"), line, 26, 28).hasSize(1);
       var bound = variant.replace("\"R\"", "\"p\"");
@@ -508,6 +535,20 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
       var other = variant.replace("\"P\"", "\"S\"");
       assertThat(getDiagnostics(TestUtils.getDocumentContext(other, context)), true)
         .hasMessageOnRange(definite("P"), line, 26, 28).hasSize(1);
+    }
+  }
+
+  @Test
+  void conditionalSetterUsesTheSameNameAsTheUnconditionalSetter() {
+    for (var variant : parameterNameVariants()) {
+      int line = variant.startsWith("Var ") ? 2 : 1;
+      for (var statement : List.of("Q.Execute();", "Q.SetParameter(Name, 1);")) {
+        var bound = variant.replace(statement, "If Name = \"R\" Then Q.SetParameter(\"P\", 1); EndIf; " + statement);
+        assertThat(getDiagnostics(TestUtils.getDocumentContext(bound, context))).isEmpty();
+        var missing = bound.replace("Name = \"R\" Then", "Name = \"P\" Then");
+        assertThat(getDiagnostics(TestUtils.getDocumentContext(missing, context)), true)
+          .hasMessageOnRange(possible("P"), line, 26, 28).hasSize(1);
+      }
     }
   }
 

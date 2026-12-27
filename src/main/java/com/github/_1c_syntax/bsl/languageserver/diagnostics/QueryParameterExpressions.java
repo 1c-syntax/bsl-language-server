@@ -23,6 +23,7 @@ package com.github._1c_syntax.bsl.languageserver.diagnostics;
 
 import com.github._1c_syntax.bsl.languageserver.context.compilation.ExecutionContext;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Check;
+import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.ParameterNames;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Parameters;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Query;
 import com.github._1c_syntax.bsl.languageserver.diagnostics.QueryParameterState.Ref;
@@ -201,9 +202,9 @@ final class QueryParameterExpressions {
     var receiver = modifiers(lookup(target.IDENTIFIER(), state), acceptor.modifier(), state);
     if (acceptor.accessIndex() != null) {
       var index = expression(acceptor.accessIndex().expression(), state);
-      state.invalidateProperty(index instanceof QueryText text ? key(text.value()) : null);
+      state.invalidateProperty(receiver, index instanceof QueryText text ? key(text.value()) : null);
     } else if (acceptor.accessProperty() != null) {
-      state.invalidateProperty(key(acceptor.accessProperty().IDENTIFIER().getText()));
+      state.invalidateProperty(receiver, key(acceptor.accessProperty().IDENTIFIER().getText()));
     }
     if (receiver instanceof Ref ref && acceptor.accessProperty() != null
       && textProperty(acceptor.accessProperty().IDENTIFIER().getText())) {
@@ -380,8 +381,21 @@ final class QueryParameterExpressions {
     return expression(expr, state) instanceof Truth value ? value == Truth.TRUE : null;
   }
 
+  // Разделяем варианты только при использовании имени. Последующее условие видит тот же выбор.
+  private Value chooseName(String name, QueryParameterState state) {
+    var value = state.variables.get(name);
+    if (value instanceof ParameterNames choices) {
+      int choice = select(choices.names().size());
+      if (choice >= 0) {
+        value = choices.names().get(choice);
+        state.variables.put(name, value);
+      }
+    }
+    return value;
+  }
+
   // Выбор режима по строковому аргументу, в том числе «Режим = "А" Или Режим = "Б"».
-  private static Boolean compareStrings(BSLParser.ExpressionContext expr, QueryParameterState state) {
+  private Boolean compareStrings(BSLParser.ExpressionContext expr, QueryParameterState state) {
     var count = expr.member().size();
     if (count < 2 || count % 2 != 0 || count != expr.operation().size() + 1) {
       return null;
@@ -394,9 +408,10 @@ final class QueryParameterExpressions {
       }
       var name = subject(expr.member(i));
       var right = expr.member(i + 1);
-      if (name == null || !(state.variables.get(name) instanceof QueryText text)
-        || right.constValue() == null || right.constValue().string() == null || right.unaryModifier() != null
-        || !right.modifier().isEmpty() || right.constValue().string().getTokens().size() != 1) {
+      if (name == null || right.constValue() == null || right.constValue().string() == null
+        || right.unaryModifier() != null || !right.modifier().isEmpty()
+        || right.constValue().string().getTokens().size() != 1
+        || !(chooseName(name, state) instanceof QueryText text)) {
         return null;
       }
       var literal = right.constValue().string().getText();
@@ -522,10 +537,14 @@ final class QueryParameterExpressions {
 
   private Value creation(BSLParser.NewExpressionContext creation, QueryParameterState state) {
     var args = arguments(creation.doCall(), state);
-    if (args.isEmpty() && creation.typeName() != null) {
+    if (creation.typeName() != null) {
       var type = key(creation.typeName().getText());
-      if ((type.equals("соответствие") || type.equals("map")) && flow.platformType(type)) {
+      if (args.isEmpty() && (type.equals("соответствие") || type.equals("map")) && flow.platformType(type)) {
         return QueryParameterState.BuiltIn.MAP;
+      }
+      if ((type.equals("структура") || type.equals("structure")) && flow.platformType(type)) {
+        args.forEach(state::escape);
+        return new QueryParameterState.Structure(creation);
       }
     }
     if (!flow.queryConstructor(creation) || creation.doCall() != null && !complete(creation.doCall())) {
@@ -551,11 +570,17 @@ final class QueryParameterExpressions {
     if (!state.normal || method == null || !complete(method.doCall())) {
       return VALUE;
     }
+    var name = key(method.methodName().getText());
+    var setter = receiver instanceof Ref ref && (name.equals("установитьпараметр") || name.equals("setparameter"))
+      ? ref : null;
+    var params = method.doCall().callParamList();
+    if (setter != null && params != null && params.callParam().size() == 2) {
+      chooseName(variable(params.callParam(0).expression()), state);
+    }
     var args = arguments(method.doCall(), state);
     if (!state.normal) {
       return VALUE;
     }
-    var name = key(method.methodName().getText());
     // Получение значения по ключу не меняет переменную, переданную в качестве ключа.
     if (receiver == QueryParameterState.BuiltIn.MAP && args.size() == 1
       && (name.equals("получить") || name.equals("get"))) {
@@ -563,13 +588,12 @@ final class QueryParameterExpressions {
     }
     if (EXECUTE.contains(name) && args.isEmpty()) {
       flow.execute(receiver, state, method.methodName());
-    } else if (receiver instanceof Ref ref && (name.equals("установитьпараметр") || name.equals("setparameter"))
-      && args.size() == 2) {
-      state.queries.computeIfPresent(ref, (ignored, query) -> query.setParameter(args.getFirst()));
+    } else if (setter != null && args.size() == 2) {
+      state.queries.computeIfPresent(setter, (ignored, query) -> query.setParameter(args.getFirst()));
       state.escape(args.get(1));
     } else {
-      if (receiver == VALUE) {
-        state.invalidateProperty(null);
+      if (receiver == VALUE || receiver instanceof QueryParameterState.Structure) {
+        state.invalidateProperty(receiver, null);
       }
       state.escape(receiver);
       opaque(method.doCall(), args, state);
@@ -684,10 +708,11 @@ final class QueryParameterExpressions {
   private void opaque(BSLParser.DoCallContext call, List<Value> args, QueryParameterState state) {
     for (int i = 0; i < args.size(); i++) {
       var argument = call.callParamList().callParam(i).expression();
-      if (args.get(i) == VALUE && variable(argument) != null) {
-        state.invalidateProperty(null);
+      var value = args.get(i);
+      if ((value == VALUE || value instanceof QueryParameterState.Structure) && variable(argument) != null) {
+        state.invalidateProperty(value, null);
       }
-      state.escape(args.get(i));
+      state.escape(value);
       writeArgument(argument, VALUE, state);
     }
   }
@@ -707,16 +732,17 @@ final class QueryParameterExpressions {
     }
     var modifier = access.modifier(0);
     var property = modifier.accessProperty();
+    var receiver = lookup(access.IDENTIFIER(), state);
     if (property != null) {
-      state.invalidateProperty(key(property.IDENTIFIER().getText()));
+      state.invalidateProperty(receiver, key(property.IDENTIFIER().getText()));
     } else if (modifier.accessIndex() != null) {
       // Индекс уже вычислен при чтении аргумента. Повторять его побочные эффекты нельзя.
       var index = modifier.accessIndex().expression();
       var literal = index.member().size() == 1 ? index.member(0).constValue() : null;
-      state.invalidateProperty(literal != null && constant(literal) instanceof QueryText text ? key(text.value()) : null);
+      var indexKey = literal != null && constant(literal) instanceof QueryText text ? key(text.value()) : null;
+      state.invalidateProperty(receiver, indexKey);
     }
-    if (property != null && textProperty(property.IDENTIFIER().getText())
-      && lookup(access.IDENTIFIER(), state) instanceof Ref ref) {
+    if (property != null && textProperty(property.IDENTIFIER().getText()) && receiver instanceof Ref ref) {
       state.queries.computeIfPresent(ref, (ignored, query) ->
         query.setText(argument, value instanceof QueryText text ? text : null));
     }

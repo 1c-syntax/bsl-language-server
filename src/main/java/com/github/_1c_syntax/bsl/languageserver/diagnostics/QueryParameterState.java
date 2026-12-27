@@ -27,6 +27,8 @@ import org.antlr.v4.runtime.ParserRuleContext;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -41,8 +43,9 @@ final class QueryParameterState {
   enum Truth implements Value { TRUE, FALSE }
   record Ref(BSLParser.NewExpressionContext allocation, ParserRuleContext caller) implements Value { }
   record Parameters(Ref owner) implements Value { }
+  record Structure(BSLParser.NewExpressionContext allocation) implements Value { }
   /** Возможные имена параметра без размножения путей по всем строковым переменным. */
-  private record ParameterNames(Set<String> names) implements Value { }
+  record ParameterNames(List<QueryText> names) implements Value { }
   record Query(ParserRuleContext version, QueryText text, Set<String> bound, Set<String> uncertain,
                boolean unknownName) {
     static Query fresh(ParserRuleContext site, QueryText text) {
@@ -58,7 +61,8 @@ final class QueryParameterState {
       if (argument instanceof QueryText string) {
         keys = Set.of(QueryParameterFlow.key(string.value()));
       } else if (argument instanceof ParameterNames choices) {
-        keys = choices.names;
+        keys = new HashSet<>();
+        choices.names.forEach(text -> keys.add(QueryParameterFlow.key(text.value())));
       } else {
         return new Query(version, text, bound, uncertain, true);
       }
@@ -108,10 +112,17 @@ final class QueryParameterState {
     }
   }
 
+  private record Property(String name, Value owner) {
+    boolean matches(Value receiver, String property) {
+      return (property == null || name.equals(property))
+        && (!(receiver instanceof Structure) || receiver.equals(owner));
+    }
+  }
+
   final Map<String, Value> variables = new HashMap<>();
   final Map<Ref, Query> queries = new HashMap<>();
   final Map<Check, Boolean> guards = new HashMap<>();
-  private final Set<String> preservedProperties = new HashSet<>();
+  private final Set<Property> preservedProperties = new HashSet<>();
   Value returned = Unknown.VALUE;
   boolean normal = true;
 
@@ -149,14 +160,14 @@ final class QueryParameterState {
     if (right == null || !(left instanceof QueryText || left instanceof ParameterNames)) {
       return Unknown.VALUE;
     }
-    var names = new HashSet<String>();
+    var names = new LinkedHashSet<QueryText>();
     return addNames(left, names) && addNames(right, names) && names.size() <= QueryParameterFlow.ALTERNATIVES
-      ? new ParameterNames(Set.copyOf(names)) : Unknown.VALUE;
+      ? new ParameterNames(List.copyOf(names)) : Unknown.VALUE;
   }
 
-  private static boolean addNames(Value value, Set<String> names) {
+  private static boolean addNames(Value value, Set<QueryText> names) {
     if (value instanceof QueryText string && !string.hasMarker()) {
-      names.add(QueryParameterFlow.key(string.value()));
+      names.add(string);
     } else if (value instanceof ParameterNames choices) {
       names.addAll(choices.names);
     } else {
@@ -193,16 +204,18 @@ final class QueryParameterState {
     }
   }
 
-  // У неизвестных объектов возможны псевдонимы. Запись по неизвестному индексу затрагивает любое свойство.
-  void invalidateProperty(String property) {
+  private Property propertyOf(Check check) {
+    var owner = variables.get(check.root());
+    return new Property(check.property(), owner instanceof Structure ? owner : Unknown.VALUE);
+  }
+
+  // Неизвестный получатель может быть псевдонимом. Для структуры сравниваем место создания.
+  void invalidateProperty(Value receiver, String property) {
     if (!guards.isEmpty()) {
-      guards.keySet().removeIf(check -> check.property() != null
-        && (property == null || property.equals(check.property())));
+      guards.keySet().removeIf(check -> check.property() != null && propertyOf(check).matches(receiver, property));
     }
-    if (property == null) {
-      preservedProperties.clear();
-    } else {
-      preservedProperties.remove(property);
+    if (!preservedProperties.isEmpty()) {
+      preservedProperties.removeIf(watched -> watched.matches(receiver, property));
     }
   }
 
@@ -211,7 +224,7 @@ final class QueryParameterState {
     preservedProperties.addAll(caller.preservedProperties);
     for (var check : caller.guards.keySet()) {
       if (check.property() != null) {
-        preservedProperties.add(check.property());
+        preservedProperties.add(caller.propertyOf(check));
       }
     }
   }
@@ -219,7 +232,7 @@ final class QueryParameterState {
   void applyWrites(QueryParameterState frame, QueryParameterState exit) {
     for (var property : frame.preservedProperties) {
       if (!exit.preservedProperties.contains(property)) {
-        invalidateProperty(property);
+        invalidateProperty(property.owner, property.name);
       }
     }
   }
