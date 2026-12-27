@@ -318,7 +318,7 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
 
     var exceptional = source.replace("EndIf;\nEndProcedure", "Else Raise \"stop\"; EndIf;\nEndProcedure");
     diagnostics = getDiagnostics(TestUtils.getDocumentContext(exceptional, context));
-    assertThat(diagnostics, true).hasRange(1, 26, 28).hasSize(1);
+    assertThat(diagnostics, true).hasMessageOnRange(definite("P"), 1, 26, 28).hasSize(1);
     org.assertj.core.api.Assertions.assertThat(diagnostics.getFirst().getRelatedInformation())
       .extracting(info -> coordinates(info.getLocation().getRange())).containsExactly("6/10/17");
   }
@@ -359,8 +359,10 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
     var source = getText("MissingQueryParameter/ModuleQueryExits");
     var first = source.replace("MQ = Q2;", "MQ = Undefined;");
     var second = source.replace("MQ = Q1;", "MQ = Undefined;");
-    assertThat(getDiagnostics(TestUtils.getDocumentContext(first, context)), true).hasRange(8, 27, 29).hasSize(1);
-    assertThat(getDiagnostics(TestUtils.getDocumentContext(second, context)), true).hasRange(9, 27, 29).hasSize(1);
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(first, context)), true)
+      .hasMessageOnRange(possible("P"), 8, 27, 29).hasSize(1);
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(second, context)), true)
+      .hasMessageOnRange(possible("P"), 9, 27, 29).hasSize(1);
   }
 
   @Test
@@ -379,7 +381,10 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
     var source = getText("MissingQueryParameter/QueryStringExits");
     for (var variant : List.of(source, source.replace("&B", "&A"))) {
       var diagnostics = getDiagnostics(TestUtils.getDocumentContext(variant, context));
-      assertThat(diagnostics, true).hasRange(10, 21, 23).hasRange(12, 21, 23).hasSize(2);
+      assertThat(diagnostics, true)
+        .hasMessageOnRange(possible("A"), 10, 21, 23)
+        .hasMessageOnRange(possible(variant.equals(source) ? "B" : "A"), 12, 21, 23)
+        .hasSize(2);
     }
   }
 
@@ -387,18 +392,23 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
   void substitutionsVisitEachKnownLineIncludingAfterContinue() {
     var source = getText("MissingQueryParameter/LineSubstitutions");
     var russian = source.replace("StrLineCount", "СтрЧислоСтрок").replace("StrGetLine", "СтрПолучитьСтроку");
-    for (var complete : List.of(source, russian, source.replace("|&B", "|&B\n    |"))) {
+    for (var complete : List.of(source, russian, source.replace("I = 1 To", "I = 1.0 To"),
+      source.replace("|&B", "|&B\n    |"))) {
       assertThat(getDiagnostics(TestUtils.getDocumentContext(complete, context))).isEmpty();
     }
     var missingA = source.replace("Q, \"&A", "Q, \"&C");
-    assertThat(getDiagnostics(TestUtils.getDocumentContext(missingA, context)), true).hasRange(1, 26, 28).hasSize(1);
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(missingA, context)), true)
+      .hasMessageOnRange(definite("A"), 1, 26, 28).hasSize(1);
     var missingB = source.replace("|&B", "|&C");
-    assertThat(getDiagnostics(TestUtils.getDocumentContext(missingB, context)), true).hasRange(1, 35, 37).hasSize(1);
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(missingB, context)), true)
+      .hasMessageOnRange(definite("B"), 1, 35, 37).hasSize(1);
     var blanks = source.replace("Q, \"&A", "Q, \"").replace("|&B", "|");
     var earlyBreak = source.replace("Q.Text =", "Break; Q.Text =");
     for (var unchanged : List.of(blanks, earlyBreak)) {
       var diagnostics = getDiagnostics(TestUtils.getDocumentContext(unchanged, context));
-      assertThat(diagnostics, true).hasRange(1, 26, 28).hasRange(1, 35, 37).hasSize(2);
+      assertThat(diagnostics, true)
+        .hasMessageOnRange(definite("A"), 1, 26, 28)
+        .hasMessageOnRange(definite("B"), 1, 35, 37).hasSize(2);
     }
   }
 
@@ -446,7 +456,58 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
       "Options.Level = 0; If Options.Level > 1", "Update(Options); If Options.Level > 1",
       "Update(Options.Level); If Options.Level > 1", "Options.ChangeLevel(); If Options.Level > 1")) {
       var variant = source.replace("If Options.Level > 1", condition);
-      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true).hasRange(11, 23, 25).hasSize(1);
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true)
+        .hasMessageOnRange(possible("P"), 11, 23, 25).hasSize(1);
+    }
+  }
+
+  @Test
+  void writesThroughIndexesAndAliasesInvalidatePropertyChecks() {
+    var source = getText("MissingQueryParameter/HelperProperty");
+    for (var mutation : List.of("Options[\"LEVEL\"] = 0;", "Options[Key] = 0;", "Update(Options[\"Level\"]);",
+      "Alias = Options; Alias.Level = 0;", "Alias = Options; Alias.Insert(\"Level\", 0);",
+      "Alias = Options; Change(Alias);")) {
+      var variant = source.replace("If Options", mutation + " If Options");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true)
+        .hasMessageOnRange(possible("P"), 11, 23, 25).hasSize(1);
+    }
+    var unrelated = source.replace("If Options", "Options[\"Other\"] = 0; If Options");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(unrelated, context))).isEmpty();
+  }
+
+  @Test
+  void passingByValueProtectsTheVariableButNotTheObject() {
+    var source = getText("MissingQueryParameter/HelperProperty").replace("If Options", "Reset(Options); If Options")
+      + "\nProcedure Reset(Val X)\n    X.Level = 0;\nEndProcedure\n";
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context)), true)
+      .hasMessageOnRange(possible("P"), 11, 23, 25).hasSize(1);
+    var rebound = source.replace("X.Level = 0;", "X = New Structure;");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(rebound, context))).isEmpty();
+  }
+
+  @Test
+  void callerPropertyCheckRestrictsExecutionInsideHelper() {
+    var source = getText("MissingQueryParameter/PropertyArgument");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
+    var changed = source.replace("Helper(Options);", "Options.Level = 2; Helper(Options);");
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(changed, context)), true)
+      .hasMessageOnRange(definite("P"), 6, 26, 28).hasSize(1);
+  }
+
+  @Test
+  void possibleParameterNamesSurviveHelperExits() {
+    var source = getText("MissingQueryParameter/ParameterNames");
+    var shared = "Var Name;\n" + source.replace("OutName, Flag", "Flag").replace("Name, Flag", "Flag")
+      .replace("OutName", "Name");
+    for (var variant : List.of(source, shared)) {
+      var line = variant.equals(shared) ? 2 : 1;
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(variant, context)), true)
+        .hasMessageOnRange(possible("P"), line, 26, 28).hasSize(1);
+      var bound = variant.replace("\"R\"", "\"p\"");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(bound, context))).isEmpty();
+      var other = variant.replace("\"P\"", "\"S\"");
+      assertThat(getDiagnostics(TestUtils.getDocumentContext(other, context)), true)
+        .hasMessageOnRange(definite("P"), line, 26, 28).hasSize(1);
     }
   }
 
@@ -455,7 +516,16 @@ class MissingQueryParameterDiagnosticTest extends AbstractDiagnosticTest<Missing
     var source = getText("MissingQueryParameter/ComplementaryChecks");
     assertThat(getDiagnostics(TestUtils.getDocumentContext(source, context))).isEmpty();
     var missing = source.replace(" Or Id = Null", "");
-    assertThat(getDiagnostics(TestUtils.getDocumentContext(missing, context)), true).hasRange(1, 26, 28).hasSize(1);
+    assertThat(getDiagnostics(TestUtils.getDocumentContext(missing, context)), true)
+      .hasMessageOnRange(possible("P"), 1, 26, 28).hasSize(1);
+  }
+
+  private String definite(String parameter) {
+    return diagnosticInstance.getInfo().getResourceString("diagnosticMessage", parameter);
+  }
+
+  private String possible(String parameter) {
+    return diagnosticInstance.getInfo().getResourceString("possible", parameter);
   }
 
   private static String coordinates(org.eclipse.lsp4j.Range range) {
