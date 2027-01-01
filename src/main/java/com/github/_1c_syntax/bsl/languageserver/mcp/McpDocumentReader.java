@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.net.URI;
+import java.nio.file.Files;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.function.Function;
 
@@ -108,6 +109,11 @@ public class McpDocumentReader {
       } finally {
         lock.readLock().unlock();
       }
+    }
+
+    // Документ без файла собрался бы пустым, и инструмент ответил бы «ничего не найдено» вместо ошибки в пути.
+    if (existing == null && !Files.isRegularFile(Absolute.path(uri))) {
+      throw new IllegalArgumentException("File does not exist: " + path);
     }
 
     // Нужна сборка: новый документ либо инструмент, которому требуется свежий AST.

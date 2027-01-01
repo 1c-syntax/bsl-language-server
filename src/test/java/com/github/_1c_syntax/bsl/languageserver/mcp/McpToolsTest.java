@@ -52,6 +52,7 @@ import com.github._1c_syntax.bsl.languageserver.util.CleanupContextBeforeClassAn
 import com.github._1c_syntax.utils.Absolute;
 import io.modelcontextprotocol.spec.McpSchema.Root;
 import org.eclipse.lsp4j.Position;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -991,6 +992,30 @@ class McpToolsTest {
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessageContaining("File is not part of any registered workspace folder")
       .hasMessageContaining("register_workspace_folder");
+  }
+
+  @Test
+  void fileToolsRejectMissingFile() {
+    // Пустой успешный ответ читался бы как «ничего не найдено», а не как ошибка в пути.
+    var missing = SRC_DIR + "/there-is-no-such-file.bsl";
+
+    assertThat(List.<ThrowingCallable>of(
+      () -> analyzeFileTool.analyzeFile(missing),
+      () -> documentSymbolsTool.documentSymbols(missing),
+      () -> symbolTextTool.symbolText(missing, "ПерваяФункция", null, null, null),
+      () -> findReferencesTool.findReferences(missing, DECLARATION_LINE, DECLARATION_CHARACTER),
+      () -> callHierarchyTool.callHierarchy(missing, DECLARATION_LINE, DECLARATION_CHARACTER),
+      () -> hoverTool.hover(missing, DECLARATION_LINE, DECLARATION_CHARACTER),
+      () -> definitionTool.definition(missing, CALL_LINE, CALL_CHARACTER),
+      () -> typeAtPositionTool.typeAtPosition(missing, CALL_LINE, CALL_CHARACTER)
+    )).allSatisfy(call -> assertThatThrownBy(call)
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("File does not exist: " + missing));
+
+    // Отказ не заводит в рабочей папке документ без файла.
+    var uri = Absolute.uri(new File(missing));
+    assertThat(serverContextProvider.getServerContext(uri))
+      .hasValueSatisfying(serverContext -> assertThat(serverContext.getDocument(uri)).isNull());
   }
 
   @Test
