@@ -170,12 +170,15 @@ class McpStdioConfigurationTest {
 
       // when
       context.refresh();
-      context.publishEvent(new ContextRefreshedEvent(context));
-    }
 
-    // then: пока бины создавались, вход не читали, а потом сессия открыта ровно одна.
-    assertThat(openedWhileBeansWereCreated).hasValue(0);
-    assertThat(opened).hasValue(1);
+      // then: пока бины создавались, вход не читали, а открыл сессию сам запуск контекста.
+      assertThat(openedWhileBeansWereCreated).hasValue(0);
+      assertThat(opened).hasValue(1);
+
+      // Повторное событие вторую сессию не открывает.
+      context.publishEvent(new ContextRefreshedEvent(context));
+      assertThat(opened).hasValue(1);
+    }
   }
 
   @Test
