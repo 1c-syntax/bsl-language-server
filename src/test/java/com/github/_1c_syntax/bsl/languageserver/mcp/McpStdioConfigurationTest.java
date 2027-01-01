@@ -25,7 +25,10 @@ import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpServerSession;
 import io.modelcontextprotocol.spec.McpServerTransport;
+import io.modelcontextprotocol.spec.McpServerTransportProviderBase;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.event.ContextRefreshedEvent;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.ByteArrayInputStream;
@@ -38,6 +41,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
@@ -101,6 +105,7 @@ class McpStdioConfigurationTest {
       sessionTransport.set(transport);
       return mock(McpServerSession.class);
     });
+    provider.openSession();
 
     var threads = 8;
     var messagesPerThread = 200;
@@ -136,6 +141,43 @@ class McpStdioConfigurationTest {
         .map(line -> jsonMapper.readTree(line).path("params").path("id").asInt())
         .toList();
       assertThat(ids).containsExactlyInAnyOrderElementsOf(IntStream.range(0, total).boxed().toList());
+    }
+  }
+
+  @Test
+  void sessionIsOpenedOnlyAfterContextIsRefreshed() {
+    // given: транспорт и MCP-сервер, который, как и настоящий, отдаёт транспорту фабрику сессий при создании
+    // своего бина, — а после него создаётся ещё один бин.
+    var provider = new McpStdioConfiguration.ConcurrentSendTransportProvider(
+      new JacksonMcpJsonMapper(JsonMapper.builder().build()), new ByteArrayInputStream(new byte[0]),
+      new ByteArrayOutputStream());
+    var opened = new AtomicInteger();
+    var openedWhileBeansWereCreated = new AtomicInteger();
+
+    try (var context = new AnnotationConfigApplicationContext()) {
+      context.registerBean("transport", McpServerTransportProviderBase.class, () -> provider);
+      context.registerBean("server", Object.class, () -> {
+        provider.setSessionFactory(transport -> {
+          opened.incrementAndGet();
+          return mock(McpServerSession.class);
+        });
+        return new Object();
+      });
+      context.registerBean("lateBean", Object.class, () -> {
+        openedWhileBeansWereCreated.set(opened.get());
+        return new Object();
+      });
+
+      // when
+      context.refresh();
+
+      // then: пока бины создавались, вход не читали, а открыл сессию сам запуск контекста.
+      assertThat(openedWhileBeansWereCreated).hasValue(0);
+      assertThat(opened).hasValue(1);
+
+      // Повторное событие вторую сессию не открывает.
+      context.publishEvent(new ContextRefreshedEvent(context));
+      assertThat(opened).hasValue(1);
     }
   }
 

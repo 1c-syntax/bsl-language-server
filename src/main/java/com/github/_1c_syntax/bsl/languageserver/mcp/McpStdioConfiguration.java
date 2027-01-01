@@ -26,15 +26,19 @@ import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
 import io.modelcontextprotocol.spec.McpServerSession;
 import io.modelcontextprotocol.spec.McpServerTransportProviderBase;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.context.event.EventListener;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Конфигурация stdio-транспорта MCP-сервера для профиля {@code mcp}.
@@ -44,6 +48,7 @@ import java.io.OutputStream;
  * <ul>
  *   <li>использовать штатный Jackson 3 {@link JsonMapper} приложения;</li>
  *   <li>отслеживать закрытие входного потока (EOF) и корректно завершать процесс;</li>
+ *   <li>не принимать запросы, пока Spring-контекст не поднят полностью;</li>
  *   <li>не терять сообщения, отправленные одновременно (см. {@link ConcurrentSendTransportProvider}).</li>
  * </ul>
  */
@@ -73,8 +78,17 @@ public class McpStdioConfiguration {
    * держит его дольше, получает отказ. Отказ не только теряет сообщение —
    * он обрывает обработку входящих сообщений, и сессия больше не отвечает ни на один запрос.
    * Поэтому транспорт сессии обёрнут в {@link McpEnqueueRetryingTransport}.
+   * <p>
+   * Сессия открывается не при создании бина MCP-сервера, а по {@link ContextRefreshedEvent}: транспорт SDK
+   * начинает читать входной поток сразу, как получит фабрику сессий, а слушатели событий
+   * ({@code @EventListener}) подписываются, только когда созданы все бины. Папка, зарегистрированная в этом
+   * промежутке, осталась бы без типов конфигурации, а если её подготовку уже есть кому начать, но ещё
+   * некому закончить, вызов ждал бы вечно. До открытия сессии запросы клиента ждут во входном потоке.
+   * HTTP-транспортам это не нужно: веб-сервер принимает запросы уже после создания всех бинов.
    */
   static final class ConcurrentSendTransportProvider extends StdioServerTransportProvider {
+
+    private final AtomicReference<McpServerSession.@Nullable Factory> pendingSessionFactory = new AtomicReference<>();
 
     ConcurrentSendTransportProvider(McpJsonMapper jsonMapper, InputStream inputStream, OutputStream outputStream) {
       super(jsonMapper, inputStream, outputStream);
@@ -82,7 +96,18 @@ public class McpStdioConfiguration {
 
     @Override
     public void setSessionFactory(McpServerSession.Factory sessionFactory) {
-      super.setSessionFactory(transport -> sessionFactory.create(new McpEnqueueRetryingTransport(transport)));
+      pendingSessionFactory.set(sessionFactory);
+    }
+
+    /**
+     * Открыть сессию и начать читать входной поток. Повторные вызовы ничего не делают.
+     */
+    @EventListener(ContextRefreshedEvent.class)
+    void openSession() {
+      var sessionFactory = pendingSessionFactory.getAndSet(null);
+      if (sessionFactory != null) {
+        super.setSessionFactory(transport -> sessionFactory.create(new McpEnqueueRetryingTransport(transport)));
+      }
     }
   }
 
